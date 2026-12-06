@@ -1,0 +1,2 @@
+# Fixture test là byte chính xác (chữ ký số): không cho git đổi xuống dòng trên Windows.
+core/tests/fixtures/** -text
