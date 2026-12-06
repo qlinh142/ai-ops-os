@@ -11,6 +11,7 @@ pub mod db;
 pub mod library;
 pub mod limits;
 pub mod targets;
+pub mod update_file;
 pub mod update_guard;
 
 use thiserror::Error;

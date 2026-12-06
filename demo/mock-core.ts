@@ -51,6 +51,7 @@ let folders: { id: string; path: string; last_scanned_at: string | null }[] = []
 let videos: Video[] = [];
 let unlocked = false;
 let pin: string | null = null;
+const UPDATE = { version: "0.0.3", path: "C:\\Users\\ban\\Downloads\\Content-Publisher_0.0.3_cap-nhat.zip", file_name: "Content-Publisher_0.0.3_cap-nhat.zip", verdict: { kind: "ok" } };
 const DEMO_CODE = "7KQ3-XH9P-2MWD-T4VR-8NCF";
 let autostart = true;
 const backups = [
@@ -77,7 +78,8 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         }
         return { kind: "wrong", attempts_left: 4, blocked_until: null };
       case "unlock_hello": return "not_configured";
-      case "update_check": return { version: "0.0.2", notes: "Mở phần mềm bằng mã PIN và mã khôi phục.", verdict: { kind: "ok" } };
+      case "update_scan": return { enabled: true, folder: "C:\\Users\\ban\\Downloads", found: UPDATE, rejected: 0 };
+      case "update_check_file": return UPDATE;
       case "update_install": throw "Bản demo không cài được cập nhật.";
       case "lock_now": unlocked = false; return null;
       case "pin_change":

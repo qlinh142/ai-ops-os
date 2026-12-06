@@ -3,7 +3,7 @@ name: Tạo khóa ký cập nhật (chạy một lần)
 # D-108: tạo cặp khóa minisign ngay trên máy của GitHub và cất thẳng vào Secrets, không ai nhìn thấy
 # khóa bí mật. Chỉ in khóa công khai. Đã có khóa thì dừng: đổi khóa ký phải hỏi chủ dự án (CLAUDE.md
 # luật 10) và người dùng cũ sẽ phải cài lại bằng tay.
-# Cần secret RELEASES_TOKEN có quyền Secrets đọc/ghi trên repo này.
+# Cần secret SECRETS_TOKEN: fine-grained token chỉ cho repo này, quyền Secrets đọc/ghi.
 on:
   workflow_dispatch:
 
@@ -14,12 +14,12 @@ jobs:
   tao-khoa:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
       DA_CO_KHOA: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - name: Kiểm tra điều kiện
         run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::error::Chưa có secret RELEASES_TOKEN."; exit 1; fi
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Chưa có secret SECRETS_TOKEN."; exit 1; fi
           if [ "$DA_CO_KHOA" = "true" ]; then
             echo "::error::Đã có khóa ký. Không tạo lại để tránh làm hỏng cập nhật của người dùng cũ."; exit 1
           fi

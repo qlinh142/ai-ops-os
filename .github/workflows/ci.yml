@@ -36,7 +36,7 @@ jobs:
 
   windows-installer:
     # D-100: bộ cài Windows để thử (artifact). Chưa ký Authenticode (ADR-B-06).
-    # Bản phát hành có ký cập nhật dựng ở release.yml; ở đây tắt file cập nhật để không cần khóa ký.
+    # Bản phát hành (có khóa kiểm cập nhật) dựng ở release.yml.
     runs-on: windows-latest
     needs: check
     steps:
@@ -47,7 +47,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: cargo test -p ai-ops-core
-      - run: npx tauri build --bundles nsis --config src-tauri/tauri.ci-khong-ky.conf.json
+      - run: npx tauri build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
           name: content-publisher-windows

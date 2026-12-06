@@ -41,18 +41,6 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
       }
-    },
-    "createUpdaterArtifacts": true
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI0QzFFMDFBMTg1NkJBRjQKUldUMHVsWVlHdURCdE5oR1haTDMrUGErR2xDOTRRbk93YncxZmpyQ0tUNWE2ZVAzMWk5dURyRVMK",
-      "endpoints": [
-        "https://github.com/qlinh142/content-publisher-releases/releases/latest/download/latest.json"
-      ],
-      "windows": {
-        "installMode": "passive"
-      }
     }
   }
 }
