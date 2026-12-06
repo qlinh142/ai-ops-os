@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { attemptText, backupLabel } from "./api";
+import { attemptText, backupLabel, updateBlockText } from "./api";
 
 describe("backupLabel", () => {
   it("đổi giờ UTC trong tên file sang giờ Việt Nam", () => {
@@ -22,5 +22,15 @@ describe("attemptText", () => {
   it("báo thời gian chờ theo giây rồi phút", () => {
     expect(attemptText({ kind: "wrong", attempts_left: 0, blocked_until: "2026-12-06T15:00:30Z" }, "Mã PIN", now)).toContain("chờ 30 giây");
     expect(attemptText({ kind: "blocked", until: "2026-12-06T15:08:00Z" }, "Mã PIN", now)).toBe("Nhập sai nhiều lần. Chờ 8 phút rồi thử lại.");
+  });
+});
+
+describe("updateBlockText", () => {
+  it("cho cài khi không có bài đang hoặc sắp đăng", () => {
+    expect(updateBlockText({ kind: "ok" })).toBeNull();
+  });
+  it("chặn khi đang đăng hoặc sắp đăng", () => {
+    expect(updateBlockText({ kind: "publishing", count: 2 })).toContain("2 bài đang đăng");
+    expect(updateBlockText({ kind: "scheduled_soon", count: 1 })).toContain("15 phút");
   });
 });

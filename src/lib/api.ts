@@ -24,6 +24,9 @@ export type Video = {
 export type AppInfo = { version: string; limits_verified_on: string };
 export type HelloResult = "verified" | "canceled" | "not_configured" | "unsupported" | "failed";
 export type BackupFile = { name: string; size_bytes: number };
+export type UpdateVerdict = { kind: "ok" } | { kind: "publishing"; count: number } | { kind: "scheduled_soon"; count: number };
+export type UpdateFound = { version: string; path: string; file_name: string; verdict: UpdateVerdict };
+export type UpdateScan = { enabled: boolean; folder: string | null; found: UpdateFound | null; rejected: number };
 export type LockStatus = { unlocked: boolean; pin_set: boolean; blocked_until: string | null };
 /** Kết quả một lần nhập PIN hoặc mã khôi phục (khớp `applock::Attempt` trong lõi). */
 export type Attempt<T> =
@@ -41,6 +44,9 @@ export const api = {
   lockNow: () => invoke<unknown>("lock_now"),
   changePin: (current: string, newPin: string) => invoke<Attempt<null>>("pin_change", { current, newPin }),
   regenerateRecovery: (pin: string) => invoke<Attempt<string>>("recovery_regenerate", { pin }),
+  updateScan: () => invoke<UpdateScan>("update_scan"),
+  updateCheckFile: (path: string) => invoke<UpdateFound>("update_check_file", { path }),
+  updateInstall: (path: string) => invoke<unknown>("update_install", { path }),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),
@@ -80,4 +86,11 @@ export function attemptText(a: Exclude<Attempt<unknown>, { kind: "ok" }>, what: 
   }
   if (a.kind === "wrong") return `${what} không đúng. Còn ${a.attempts_left} lần thử trước khi phải chờ.`;
   return `${what} không đúng.`;
+}
+
+/** Lý do chưa cài được bản cập nhật, hoặc null nếu cài được ngay. */
+export function updateBlockText(v: UpdateVerdict): string | null {
+  if (v.kind === "publishing") return `Đang có ${v.count} bài đang đăng. Cập nhật sau khi đăng xong.`;
+  if (v.kind === "scheduled_soon") return `Có ${v.count} bài sắp đến giờ đăng trong 15 phút tới. Cập nhật sau khi đã đăng.`;
+  return null;
 }

@@ -1,0 +1,40 @@
+name: Tạo khóa ký cập nhật (chạy một lần)
+
+# D-108: tạo cặp khóa minisign ngay trên máy của GitHub và cất thẳng vào Secrets, không ai nhìn thấy
+# khóa bí mật. Chỉ in khóa công khai. Đã có khóa thì dừng: đổi khóa ký phải hỏi chủ dự án (CLAUDE.md
+# luật 10) và người dùng cũ sẽ phải cài lại bằng tay.
+# Cần secret SECRETS_TOKEN: fine-grained token chỉ cho repo này, quyền Secrets đọc/ghi.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tao-khoa:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+      DA_CO_KHOA: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - name: Kiểm tra điều kiện
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::Chưa có secret SECRETS_TOKEN."; exit 1; fi
+          if [ "$DA_CO_KHOA" = "true" ]; then
+            echo "::error::Đã có khóa ký. Không tạo lại để tránh làm hỏng cập nhật của người dùng cũ."; exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Tạo khóa và cất vào Secrets
+        run: |
+          set -euo pipefail
+          umask 077
+          D=$(mktemp -d)
+          PW=$(openssl rand -base64 33 | tr -d '\n')
+          npx --yes @tauri-apps/cli@2 signer generate --ci -p "$PW" -w "$D/k.key" > /dev/null
+          gh secret set TAURI_SIGNING_PRIVATE_KEY -R "$GITHUB_REPOSITORY" < "$D/k.key"
+          printf '%s' "$PW" | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R "$GITHUB_REPOSITORY"
+          gh secret set TAURI_UPDATER_PUBKEY -R "$GITHUB_REPOSITORY" < "$D/k.key.pub"
+          echo "Khóa công khai (không bí mật):"
+          cat "$D/k.key.pub"; echo
+          rm -rf "$D"

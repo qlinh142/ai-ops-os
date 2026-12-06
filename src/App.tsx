@@ -8,6 +8,7 @@ import { ComposeProto } from "./prototype/ComposeProto";
 import { QueueProto } from "./prototype/QueueProto";
 import { PrototypeProvider } from "./prototype/store";
 import { SettingsScreen } from "./settings/SettingsScreen";
+import { UpdateBanner } from "./update/Update";
 
 /** Bản mẫu 3 màn chưa làm (Soạn bài, Hàng đợi, Tài khoản) chỉ bật trong bản demo trình duyệt. */
 const PROTOTYPE = import.meta.env.VITE_PROTOTYPE === "1";
@@ -51,7 +52,7 @@ export function App() {
     compose: <ComposeProto onDone={() => setScreen("queue")} />,
     queue: <QueueProto />,
     accounts: <AccountsProto />,
-    settings: <SettingsScreen />,
+    settings: <SettingsScreen version={info?.version ?? null} />,
   }[screen];
 
   return (
@@ -88,6 +89,7 @@ export function App() {
             </button>
           </div>
         </header>
+        <UpdateBanner />
         <main className="mx-auto max-w-6xl px-4 py-6">{body}</main>
       </div>
     </PrototypeProvider>

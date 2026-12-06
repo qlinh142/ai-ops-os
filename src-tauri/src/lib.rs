@@ -168,6 +168,9 @@ pub fn run() {
             commands::backup_restore,
             commands::autostart_status,
             commands::autostart_set,
+            commands::update_scan,
+            commands::update_check_file,
+            commands::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được phần mềm");

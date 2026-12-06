@@ -5,8 +5,11 @@ use std::sync::atomic::Ordering;
 
 use ai_ops_core::applock::{self, Attempt};
 use ai_ops_core::library::{self, Folder, ScanReport, Video};
+use ai_ops_core::update_file;
+use ai_ops_core::update_guard::{self, Verdict};
 use ai_ops_core::{backup, limits, CoreError};
 use serde::Serialize;
+use tauri::Manager;
 use tauri::State;
 use tauri_plugin_autostart::ManagerExt;
 
@@ -307,4 +310,160 @@ pub fn autostart_set(
 
 fn uuid_like(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+// ---- Cập nhật từ file tải về (D-108) ----
+// Gói `Content-Publisher_<bản>_cap-nhat.zip` tải về thư mục Tải về. Lõi kiểm chữ ký minisign bằng khóa
+// công khai gắn lúc dựng bản phát hành (biến CP_UPDATE_PUBKEY); bản dựng không có khóa thì tắt cập nhật.
+// Không cài khi đang đăng hoặc sắp đăng.
+
+const UPDATE_PUBKEY: Option<&str> = option_env!("CP_UPDATE_PUBKEY");
+
+#[derive(Debug, Serialize)]
+pub struct UpdateFound {
+    version: String,
+    path: String,
+    file_name: String,
+    verdict: Verdict,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UpdateScan {
+    /// false nếu bản dựng này không có khóa kiểm chữ ký (bản thử từ CI, bản dev).
+    enabled: bool,
+    folder: Option<String>,
+    found: Option<UpdateFound>,
+    /// Số gói cập nhật bị từ chối (sai chữ ký, hỏng).
+    rejected: usize,
+}
+
+fn pubkey() -> CmdResult<&'static str> {
+    UPDATE_PUBKEY.ok_or_else(|| {
+        CommandError("Bản thử này không tự cập nhật được. Cài bản phát hành chính thức.".into())
+    })
+}
+
+fn found(
+    state: &State<'_, AppState>,
+    path: std::path::PathBuf,
+    version: String,
+) -> CmdResult<UpdateFound> {
+    let verdict = update_guard::can_install(&*lock(state)?, time::OffsetDateTime::now_utc())?;
+    Ok(UpdateFound {
+        version,
+        file_name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        path: path.to_string_lossy().into_owned(),
+        verdict,
+    })
+}
+
+/// Quét thư mục Tải về tìm gói cập nhật mới hơn bản đang chạy.
+#[tauri::command]
+pub async fn update_scan(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<UpdateScan> {
+    let Some(key) = UPDATE_PUBKEY else {
+        return Ok(UpdateScan {
+            enabled: false,
+            folder: None,
+            found: None,
+            rejected: 0,
+        });
+    };
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| CommandError("Không tìm thấy thư mục Tải về của Windows.".into()))?;
+    let current = app.package_info().version.to_string();
+    let scan_dir = dir.clone();
+    let (hit, rejected) =
+        tauri::async_runtime::spawn_blocking(move || update_file::scan(&scan_dir, &current, key))
+            .await
+            .map_err(|_| CommandError("Quét gói cập nhật bị gián đoạn. Thử lại.".into()))??;
+    Ok(UpdateScan {
+        enabled: true,
+        folder: Some(dir.to_string_lossy().into_owned()),
+        found: hit
+            .map(|h| found(&state, h.path, h.version.to_string()))
+            .transpose()?,
+        rejected,
+    })
+}
+
+/// Người dùng tự chọn file gói cập nhật (khi không để trong Tải về).
+#[tauri::command]
+pub async fn update_check_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<UpdateFound> {
+    let key = pubkey()?;
+    if path.len() > 1024 {
+        return Err(CommandError("Đường dẫn quá dài.".into()));
+    }
+    let p = std::path::PathBuf::from(&path);
+    let pkg = tauri::async_runtime::spawn_blocking(move || update_file::read_package(&p, key))
+        .await
+        .map_err(|_| CommandError("Đọc gói cập nhật bị gián đoạn. Thử lại.".into()))??;
+    if !update_file::is_newer(&pkg.version, &app.package_info().version.to_string()) {
+        return Err(CommandError(format!(
+            "Gói này là bản {}, không mới hơn bản đang dùng.",
+            pkg.version
+        )));
+    }
+    found(&state, path.into(), pkg.version.to_string())
+}
+
+/// Kiểm lại gói, chép bộ cài đã kiểm ra thư mục dữ liệu rồi chạy nó; bộ cài tự đóng phần mềm và mở lại.
+#[tauri::command]
+pub async fn update_install(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    let key = pubkey()?;
+    match update_guard::can_install(&*lock(&state)?, time::OffsetDateTime::now_utc())? {
+        Verdict::Ok => {}
+        Verdict::Publishing { .. } => {
+            return Err(CommandError(
+                "Đang có bài đang đăng. Chờ đăng xong rồi cập nhật.".into(),
+            ))
+        }
+        Verdict::ScheduledSoon { .. } => {
+            return Err(CommandError(
+                "Có bài sắp đến giờ đăng trong 15 phút tới. Cập nhật sau khi bài đã đăng.".into(),
+            ))
+        }
+    }
+    let current = app.package_info().version.to_string();
+    let updates_dir = state.data_dir.join("updates");
+    // Kiểm lại ngay trước khi cài và chạy đúng các byte vừa kiểm (không chạy file trong Tải về).
+    let installer =
+        tauri::async_runtime::spawn_blocking(move || -> CmdResult<std::path::PathBuf> {
+            let pkg = update_file::read_package(std::path::Path::new(&path), key)?;
+            if !update_file::is_newer(&pkg.version, &current) {
+                return Err(CommandError("Gói này không mới hơn bản đang dùng.".into()));
+            }
+            std::fs::create_dir_all(&updates_dir).map_err(ai_ops_core::CoreError::from)?;
+            let out = updates_dir.join(format!("Content-Publisher_{}_setup.exe", pkg.version));
+            std::fs::write(&out, &pkg.installer).map_err(ai_ops_core::CoreError::from)?;
+            Ok(out)
+        })
+        .await
+        .map_err(|_| CommandError("Chuẩn bị cài bị gián đoạn. Thử lại.".into()))??;
+    std::process::Command::new(&installer)
+        .args(["/P", "/R", "/UPDATE"])
+        .spawn()
+        .map_err(|e| {
+            CommandError(format!(
+                "Không mở được bộ cài ({e}). Phần mềm vẫn chạy bản cũ, thử lại sau."
+            ))
+        })?;
+    app.exit(0);
+    Ok(())
 }

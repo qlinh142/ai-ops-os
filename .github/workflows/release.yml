@@ -1,0 +1,83 @@
+name: Phát hành
+
+# D-108: mỗi lần main có số phiên bản mới (src-tauri/tauri.conf.json), dựng bộ cài Windows có gắn khóa
+# công khai kiểm cập nhật, ký bộ cài, rồi tạo bản phát hành trong chính repo riêng tư này với 2 file:
+#   - Content-Publisher_<bản>_x64-setup.exe  (cài lần đầu)
+#   - Content-Publisher_<bản>_cap-nhat.zip   (bộ cài + chữ ký; tải về thư mục Tải về để phần mềm tự cập nhật)
+# Cần 3 secret do tao-khoa-ky.yml tạo: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
+# TAURI_UPDATER_PUBKEY. Thiếu thì ghi chú và bỏ qua, không lỗi.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      CP_UPDATE_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Có cần phát hành không
+        id: need
+        run: |
+          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$CP_UPDATE_PUBKEY" ]; then
+            echo "::notice::Chưa có khóa ký (chạy workflow Tạo khóa ký cập nhật), bỏ qua phát hành."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if gh release view "v$VER" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Bản v$VER đã phát hành, bỏ qua."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.need.outputs.go == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.need.outputs.go == 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.need.outputs.go == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - if: steps.need.outputs.go == 'true'
+        run: npm ci
+      - if: steps.need.outputs.go == 'true'
+        run: cargo test -p ai-ops-core
+      - if: steps.need.outputs.go == 'true'
+        name: Dựng bộ cài (gắn khóa công khai kiểm cập nhật)
+        run: |
+          export CP_UPDATE_PUBKEY="$(printf '%s' "$CP_UPDATE_PUBKEY" | tr -d '\r\n ')"
+          npx tauri build --bundles nsis
+      - if: steps.need.outputs.go == 'true'
+        name: Ký, đóng gói và tạo bản phát hành
+        env:
+          VER: ${{ steps.need.outputs.ver }}
+        run: |
+          set -euo pipefail
+          EXE=$(ls target/release/bundle/nsis/*_x64-setup.exe | head -1)
+          NAME="Content-Publisher_${VER}_x64-setup.exe"
+          mkdir -p out/goi
+          cp "$EXE" "out/goi/$NAME"
+          npx tauri signer sign --app-version "$VER" "out/goi/$NAME"
+          (cd out/goi && 7z a -tzip "../Content-Publisher_${VER}_cap-nhat.zip" "$NAME" "$NAME.sig" > /dev/null)
+          cp "out/goi/$NAME" out/
+          NOTES="release-notes/$VER.md"
+          [ -f "$NOTES" ] || echo "Bản $VER" > "$NOTES"
+          printf '\n\n**Cài lần đầu:** tải file .exe. **Cập nhật:** tải file _cap-nhat.zip vào thư mục Tải về, mở phần mềm và bấm Cài.\n' >> "$NOTES"
+          gh release create "v$VER" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Content Publisher $VER" --notes-file "$NOTES" \
+            "out/$NAME" "out/Content-Publisher_${VER}_cap-nhat.zip"

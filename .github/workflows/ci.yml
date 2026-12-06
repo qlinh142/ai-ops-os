@@ -35,7 +35,8 @@ jobs:
           /tmp/gitleaks git --redact --verbose --exit-code 1 .
 
   windows-installer:
-    # D-100: bộ cài Windows. Chưa ký Authenticode (ADR-B-06), chưa bật updater (D8).
+    # D-100: bộ cài Windows để thử (artifact). Chưa ký Authenticode (ADR-B-06).
+    # Bản phát hành (có khóa kiểm cập nhật) dựng ở release.yml.
     runs-on: windows-latest
     needs: check
     steps:
