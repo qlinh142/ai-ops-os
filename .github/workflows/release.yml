@@ -1,0 +1,92 @@
+name: Phát hành
+
+# D-108: mỗi lần main có số phiên bản mới (src-tauri/tauri.conf.json), dựng bộ cài Windows đã ký
+# bằng khóa cập nhật rồi đăng lên repo công khai chỉ chứa bộ cài. Repo code vẫn riêng tư.
+# Cần 3 secret: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, RELEASES_TOKEN
+# (token chỉ có quyền ghi Contents trên repo bộ cài). Thiếu secret thì bỏ qua, không lỗi.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  RELEASES_REPO: qlinh142/content-publisher-releases
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Có cần phát hành không
+        id: need
+        run: |
+          VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$GH_TOKEN" ]; then
+            echo "::notice::Chưa cài secret khóa ký hoặc RELEASES_TOKEN, bỏ qua phát hành."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if gh release view "v$VER" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+            echo "::notice::Bản v$VER đã phát hành, bỏ qua."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.need.outputs.go == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.need.outputs.go == 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.need.outputs.go == 'true'
+        uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - if: steps.need.outputs.go == 'true'
+        run: npm ci
+      - if: steps.need.outputs.go == 'true'
+        run: cargo test -p ai-ops-core
+      - if: steps.need.outputs.go == 'true'
+        name: Dựng bộ cài đã ký
+        run: npx tauri build --bundles nsis
+      - if: steps.need.outputs.go == 'true'
+        name: Tạo latest.json và đăng bản phát hành
+        env:
+          VER: ${{ steps.need.outputs.ver }}
+        run: |
+          set -euo pipefail
+          DIR=target/release/bundle/nsis
+          EXE=$(ls "$DIR"/*_x64-setup.exe | head -1)
+          NAME="Content-Publisher_${VER}_x64-setup.exe"
+          mkdir -p out
+          cp "$EXE" "out/$NAME"
+          cp "$EXE.sig" "out/$NAME.sig"
+          URL="https://github.com/$RELEASES_REPO/releases/download/v$VER/$NAME"
+          NOTES_FILE="release-notes/$VER.md"
+          [ -f "$NOTES_FILE" ] || echo "Bản $VER" > "$NOTES_FILE"
+          node -e '
+            const fs = require("fs");
+            const [ver, url, sigFile, notesFile] = process.argv.slice(1);
+            const sig = fs.readFileSync(sigFile, "utf8").trim();
+            const p = { signature: sig, url };
+            fs.writeFileSync("out/latest.json", JSON.stringify({
+              version: ver,
+              notes: fs.readFileSync(notesFile, "utf8").trim(),
+              pub_date: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+              platforms: { "windows-x86_64": p, "windows-x86_64-nsis": p },
+            }, null, 2));
+          ' "$VER" "$URL" "out/$NAME.sig" "$NOTES_FILE"
+          gh release create "v$VER" -R "$RELEASES_REPO" --target main \
+            --title "Content Publisher $VER" --notes-file "$NOTES_FILE" \
+            "out/$NAME" "out/$NAME.sig" out/latest.json

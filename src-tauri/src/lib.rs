@@ -120,6 +120,7 @@ pub fn run() {
             Some(vec![AUTOSTART_ARG]),
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let data = dir.join("data.db");
@@ -168,6 +169,8 @@ pub fn run() {
             commands::backup_restore,
             commands::autostart_status,
             commands::autostart_set,
+            commands::update_check,
+            commands::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được phần mềm");

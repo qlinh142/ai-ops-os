@@ -5,10 +5,12 @@ use std::sync::atomic::Ordering;
 
 use ai_ops_core::applock::{self, Attempt};
 use ai_ops_core::library::{self, Folder, ScanReport, Video};
+use ai_ops_core::update_guard::{self, Verdict};
 use ai_ops_core::{backup, limits, CoreError};
 use serde::Serialize;
 use tauri::State;
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_updater::UpdaterExt;
 
 use crate::hello::{self, HelloResult};
 use crate::AppState;
@@ -307,4 +309,77 @@ pub fn autostart_set(
 
 fn uuid_like(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+// ---- Tự cập nhật (D-108) ----
+// Bản cập nhật được ký bằng khóa riêng; plugin updater kiểm chữ ký với khóa công khai trong
+// tauri.conf.json trước khi cài, nên bản giả mạo bị từ chối. Không cài khi đang đăng hoặc sắp đăng.
+
+#[derive(Debug, Serialize)]
+pub struct UpdateInfo {
+    version: String,
+    notes: Option<String>,
+    verdict: Verdict,
+}
+
+fn update_err(e: impl std::fmt::Display) -> CommandError {
+    CommandError(format!(
+        "Không kiểm tra được bản cập nhật ({e}). Kiểm tra mạng rồi thử lại."
+    ))
+}
+
+#[tauri::command]
+pub async fn update_check(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<Option<UpdateInfo>> {
+    let update = app
+        .updater()
+        .map_err(update_err)?
+        .check()
+        .await
+        .map_err(update_err)?;
+    let Some(u) = update else { return Ok(None) };
+    let verdict = update_guard::can_install(&*lock(&state)?, time::OffsetDateTime::now_utc())?;
+    Ok(Some(UpdateInfo {
+        version: u.version.clone(),
+        notes: u.body.clone(),
+        verdict,
+    }))
+}
+
+/// Tải, kiểm chữ ký, cài rồi khởi động lại. Trên Windows bộ cài tự đóng phần mềm và mở lại sau khi cài.
+#[tauri::command]
+pub async fn update_install(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    let verdict = update_guard::can_install(&*lock(&state)?, time::OffsetDateTime::now_utc())?;
+    match verdict {
+        Verdict::Ok => {}
+        Verdict::Publishing { .. } => {
+            return Err(CommandError(
+                "Đang có bài đang đăng. Chờ đăng xong rồi cập nhật.".into(),
+            ))
+        }
+        Verdict::ScheduledSoon { .. } => {
+            return Err(CommandError(
+                "Có bài sắp đến giờ đăng trong 15 phút tới. Cập nhật sau khi bài đã đăng.".into(),
+            ))
+        }
+    }
+    let update = app
+        .updater()
+        .map_err(update_err)?
+        .check()
+        .await
+        .map_err(update_err)?
+        .ok_or_else(|| CommandError("Không còn bản cập nhật nào để cài.".into()))?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| {
+            CommandError(format!(
+                "Cài bản cập nhật không thành công ({e}). Phần mềm vẫn chạy bản cũ, thử lại sau."
+            ))
+        })?;
+    app.restart();
 }

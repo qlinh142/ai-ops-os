@@ -77,6 +77,8 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         }
         return { kind: "wrong", attempts_left: 4, blocked_until: null };
       case "unlock_hello": return "not_configured";
+      case "update_check": return { version: "0.0.2", notes: "Mở phần mềm bằng mã PIN và mã khôi phục.", verdict: { kind: "ok" } };
+      case "update_install": throw "Bản demo không cài được cập nhật.";
       case "lock_now": unlocked = false; return null;
       case "pin_change":
         if (args.current !== pin) return { kind: "wrong", attempts_left: 4, blocked_until: null };

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, backupLabel, errorText, type BackupFile } from "../lib/api";
 import { formatBytes } from "../lib/format";
+import { UpdatePanel } from "../update/Update";
 import { PinSettings } from "./PinSettings";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; backups: BackupFile[]; autostart: boolean };
 
 /** P-064 (mã PIN), D-102 (tự chạy cùng Windows) và D-104 (sao lưu, khôi phục). */
-export function SettingsScreen() {
+export function SettingsScreen({ version }: { version: string | null }) {
   const [state, setState] = useState<Load>({ kind: "loading" });
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export function SettingsScreen() {
       <h1 className="text-2xl font-bold">Cài đặt</h1>
       {notice && <p className="mt-3 text-sm">{notice}</p>}
 
+      <UpdatePanel version={version} />
       <PinSettings />
 
       <div className="mt-4 rounded-card border border-line bg-surface p-5">

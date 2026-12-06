@@ -35,7 +35,7 @@ Mô hình B (ADR-B-01). Test dạng `core::…` là `cargo test` trong crate `co
 | D-105 | Chặn ngủ khi sắp có bài | Có bài trong 10 phút tới thì máy không tự ngủ | kiểm tay | Kế hoạch (dời sang D4, làm cùng scheduler) |
 | D-106 | Bài quá hạn không tự đăng | Trễ hơn 15 phút thì hỏi đăng ngay / đổi giờ / hủy | core::scheduler | Kế hoạch (D4) |
 | D-107 | Hàm đổi mã Meta | Không lưu gì; token mã hóa bằng khóa tạm; bộ cài không chứa App Secret | test hàm + quét bộ cài | Kế hoạch (D6) |
-| D-108 | Cập nhật tự động có chữ ký | Bản sai chữ ký bị từ chối; nút Kiểm tra cập nhật | kiểm tay | Kế hoạch (D8) |
+| D-108 | Cập nhật tự động có chữ ký | Mở app tự kiểm bản mới, báo ở dải trên cùng, bấm "Cập nhật ngay" thì tải, kiểm chữ ký minisign rồi cài và mở lại; bản sai chữ ký bị từ chối; không cài khi có bài đang đăng hoặc sắp đăng trong 15 phút; nút Kiểm tra bản mới trong Cài đặt; bộ cài phát hành ở repo công khai `content-publisher-releases`, code vẫn riêng tư | core::update_guard (3 test), api.test (updateBlockText), kiểm tay | Code xong (làm sớm theo yêu cầu chủ dự án 06/12); chờ cài secret và repo bộ cài |
 | P-051 | Cài đặt mặc định | CTA/link/hashtag mặc định điền sẵn vào bài mới | e2e/settings.spec | Kế hoạch |
 
 ## V2 — Marketing Automation (roadmap, chưa triển khai)
