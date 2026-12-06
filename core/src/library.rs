@@ -1,0 +1,331 @@
+//! Kho video nằm trong thư mục trên máy (P-010). Phần mềm chỉ đọc, không sửa hay di chuyển file.
+
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
+use time::OffsetDateTime;
+use walkdir::WalkDir;
+
+use crate::audit::{self, Actor, AuditEntry};
+use crate::clock::{now_iso, to_iso};
+use crate::compat::{self, Compat, VideoFacts};
+use crate::db::new_id;
+use crate::{CoreError, Result};
+
+/// Quét tối đa 5 tầng thư mục con và 3.000 video mỗi thư mục gốc (FEATURES P-010).
+pub const MAX_DEPTH: usize = 5;
+pub const MAX_FILES: usize = 3000;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Folder {
+    pub id: String,
+    pub path: String,
+    pub last_scanned_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ScanReport {
+    pub found: usize,
+    pub added: usize,
+    pub missing: usize,
+    pub unreadable: usize,
+    /// true khi chạm MAX_FILES: không đánh dấu "mất" cho video chưa thấy vì có thể chỉ là chưa quét tới.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Video {
+    pub id: String,
+    pub file_name: String,
+    pub source_path: String,
+    pub size_bytes: u64,
+    pub duration_ms: Option<u64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub status: String,
+    pub compat: Vec<Compat>,
+}
+
+pub fn is_mp4_name(name: &str) -> bool {
+    !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".mp4")
+}
+
+fn is_skipped_dir(name: &str) -> bool {
+    name.starts_with('.')
+        || name.eq_ignore_ascii_case("$RECYCLE.BIN")
+        || name.eq_ignore_ascii_case("System Volume Information")
+}
+
+pub fn add_folder(conn: &Connection, path: &str) -> Result<Folder> {
+    let p = Path::new(path);
+    if !p.is_absolute() {
+        return Err(CoreError::Invalid(
+            "cần đường dẫn đầy đủ tới thư mục".into(),
+        ));
+    }
+    if !p.is_dir() {
+        return Err(CoreError::NotFound(format!("thư mục {path}")));
+    }
+    let canonical = p.canonicalize()?.to_string_lossy().into_owned();
+    if let Some(existing) = conn
+        .query_row(
+            "SELECT id, path, last_scanned_at FROM library_folders WHERE path = ?1",
+            [&canonical],
+            |r| {
+                Ok(Folder {
+                    id: r.get(0)?,
+                    path: r.get(1)?,
+                    last_scanned_at: r.get(2)?,
+                })
+            },
+        )
+        .optional()?
+    {
+        return Ok(existing);
+    }
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO library_folders (id, path, added_at) VALUES (?1, ?2, ?3)",
+        (&id, &canonical, now_iso()),
+    )?;
+    audit::write(
+        conn,
+        AuditEntry {
+            actor: Actor::User,
+            action: "library.folder_added",
+            entity_type: "library_folder",
+            entity_id: Some(&id),
+            before: None,
+            after: Some(serde_json::json!({ "path": canonical })),
+            reason: None,
+        },
+    )?;
+    Ok(Folder {
+        id,
+        path: canonical,
+        last_scanned_at: None,
+    })
+}
+
+pub fn list_folders(conn: &Connection) -> Result<Vec<Folder>> {
+    let mut stmt =
+        conn.prepare("SELECT id, path, last_scanned_at FROM library_folders ORDER BY added_at")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Folder {
+            id: r.get(0)?,
+            path: r.get(1)?,
+            last_scanned_at: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mp4Meta {
+    pub duration_ms: Option<u64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+/// Đọc thời lượng và khung hình từ header MP4, không cần ffmpeg. File hỏng thì trả None.
+pub fn read_mp4_meta(path: &Path) -> Option<Mp4Meta> {
+    let f = File::open(path).ok()?;
+    let size = f.metadata().ok()?.len();
+    let reader = mp4::Mp4Reader::read_header(BufReader::new(f), size).ok()?;
+    let duration_ms = Some(reader.duration().as_millis() as u64);
+    let video = reader
+        .tracks()
+        .values()
+        .find(|t| matches!(t.track_type(), Ok(mp4::TrackType::Video)));
+    Some(Mp4Meta {
+        duration_ms,
+        width: video.map(|t| t.width() as u32).filter(|w| *w > 0),
+        height: video.map(|t| t.height() as u32).filter(|h| *h > 0),
+    })
+}
+
+pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
+    let root: String = conn
+        .query_row(
+            "SELECT path FROM library_folders WHERE id = ?1",
+            [folder_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound(format!("thư mục {folder_id}")))?;
+
+    let mut report = ScanReport::default();
+    let mut seen: HashSet<String> = HashSet::new();
+    let now = now_iso();
+    let tx = conn.transaction()?;
+
+    let walker = WalkDir::new(&root)
+        .max_depth(MAX_DEPTH + 1)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0
+                || !(e.file_type().is_dir() && is_skipped_dir(&e.file_name().to_string_lossy()))
+        });
+
+    for entry in walker {
+        let Ok(entry) = entry else {
+            report.unreadable += 1;
+            continue;
+        };
+        if !entry.file_type().is_file() || !is_mp4_name(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        if report.found >= MAX_FILES {
+            report.truncated = true;
+            break;
+        }
+        let Ok(md) = entry.metadata() else {
+            report.unreadable += 1;
+            continue;
+        };
+        if md.len() == 0 {
+            continue;
+        }
+        report.found += 1;
+        let path = entry.path().to_string_lossy().into_owned();
+        let modified = md
+            .modified()
+            .map(|m| to_iso(OffsetDateTime::from(m)))
+            .unwrap_or_else(|_| now.clone());
+        let size = md.len() as i64;
+
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT id FROM videos WHERE source_path = ?1 AND size_bytes = ?2 AND source_modified_at = ?3",
+                (&path, size, &modified),
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match existing {
+            Some(id) => {
+                tx.execute(
+                    "UPDATE videos SET last_seen_at = ?2, status = CASE WHEN status = 'missing' THEN 'ready' ELSE status END WHERE id = ?1",
+                    (&id, &now),
+                )?;
+                id
+            }
+            None => {
+                let meta = read_mp4_meta(entry.path()).unwrap_or_default();
+                let id = new_id();
+                tx.execute(
+                    "INSERT INTO videos (id, folder_id, source_path, file_name, size_bytes, source_modified_at,
+                       duration_ms, width, height, first_seen_at, last_seen_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+                    rusqlite::params![
+                        id,
+                        folder_id,
+                        path,
+                        entry.file_name().to_string_lossy(),
+                        size,
+                        modified,
+                        meta.duration_ms.map(|v| v as i64),
+                        meta.width,
+                        meta.height,
+                        now
+                    ],
+                )?;
+                report.added += 1;
+                id
+            }
+        };
+        seen.insert(id);
+    }
+
+    if !report.truncated {
+        let ids: Vec<String> = {
+            let mut stmt =
+                tx.prepare("SELECT id FROM videos WHERE folder_id = ?1 AND status = 'ready'")?;
+            let rows = stmt.query_map([folder_id], |r| r.get(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        for id in ids.into_iter().filter(|id| !seen.contains(id)) {
+            tx.execute("UPDATE videos SET status = 'missing' WHERE id = ?1", [&id])?;
+            report.missing += 1;
+        }
+    }
+    tx.execute(
+        "UPDATE library_folders SET last_scanned_at = ?2 WHERE id = ?1",
+        (folder_id, &now),
+    )?;
+    tx.commit()?;
+    Ok(report)
+}
+
+/// Danh sách video đang có (không gồm file đã mất), mới nhất trước, lọc theo tên nếu có `query`.
+pub fn list_videos(conn: &Connection, query: Option<&str>) -> Result<Vec<Video>> {
+    let pattern = query.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
+        format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    });
+    let mut stmt = conn.prepare(
+        "SELECT id, file_name, source_path, size_bytes, duration_ms, width, height, status
+         FROM videos
+         WHERE status = 'ready' AND (?1 IS NULL OR file_name LIKE ?1 ESCAPE '\\')
+         ORDER BY source_modified_at DESC
+         LIMIT 3000",
+    )?;
+    let rows = stmt.query_map([pattern], |r| {
+        let size: i64 = r.get(3)?;
+        let duration: Option<i64> = r.get(4)?;
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            size,
+            duration,
+            r.get(5)?,
+            r.get(6)?,
+            r.get(7)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, file_name, source_path, size, duration, width, height, status) = row?;
+        let facts = VideoFacts {
+            duration_ms: duration.map(|d| d as u64),
+            width,
+            height,
+            size_bytes: size as u64,
+        };
+        out.push(Video {
+            id,
+            file_name,
+            source_path,
+            size_bytes: size as u64,
+            duration_ms: facts.duration_ms,
+            width,
+            height,
+            status,
+            compat: compat::all(&facts),
+        });
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mp4_names() {
+        assert!(is_mp4_name("clip.mp4"));
+        assert!(is_mp4_name("CLIP.MP4"));
+        assert!(!is_mp4_name(".hidden.mp4"));
+        assert!(!is_mp4_name("clip.mov"));
+        assert!(!is_mp4_name("clip.mp4.part"));
+    }
+}

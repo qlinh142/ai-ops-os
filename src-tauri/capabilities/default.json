@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Quyền tối thiểu cho cửa sổ chính. Thêm quyền mới phải được người duyệt (CLAUDE.md luật 10).",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

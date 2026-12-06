@@ -1,0 +1,67 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Hàm đổi mã Meta</title><style>
+:root{--bg:#faf8f4;--ink:#1f1d1a;--mute:#6b665e;--you:#e6f0ee;--youb:#2f7d6d;--sys:#fbeee6;--sysb:#c96442;--meta:#e7eefb;--metab:#2d5fb8;--fn:#efeaf8;--fnb:#6a4fb3;--line:#cfc8bb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,"Segoe UI",sans-serif}
+section{width:1240px;padding:36px 40px 34px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}.sub{color:var(--mute);margin:0 0 22px;font-size:16px;line-height:1.45}
+.lanes{display:grid;grid-template-columns:repeat(4,1fr);gap:0;position:relative}
+.head{margin:0 10px;padding:12px;border-radius:12px;text-align:center;font-weight:700;font-size:16px;border:2px solid}
+.head small{display:block;font-weight:500;font-size:12.5px;color:var(--mute);margin-top:3px}
+.h1{background:var(--you);border-color:var(--youb);color:var(--youb)}
+.h2{background:var(--sys);border-color:var(--sysb);color:var(--sysb)}
+.h3{background:var(--fn);border-color:var(--fnb);color:var(--fnb)}
+.h4{background:var(--meta);border-color:var(--metab);color:var(--metab)}
+.flow{position:relative;margin-top:10px}
+.vl{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--line)}
+.row{position:relative;height:66px}
+.msg{position:absolute;top:8px;height:50px;display:flex;align-items:center}
+.msg .bar{position:absolute;left:0;right:0;top:36px;height:0;border-top:2.5px solid}
+.msg .lbl{position:absolute;left:-60px;right:-60px;top:0;text-align:center;font-size:13.5px;line-height:1.3;white-space:nowrap}.msg .lbl i{font-style:normal;background:var(--bg);padding:2px 6px;border-radius:6px}
+.msg .n{display:inline-block;width:22px;height:22px;border-radius:50%;color:#fff;font-size:12px;font-weight:700;line-height:22px;text-align:center;margin-right:5px}
+.r .bar:after{content:"";position:absolute;right:-2px;top:-7.5px;border:6px solid transparent;border-left:10px solid currentColor}
+.l .bar:before{content:"";position:absolute;left:-2px;top:-7.5px;border:6px solid transparent;border-right:10px solid currentColor}
+.c1{color:var(--youb)}.c2{color:var(--sysb)}.c3{color:var(--fnb)}.c4{color:var(--metab)}
+.c1 .n{background:var(--youb)}.c2 .n{background:var(--sysb)}.c3 .n{background:var(--fnb)}.c4 .n{background:var(--metab)}
+.lbl b{color:var(--ink)}.lbl span{color:#3a3732}
+.boxes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:22px}
+.box{background:#fff;border-radius:14px;padding:16px 18px;border-top:6px solid;box-shadow:0 1px 0 var(--line)}
+.box h3{margin:0 0 8px;font-size:17px}.box ul{margin:0;padding-left:18px;font-size:14px;line-height:1.55;color:#3a3732}
+.b1{border-color:var(--fnb)}.b1 h3{color:var(--fnb)}.b2{border-color:var(--youb)}.b2 h3{color:var(--youb)}.b3{border-color:var(--sysb)}.b3 h3{color:var(--sysb)}
+.note{margin-top:16px;font-size:13.5px;color:var(--mute)}
+</style></head><body><section>
+<h1>Phương án 1: Đăng nhập Facebook / Instagram / Threads qua "hàm đổi mã"</h1>
+<p class="sub">Chỉ xảy ra khi nhân viên kết nối tài khoản lần đầu và khoảng 60 ngày một lần khi gia hạn. Đăng bài hằng ngày đi thẳng từ máy tới Meta, không qua hàm này.</p>
+<div class="lanes">
+<div class="head h1">👤 Nhân viên<small>người bấm nút</small></div>
+<div class="head h2">💻 Phần mềm trên PC<small>không chứa khóa bí mật</small></div>
+<div class="head h3">☁️ Hàm đổi mã (cloud)<small>giữ khóa bí mật, không lưu gì</small></div>
+<div class="head h4">🔵 Meta<small>Facebook / Instagram / Threads</small></div>
+</div>
+<div class="flow" id="flow"></div>
+<div class="boxes">
+<div class="box b1"><h3>☁️ Hàm đổi mã biết gì?</h3><ul><li>Giữ <b>App Secret</b> (khóa bí mật) của app công ty</li><li>Chỉ thấy mã tạm và token trong chốc lát rồi trả về</li><li><b>Không</b> lưu token, không có cơ sở dữ liệu</li><li><b>Không</b> thấy video, nội dung bài hay mật khẩu</li></ul></div>
+<div class="box b2"><h3>💻 Máy nhân viên giữ gì?</h3><ul><li>Token đăng bài (~60 ngày), cất trong kho khóa của Windows</li><li>Kho video, lịch đăng, lịch sử đăng</li><li>Mật khẩu Facebook chỉ gõ trên trang của Meta, phần mềm không bao giờ thấy</li></ul></div>
+<div class="box b3"><h3>📅 Đăng bài hằng ngày</h3><ul><li>Phần mềm dùng token, gọi thẳng Meta để đăng</li><li>Hàm đổi mã có tắt thì vẫn đăng bình thường</li><li>Gần hết 60 ngày: phần mềm nhắc gia hạn, chạy lại bước 1–7</li></ul></div>
+</div>
+<p class="note">Chi phí: hàm chạy vài lần mỗi tháng, nằm trong gói miễn phí của các dịch vụ cloud. YouTube không cần hàm này vì Google có kiểu đăng nhập riêng cho phần mềm cài trên máy.</p>
+</section>
+<script>
+const W=1160, col=i=>W/8*(2*i+1); // lane centers
+const steps=[
+ [0,1,1,"Bấm <b>Kết nối Facebook</b>",""],
+ [1,3,2,"Mở trang đăng nhập của Meta","<span>(kèm App ID, công khai được)</span>"],
+ [0,3,1,"Đăng nhập và bấm <b>Cho phép</b>","<span>mật khẩu gõ trên trang Meta</span>"],
+ [3,1,4,"Trả về <b>mã tạm</b>","<span>dùng 1 lần, hết hạn sau vài phút</span>"],
+ [1,2,2,"Gửi mã tạm lên hàm đổi mã",""],
+ [2,3,3,"Mã tạm + <b>App Secret</b>",""],
+ [3,2,4,"Trả <b>token ~60 ngày</b>",""],
+ [2,1,3,"Chuyển token về máy, <b>không lưu lại</b>",""],
+ [1,0,2,"✅ Đã kết nối, token cất trong máy",""],
+];
+const f=document.getElementById('flow');
+for(let i=0;i<4;i++){const v=document.createElement('div');v.className='vl';v.style.left=col(i)+'px';f.appendChild(v)}
+steps.forEach((s,k)=>{const [a,b,c,t,sub]=s;const row=document.createElement('div');row.className='row';
+ const m=document.createElement('div');let x1=col(a),x2=col(b);const dir=x2>x1?'r':'l';const lo=Math.min(x1,x2)+8,hi=Math.max(x1,x2)-8;
+ m.className='msg '+dir+' c'+c;m.style.left=lo+'px';m.style.width=(hi-lo)+'px';
+ m.innerHTML=`<div class="lbl"><i><span class="n">${k+1}</span>${t} ${sub}</i></div><div class="bar"></div>`;
+ row.appendChild(m);f.appendChild(row)});
+</script></body></html>

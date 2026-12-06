@@ -1,6 +1,6 @@
 # style.md — giao diện V1
 
-Nguồn sự thật cho giao diện (playbook nguyên tắc 18). Token nằm trong `src/app/globals.css` (`@theme`); đổi ở đây thì sửa file đó cùng PR.
+Nguồn sự thật cho giao diện (playbook nguyên tắc 18). Token nằm trong `src/styles.css` (`@theme`); đổi ở đây thì sửa file đó cùng PR.
 
 ## Token
 | Nhóm | Giá trị |
@@ -19,7 +19,7 @@ Nguồn sự thật cho giao diện (playbook nguyên tắc 18). Token nằm tro
 - Mỗi màn một nút chính (màu brand), nút phụ viền hoặc chữ.
 - Màn hình có đủ 4 trạng thái: đang tải, trống, lỗi, có dữ liệu. Lỗi nói người dùng cần làm gì.
 - Trạng thái bài đăng dùng đúng màu ở sơ đồ `so-do/3-vong-doi-trang-thai.png`.
-- Dùng chính trên desktop (ADR-V1-15), vẫn dùng được ở bề ngang 375 px.
+- Phần mềm PC (ADR-B-01): cửa sổ tối thiểu 900×600, thiết kế cho 1200×800.
 
 ## Mẫu bị cấm
 Gradient tím, emoji làm icon, quả cầu phát sáng, hero có hai nút, ba thẻ xếp một hàng chỉ để trang trí, đổ bóng đậm, chữ trắng trên nền nhạt.

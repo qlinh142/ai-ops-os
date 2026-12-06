@@ -1,0 +1,158 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Content Publisher V1</title><style>
+:root{--bg:#faf8f4;--ink:#1f1d1a;--mute:#6b665e;--you:#e6f0ee;--youb:#2f7d6d;--sys:#fbeee6;--sysb:#c96442;--ai:#efeaf8;--aib:#6a4fb3;--line:#cfc8bb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,sans-serif}
+section{width:1240px;padding:36px 40px 32px;background:var(--bg)}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}.sub{color:var(--mute);margin:0 0 24px;font-size:16px;line-height:1.45}
+.steps{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;position:relative}
+.step{border-radius:14px;padding:16px;border-top:6px solid;background:#fff;box-shadow:0 1px 0 var(--line);min-height:250px}
+.step .n{font-size:13px;font-weight:700;letter-spacing:1px;margin-bottom:6px}
+.step h3{margin:0 0 8px;font-size:18px}.step ul{margin:0;padding-left:18px;font-size:14px;line-height:1.5;color:#3a3732}
+.who{display:inline-block;font-size:12px;font-weight:700;padding:3px 8px;border-radius:20px;margin-bottom:10px}
+.you{border-color:var(--youb)}.you .n,.you .who{color:var(--youb)}.you .who{background:var(--you)}
+.sys{border-color:var(--sysb)}.sys .n,.sys .who{color:var(--sysb)}.sys .who{background:var(--sys)}
+.ai{border-color:var(--aib)}.ai .n{color:var(--aib)}
+.arrow{position:absolute;top:120px;font-size:22px;color:var(--mute)}
+.plats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
+.plat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.5}
+.plat b{font-size:16px;display:block;margin-bottom:4px}
+.fan{text-align:center;color:var(--mute);font-size:14px;margin-top:18px}
+.legend{display:flex;gap:18px;margin-top:20px;font-size:13px;color:var(--mute)}
+.dot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+svg text{font-family:Inter,sans-serif}
+</style></head><body>
+
+<section id="s1">
+<h1>Một video đi từ kho đến 4 mạng xã hội</h1>
+<p class="sub">Content Publisher V1: anh chọn video, chuẩn bị nội dung, chọn nơi và giờ đăng. Phần còn lại hệ thống tự làm và báo lại kết quả từng nền tảng.</p>
+<div class="steps">
+ <div class="step you"><div class="n">BƯỚC 1</div><span class="who">ANH LÀM</span><h3>Đưa video vào kho</h3><ul><li>Tải video lên kho trên cloud</li><li>Hệ thống đọc độ dài, khung dọc hay ngang</li><li>Hiện huy hiệu: video này đăng được ở đâu</li></ul></div>
+ <div class="step ai"><div class="n">BƯỚC 2</div><span class="who" style="background:var(--ai);color:var(--aib)">ANH + AI</span><h3>Soạn nội dung</h3><ul><li>Gõ vài dòng mô tả video</li><li>AI gợi ý title, caption, hashtag cho từng mạng</li><li>Code kiểm giới hạn (5 hashtag IG, 500 ký tự Threads…)</li><li>Anh sửa và duyệt</li></ul></div>
+ <div class="step you"><div class="n">BƯỚC 3</div><span class="who">ANH LÀM</span><h3>Chọn nơi và giờ đăng</h3><ul><li>Tick Facebook, Instagram, Threads, YouTube</li><li>Đăng ngay hoặc đặt lịch</li><li>Bấm Xác nhận: hệ thống kiểm lại lần cuối</li></ul></div>
+ <div class="step sys"><div class="n">BƯỚC 4</div><span class="who">HỆ THỐNG TỰ LÀM</span><h3>Tự đăng đúng giờ</h3><ul><li>Mỗi phút kiểm tra bài nào đến giờ</li><li>Gửi video và nội dung lên từng mạng</li><li>Lưu tiến độ từng bước, sập thì làm tiếp</li><li>Không bao giờ tự đăng lại khi không chắc</li></ul></div>
+ <div class="step you"><div class="n">BƯỚC 5</div><span class="who">ANH XEM</span><h3>Theo dõi kết quả</h3><ul><li>Mỗi mạng một trạng thái riêng</li><li>Đã đăng: có link bài</li><li>Lỗi: có hướng dẫn sửa bằng tiếng Việt</li><li>Không chắc: anh kiểm rồi bấm xác nhận</li></ul></div>
+</div>
+<div class="fan">▼ &nbsp; một bài đăng tách thành 4 bài riêng, mỗi mạng một trạng thái &nbsp; ▼</div>
+<div class="plats">
+ <div class="plat"><b>Facebook Page</b>Video dọc ≤ 90 giây → Reels<br>Video khác → video Page<br><span style="color:var(--mute)">Tối đa 30 bài/ngày qua API</span></div>
+ <div class="plat"><b>Instagram</b>Đăng dạng Reels<br>Caption ≤ 2.200 ký tự, ≤ 5 hashtag<br><span style="color:var(--mute)">Lấy video qua link tạm từ kho</span></div>
+ <div class="plat"><b>Threads</b>Bài video ≤ 5 phút<br>Chữ ≤ 500 ký tự, ≤ 5 link<br><span style="color:var(--mute)">Lấy video qua link tạm từ kho</span></div>
+ <div class="plat"><b>YouTube</b>Title ≤ 100, mô tả ≤ 5.000 ký tự<br>Video dọc ngắn thành Shorts<br><span style="color:var(--mute)">Chọn công khai, không công khai hoặc riêng tư</span></div>
+</div>
+</section>
+
+<section id="s2">
+<h1>Bên trong ứng dụng: ai nói chuyện với ai</h1>
+<p class="sub">Trình duyệt chỉ nói chuyện với ứng dụng. Token các mạng xã hội nằm mã hóa trong cơ sở dữ liệu và chỉ ứng dụng đọc được.</p>
+<svg width="1160" height="730" viewBox="0 0 1160 730">
+ <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6b665e"/></marker></defs>
+ <g font-size="14" fill="#1f1d1a">
+ <!-- user -->
+ <rect x="10" y="250" width="200" height="120" rx="14" fill="#e6f0ee" stroke="#2f7d6d" stroke-width="2"/>
+ <text x="110" y="300" text-anchor="middle" font-weight="700" font-size="17">Anh</text>
+ <text x="110" y="324" text-anchor="middle" fill="#3a3732">mở app trên trình duyệt,</text><text x="110" y="344" text-anchor="middle" fill="#3a3732">soạn bài, bấm đăng</text>
+ <!-- app -->
+ <rect x="270" y="110" width="520" height="410" rx="18" fill="#fff" stroke="#1f1d1a" stroke-width="2"/>
+ <text x="530" y="142" text-anchor="middle" font-weight="700" font-size="17">Ứng dụng Content Publisher</text>
+ <g>
+  <rect x="290" y="165" width="230" height="84" rx="10" fill="#f4f1ea"/><text x="305" y="195" font-weight="700">Kho video</text><text x="305" y="218" fill="#3a3732">danh sách, huy hiệu tương thích</text>
+  <rect x="290" y="265" width="230" height="84" rx="10" fill="#f4f1ea"/><text x="305" y="295" font-weight="700">Soạn bài</text><text x="305" y="318" fill="#3a3732">metadata cho từng mạng</text>
+  <rect x="290" y="365" width="230" height="84" rx="10" fill="#f4f1ea"/><text x="305" y="395" font-weight="700">Kết nối tài khoản</text><text x="305" y="418" fill="#3a3732">đăng nhập 4 mạng, giữ token</text>
+  <rect x="540" y="165" width="230" height="84" rx="10" fill="#efeaf8"/><text x="555" y="195" font-weight="700">AI gợi ý + kiểm luật</text><text x="555" y="218" fill="#3a3732">AI viết, code chặn chỗ vượt</text>
+  <rect x="540" y="265" width="230" height="84" rx="10" fill="#f4f1ea"/><text x="555" y="295" font-weight="700">Hàng đợi và lịch</text><text x="555" y="318" fill="#3a3732">bài nào, mạng nào, lúc nào</text>
+  <rect x="540" y="365" width="230" height="84" rx="10" fill="#fbeee6"/><text x="555" y="395" font-weight="700">Bộ phận đăng bài</text><text x="555" y="418" fill="#3a3732">gửi lên từng mạng, lưu tiến độ</text>
+ </g>
+ <text x="530" y="495" text-anchor="middle" fill="#6b665e" font-size="13">Mỗi mạng một "bộ chuyển đổi" riêng: mạng đổi API thì chỉ sửa phần đó</text>
+ <!-- clock -->
+ <rect x="560" y="12" width="210" height="58" rx="12" fill="#fff" stroke="#c96442" stroke-width="2" stroke-dasharray="5 4"/>
+ <text x="665" y="38" text-anchor="middle" font-weight="700">Đồng hồ hẹn giờ</text><text x="665" y="58" text-anchor="middle" fill="#3a3732" font-size="13">gõ cửa mỗi phút</text>
+ <line x1="665" y1="70" x2="665" y2="108" stroke="#6b665e" stroke-width="2" marker-end="url(#a)"/>
+ <!-- DB + storage -->
+ <rect x="290" y="565" width="230" height="96" rx="12" fill="#fff" stroke="#1f1d1a" stroke-width="1.5"/>
+ <text x="405" y="598" text-anchor="middle" font-weight="700">Cơ sở dữ liệu</text><text x="405" y="620" text-anchor="middle" fill="#3a3732" font-size="13">bài đăng, trạng thái, lịch sử</text><text x="405" y="640" text-anchor="middle" fill="#3a3732" font-size="13">token mã hóa</text>
+ <rect x="540" y="565" width="250" height="96" rx="12" fill="#fff" stroke="#1f1d1a" stroke-width="1.5"/>
+ <text x="665" y="598" text-anchor="middle" font-weight="700">Kho lưu video (cloud)</text><text x="665" y="620" text-anchor="middle" fill="#3a3732" font-size="13">riêng tư, chỉ mở bằng</text><text x="665" y="640" text-anchor="middle" fill="#3a3732" font-size="13">link tạm hết hạn sau 1 giờ</text>
+ <line x1="405" y1="520" x2="405" y2="562" stroke="#6b665e" stroke-width="2" marker-end="url(#a)"/>
+ <line x1="665" y1="520" x2="665" y2="562" stroke="#6b665e" stroke-width="2" marker-end="url(#a)"/>
+ <!-- user arrows -->
+ <line x1="210" y1="300" x2="267" y2="300" stroke="#2f7d6d" stroke-width="2.5" marker-end="url(#a)"/>
+ 
+ <path d="M110,370 L110,700 L665,700 L665,664" fill="none" stroke="#2f7d6d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a)"/>
+ <text x="120" y="690" fill="#2f7d6d" font-size="13">tải video lớn thẳng vào kho, không đi qua app</text>
+ <!-- external -->
+ <rect x="870" y="110" width="280" height="76" rx="12" fill="#efeaf8" stroke="#6a4fb3" stroke-width="2"/>
+ <text x="1010" y="142" text-anchor="middle" font-weight="700">Claude (AI)</text><text x="1010" y="164" text-anchor="middle" fill="#3a3732" font-size="13">chỉ gợi ý chữ, không tự đăng</text>
+ <line x1="790" y1="200" x2="867" y2="160" stroke="#6a4fb3" stroke-width="2" marker-end="url(#a)"/>
+ <g>
+  <rect x="870" y="235" width="280" height="62" rx="12" fill="#fff" stroke="#1f1d1a"/><text x="1010" y="272" text-anchor="middle" font-weight="700">Facebook Page</text>
+  <rect x="870" y="312" width="280" height="62" rx="12" fill="#fff" stroke="#1f1d1a"/><text x="1010" y="349" text-anchor="middle" font-weight="700">Instagram</text>
+  <rect x="870" y="389" width="280" height="62" rx="12" fill="#fff" stroke="#1f1d1a"/><text x="1010" y="426" text-anchor="middle" font-weight="700">Threads</text>
+  <rect x="870" y="466" width="280" height="62" rx="12" fill="#fff" stroke="#1f1d1a"/><text x="1010" y="503" text-anchor="middle" font-weight="700">YouTube</text>
+ </g>
+ <g stroke="#c96442" stroke-width="2" fill="none">
+  <line x1="770" y1="400" x2="867" y2="266" marker-end="url(#a)"/><line x1="770" y1="404" x2="867" y2="343" marker-end="url(#a)"/>
+  <line x1="770" y1="408" x2="867" y2="420" marker-end="url(#a)"/><line x1="770" y1="412" x2="867" y2="497" marker-end="url(#a)"/>
+ </g>
+ <path d="M790,600 C845,600 845,440 867,430" fill="none" stroke="#6b665e" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a)"/>
+ <text x="805" y="640" fill="#6b665e" font-size="13">Facebook, Instagram, Threads tự tải video</text><text x="805" y="658" fill="#6b665e" font-size="13">qua link tạm; YouTube nhận file trực tiếp</text>
+ </g>
+</svg>
+</section>
+
+<section id="s3">
+<h1>Vòng đời một bài trên một mạng</h1>
+<p class="sub">Mỗi mạng có trạng thái riêng. Nguyên tắc quan trọng nhất: khi không chắc bài đã lên chưa, hệ thống dừng lại hỏi anh thay vì tự đăng lần nữa.</p>
+<svg width="1160" height="540" viewBox="0 0 1160 540">
+ <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6b665e"/></marker>
+ <marker id="bt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#2f7d6d"/></marker>
+ <marker id="bo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#c96442"/></marker></defs>
+ <g font-size="14">
+ <!-- nodes -->
+ <g font-weight="700" text-anchor="middle">
+  <rect x="40" y="200" width="170" height="64" rx="32" fill="#eeebe5" stroke="#8a857c" stroke-width="2"/><text x="125" y="228">Nháp</text><text x="125" y="248" font-weight="400" font-size="12" fill="#6b665e">draft</text>
+  <rect x="290" y="200" width="170" height="64" rx="32" fill="#e3edf9" stroke="#3b6fb6" stroke-width="2"/><text x="375" y="228">Đã lên lịch</text><text x="375" y="248" font-weight="400" font-size="12" fill="#6b665e">scheduled</text>
+  <rect x="540" y="200" width="170" height="64" rx="32" fill="#fdf1d8" stroke="#c48a12" stroke-width="2"/><text x="625" y="228">Đang đăng</text><text x="625" y="248" font-weight="400" font-size="12" fill="#6b665e">publishing</text>
+  <rect x="930" y="56" width="190" height="64" rx="32" fill="#e3f4e8" stroke="#2f8a4e" stroke-width="2"/><text x="1025" y="84">Đã đăng ✓</text><text x="1025" y="104" font-weight="400" font-size="12" fill="#6b665e">published · có link bài</text>
+  <rect x="930" y="300" width="190" height="64" rx="32" fill="#efeaf8" stroke="#6a4fb3" stroke-width="2"/><text x="1025" y="328">Cần anh kiểm tra</text><text x="1025" y="348" font-weight="400" font-size="12" fill="#6b665e">needs_review</text>
+  <rect x="540" y="380" width="170" height="64" rx="32" fill="#fdecec" stroke="#b3403a" stroke-width="2"/><text x="625" y="408">Lỗi</text><text x="625" y="428" font-weight="400" font-size="12" fill="#6b665e">failed · chắc chưa có bài</text>
+ </g>
+ <!-- user arrows teal -->
+ <g stroke="#2f7d6d" stroke-width="2.2" fill="none">
+  <line x1="210" y1="232" x2="287" y2="232" marker-end="url(#bt)"/>
+  <path d="M375,200 Q250,130 125,197" marker-end="url(#bt)"/>
+  <path d="M540,412 L360,412 L360,267" marker-end="url(#bt)"/>
+  <path d="M1025,300 L1025,123" marker-end="url(#bt)"/>
+  <path d="M1025,364 L1025,490 L400,490 L400,267" marker-end="url(#bt)"/>
+ </g>
+ <g fill="#2f7d6d" font-size="13">
+  <text x="249" y="222" text-anchor="middle">Xác nhận</text>
+  <text x="250" y="150" text-anchor="middle">Hủy lịch</text>
+  <text x="450" y="404" text-anchor="middle">Sửa, bấm Thử lại</text>
+  <text x="1035" y="215">Anh thấy bài đã lên:</text><text x="1035" y="233">dán link</text>
+  <text x="700" y="482" text-anchor="middle">Anh thấy bài chưa lên: đăng lại</text>
+ </g>
+ <!-- system arrows orange -->
+ <g stroke="#c96442" stroke-width="2.2" fill="none">
+  <line x1="460" y1="232" x2="537" y2="232" marker-end="url(#bo)"/>
+  <path d="M710,220 L927,92" marker-end="url(#bo)"/>
+  <path d="M710,246 L927,326" marker-end="url(#bo)"/>
+  <line x1="625" y1="264" x2="625" y2="377" marker-end="url(#bo)"/>
+ </g>
+ <g fill="#c96442" font-size="13">
+  <text x="499" y="222" text-anchor="middle">Đến giờ</text>
+  <text x="760" y="140">Thành công: lưu ID và link</text>
+  <text x="745" y="392">Mất kết nối sau khi đã</text><text x="745" y="410">gửi lệnh đăng: không đoán</text>
+  <text x="612" y="318" text-anchor="end">Lỗi trước bước đăng cuối</text><text x="612" y="336" text-anchor="end">(chưa có bài, thử lại an toàn)</text>
+ </g>
+ <!-- note -->
+ <rect x="40" y="20" width="420" height="96" rx="12" fill="#fff" stroke="#cfc8bb"/>
+ <text x="58" y="48" font-weight="700">Mốc chống đăng trùng</text>
+ <text x="58" y="72" fill="#3a3732" font-size="13">Ngay trước lệnh đăng cuối, hệ thống ghi một mốc.</text>
+ <text x="58" y="92" fill="#3a3732" font-size="13">Lỗi trước mốc → Lỗi (thử lại được). Lỗi sau mốc → Cần</text>
+ <text x="58" y="110" fill="#3a3732" font-size="13">anh kiểm tra. Không bao giờ tự đăng lại sau mốc.</text>
+ <!-- legend -->
+ <g font-size="13" fill="#6b665e"><line x1="760" y1="520" x2="800" y2="520" stroke="#2f7d6d" stroke-width="2.5"/><text x="808" y="524">anh thao tác</text>
+ <line x1="920" y1="520" x2="960" y2="520" stroke="#c96442" stroke-width="2.5"/><text x="968" y="524">hệ thống tự chuyển</text></g>
+ </g>
+</svg>
+</section>
+</body></html>

@@ -1,21 +1,21 @@
-# AI Ops OS
+# Content Publisher (v0.0, phần mềm PC)
 
-V1 là **Content Publisher**: chọn một video MP4 trong kho cloud, chuẩn bị metadata (AI gợi ý, code kiểm giới hạn) và đăng lên Facebook, Instagram, Threads, YouTube, ngay hoặc theo lịch, theo dõi trạng thái từng nền tảng. V2 (Marketing Automation) và V3 (AI Business Operations) nằm trong `docs/future/`.
+Phần mềm cài trên Windows: chọn video trong thư mục trên máy, soạn metadata, đăng lên Facebook, Instagram, Threads, YouTube ngay hoặc theo lịch, theo dõi trạng thái từng nền tảng. Dữ liệu và token nằm trên máy người dùng.
 
-- Phạm vi và user flow: `docs/V1_SCOPE.md`
-- Kiến trúc: `docs/ARCHITECTURE.md` · Schema: `docs/DATABASE_SCHEMA.md` · Quyết định: `docs/DECISIONS.md`
-- Tính năng và trạng thái: `docs/FEATURES.md` · Kế hoạch: `docs/IMPLEMENTATION_PLAN.md`
-- Quy tắc cho AI agent: `CLAUDE.md`
+- Tài liệu: `docs/` (bắt đầu từ `docs/PRODUCT_SPEC.md` và `docs/ARCHITECTURE.md`).
+- Luật cho AI agent và lệnh chạy: `CLAUDE.md`.
+- Code nháp của mô hình server trước đây: tag `nhap-server-a`.
 
-## Chạy trên máy (dev)
-
+## Chạy thử
 ```bash
-pnpm install
-cp .env.example .env.local        # điền Supabase, bucket, key
-DATABASE_URL=… pnpm db:migrate
-pnpm dev                          # http://localhost:3000
+npm install
+npm run tauri dev        # Windows cần WebView2; Linux cần libwebkit2gtk-4.1-dev
+cargo test --workspace   # lõi Rust
+npm test                 # giao diện
 ```
 
-Kiểm tra: `pnpm lint && pnpm typecheck && TEST_DATABASE_URL=… pnpm test && pnpm build`.
-
-Bucket cần CORS cho phép `PUT` từ domain của app (header `Content-Type`), vì trình duyệt upload thẳng lên kho.
+## Cấu trúc
+- `core/`: lõi nghiệp vụ Rust (SQLite, state machine, kho video, giới hạn nền tảng), không phụ thuộc Tauri.
+- `src-tauri/`: vỏ Tauri (cửa sổ, lệnh, plugin, quyền).
+- `src/`: giao diện React + TypeScript + Tailwind.
+- `shared/platform-limits.json`: giới hạn nền tảng có nguồn và ngày kiểm.

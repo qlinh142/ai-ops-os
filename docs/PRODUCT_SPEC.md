@@ -1,6 +1,6 @@
 # Product Spec — AI Ops OS · V1 Content Publisher
 
-Cập nhật: 06/12/2026 09:45 (giờ Việt Nam) · **Giai đoạn: đang bàn ý tưởng**
+Cập nhật: 06/12/2026 10:40 (giờ Việt Nam) · **Giai đoạn: đang bàn ý tưởng**
 
 File này lưu tiến độ chốt tính năng. Quy ước:
 
@@ -19,12 +19,24 @@ Lộ trình: **V1** Content Publisher → **V2** Marketing Automation → **V3**
 
 ---
 
+## 1b. Lộ trình phát hành (đã chốt 06/12/2026)
+
+| Bản | Cho ai | Nội dung |
+| --- | --- | --- |
+| **v0.0 · nội bộ (làm trước)** | Chủ dự án và nhân viên trong danh sách | **Phần mềm PC độc lập** (mô hình B): mỗi người cài trên máy, dữ liệu và token nằm trên máy; tự kết nối social; được thêm làm tester trên Meta App và Google Project. Không cần App Review. Không có webapp điện thoại |
+| v1.0 · cho người ngoài | Khách hàng | Cùng phần mềm, thêm: App Review Meta, xác minh doanh nghiệp và Google, chính sách quyền riêng tư, điều khoản, đăng ký/quên mật khẩu/xóa tài khoản, có thể thanh toán, trang hỗ trợ |
+| V2, V3 | | Marketing Automation, AI Business Operations (`future/`) |
+
+## 1c. Bảo mật
+
+Lộ trình bảo mật theo số người dùng và 4 mức báo động đã chuyển sang file riêng [`SECURITY.md`](SECURITY.md).
+
 ## 2. Bảng tính năng V1
 
 | Mã | Tính năng | Trạng thái | Ghi chú / quyết định | Cập nhật |
 | --- | --- | --- | --- | --- |
 | P-001 | Đăng nhập: 1 admin, link qua email, danh sách email cho phép | Đã chốt · code nháp xong | Chưa thử với Supabase thật | 06/12 |
-| P-010 | Kho video **nằm trong thư mục trên máy**, chọn thư mục một lần, liệt kê MP4, tìm theo tên | Đã chốt · code nháp xong | Webapp dùng Chrome/Edge; trình duyệt có thể hỏi “Cho phép” một lần mỗi phiên | 06/12 |
+| P-010 | Kho video **nằm trong thư mục trên máy**, chọn thư mục một lần, liệt kê MP4, tìm theo tên | Đã chốt · code xong trên phần mềm PC | Đọc thẳng thư mục, không phải hỏi quyền như bản web | 06/12 |
 | P-011 | Huy hiệu tương thích từng nền tảng (Reels hay video, quá 5 phút với Threads…) | Đã chốt · code nháp xong | | 06/12 |
 | P-012 | Chỉ đưa video lên cloud khi **chọn để đăng**; cùng file không đẩy hai lần | Đã chốt · code nháp xong | Cần vì Instagram/Threads tải video qua link và để đăng khi máy tắt | 06/12 |
 | P-013 | Tự xóa bản cloud sau khi đăng xong N ngày (mặc định 7) | Đã chốt · chưa code | Làm cùng worker ở bước Hàng đợi | 06/12 |
@@ -36,9 +48,11 @@ Lộ trình: **V1** Content Publisher → **V2** Marketing Automation → **V3**
 | P-040 | Kết nối 1 Page, 1 Instagram, 1 Threads, 1 kênh YouTube | Đã chốt · chưa code | Meta App và Google Cloud Project thuộc chủ dự án | 06/12 |
 | P-044 | YouTube: chọn public / unlisted / private | Đã chốt · chưa code | Không cần audit từ 02/11/2026 | 06/12 |
 | P-050 | Theo dõi trạng thái và link bài từng nền tảng | Đã chốt · chưa code | | 06/12 |
-| P-052 | Cài webapp như app trên desktop từ Chrome/Edge | Đang bàn · code nháp xong | Có thể thay bằng phần mềm PC (P-060) | 06/12 |
-| P-060 | **Phần mềm PC** có nút tự cập nhật, chạy song song với webapp | Đang bàn | Đề xuất Tauri bọc giao diện web; đọc thư mục không cần hỏi quyền, tự thấy video mới. Chờ chọn hệ điều hành | 06/12 |
-| P-061 | Xem tiến độ trên **điện thoại** qua trình duyệt | Đang bàn | Cùng server với phần mềm PC nên số liệu khớp; làm giao diện gọn cho màn hình nhỏ ở trang Hàng đợi | 06/12 |
+| P-052 | Cài webapp như app trên desktop từ Chrome/Edge | Thay bằng phần mềm PC (P-060) | Có thể thay bằng phần mềm PC (P-060) | 06/12 |
+| P-060 | **Phần mềm PC** có nút tự cập nhật | Đã chốt (06/12) · chờ chọn hệ điều hành | Đề xuất Tauri bọc giao diện web; đọc thư mục không cần hỏi quyền, tự thấy video mới. Chờ chọn hệ điều hành | 06/12 |
+| P-062 | **Nhiều người dùng:** mỗi người có tài khoản đăng nhập riêng, tự kết nối tài khoản social của mình; dữ liệu mỗi người tách biệt | Đã chốt cho bản demo v0.0 (dùng nội bộ) | Đổi quyết định "1 admin" (ADR-V1-02). Kéo theo: tách dữ liệu theo người dùng (P0), Meta App Review + Business Verification, Google OAuth verification, quota YouTube chung, chính sách quyền riêng tư và xóa dữ liệu. Bản demo v0.0 **dùng nội bộ**: nhân viên được thêm làm tester trên Meta App và Google Project, chưa cần App Review. Mở cho khách hàng là bước sau | 06/12 |
+| P-063 | **Phần mềm độc lập (local-first):** dữ liệu, token, lịch nằm trên máy người dùng; nhà phát triển không lưu thông tin cá nhân | Đã chốt cho v0.0 (mô hình B, 06/12) | Vướng: Instagram/Threads cần video có link công khai (người dùng phải có kho cloud riêng); chỉ đăng đúng giờ khi máy bật (chủ dự án bật máy khoảng 16/24 giờ: đề xuất chạy nền, tự khởi động cùng máy, chặn ngủ khi có bài sắp đăng, cảnh báo khi đặt lịch ngoài giờ bật máy, bài lỡ giờ thì hỏi trước khi đăng; Facebook/YouTube có thể giao lịch cho nền tảng giữ); xem trên điện thoại cần server hoặc bỏ tính năng này; App Review vẫn cần nếu dùng Meta App của nhà phát triển, trừ khi mỗi người tự tạo app riêng. Xem 3 phương án ở mục 3 | 06/12 |
+| P-061 | Xem tiến độ trên **điện thoại** qua trình duyệt | Hoãn (không có ở mô hình B) | Cùng server với phần mềm PC nên số liệu khớp; làm giao diện gọn cho màn hình nhỏ ở trang Hàng đợi | 06/12 |
 
 ---
 
@@ -48,6 +62,12 @@ Lộ trình: **V1** Content Publisher → **V2** Marketing Automation → **V3**
 2. Phần mềm PC làm trước hay sau khi xong phần lõi trên web? Đề xuất: sau khi soạn bài, hàng đợi và đăng thử 4 mạng chạy được.
 3. Trên điện thoại cần làm được những gì: chỉ xem tiến độ, hay cả xử lý bài lỗi và đặt lịch?
 4. Hạn giữ bản cloud sau khi đăng: 7 ngày có hợp không?
+5. ~~Người dùng là ai~~ → đã chốt: bản demo v0.0 dùng nội bộ (06/12/2026).
+7. ~~Mô hình triển khai~~ → đã chốt B: phần mềm PC độc lập (06/12/2026).
+8. **Đổi mã OAuth của Meta cần app secret**, mà secret không được nằm trong phần mềm cài trên máy (ai cũng mở ra lấy được; trái chính sách Meta). Cần một hàm nhỏ trên cloud chỉ để đổi mã, không lưu gì, hoặc mỗi máy tự nhập app riêng (thẻ quyết định trong thread).
+9. Video cho Threads cần link công khai: mỗi người cần kho cloud riêng, hoặc dùng chung một bucket của công ty với link tạm. Instagram có thể upload thẳng từ máy nếu dùng Facebook Login for Business (cần kiểm khi làm).
+10. Phần mềm có cần khóa bằng mật khẩu/PIN khi mở không, hay dùng tài khoản Windows là đủ?
+6. Có cần nhóm/workspace (nhiều người cùng quản lý một bộ tài khoản social) hay mỗi người một bộ riêng?
 
 ---
 
@@ -61,6 +81,13 @@ Lộ trình: **V1** Content Publisher → **V2** Marketing Automation → **V3**
 | 06/12/2026 | Chốt: cloud cho production, Mac chỉ để dev; repo `ai-ops-os`; 1 admin, 1 tài khoản mỗi nền tảng; Meta App và Google Project thuộc chủ dự án; YouTube 3 chế độ riêng tư; AI dựa trên brief | Thread |
 | 06/12/2026 | Chốt: kho video ở thư mục trên máy, chỉ đẩy lên cloud khi chọn để đăng | Thẻ quyết định |
 | 06/12/2026 | Đề xuất: phần mềm PC có tự cập nhật + webapp cho điện thoại (đang bàn) | Thread |
+| 06/12/2026 | Ý tưởng: phần mềm đóng gói, mỗi người dùng có tài khoản riêng, tự kết nối social (đang bàn) | Thread |
+| 06/12/2026 | Chốt: bản demo v0.0 dùng nội bộ, mỗi người tự đăng nhập và kết nối tài khoản social của mình | Thread |
+| 06/12/2026 | Chốt lộ trình: làm bản nội bộ v0.0 trước, bản cho người ngoài sau | Thread |
+| 06/12/2026 | Chốt mô hình v0.0: B, phần mềm PC độc lập, không server, không webapp điện thoại | Thẻ quyết định |
+| 06/12/2026 | Chủ dự án sẽ bật máy khoảng 16/24 giờ trong thời gian hoạt động | Thread |
+| 06/12/2026 | Chốt hướng: bảo mật nâng dần theo số người dùng (4 bậc) và 4 mức báo động; mốc số người là đề xuất | Thread |
+| 06/12/2026 | Ý tưởng: phần mềm cài độc lập, dữ liệu ở máy người dùng, nhà phát triển không lưu thông tin cá nhân (đang bàn) | Thread |
 
 ---
 
@@ -69,7 +96,7 @@ Lộ trình: **V1** Content Publisher → **V2** Marketing Automation → **V3**
 | Hạng mục | Trạng thái |
 | --- | --- |
 | Tài liệu V1 (kiến trúc, schema, quyết định, kế hoạch, test) | Xong, cập nhật theo các quyết định trên |
-| Code nháp: nền móng, database, đăng nhập, kho video thư mục trên máy | Xong, 51/51 test, lint, typecheck, build đạt. **Tạm dừng** chờ chốt tính năng |
+| Tài liệu kỹ thuật cho mô hình B | Xong 06/12: ARCHITECTURE, DECISIONS (ADR-B-01…09), DATABASE_SCHEMA (SQLite), FEATURES (D-100…108), IMPLEMENTATION_PLAN (D0–D9), TEST-PLAN, CLAUDE.md. Bản server lưu ở `future/v1-server/` |
+| Code phần mềm PC | **D0–D1 xong phần code 06/12**: khung Tauri, lõi Rust (SQLite, state machine, giới hạn nền tảng), màn Kho video đọc thư mục trên máy; 27 test Rust + 3 test giao diện qua. Chờ repo GitHub để CI build bộ cài Windows. Tiếp theo: D2 (khay, tự chạy, sao lưu, Windows Hello). Code nháp mô hình server lưu ở tag `nhap-server-a` |
 | Repo GitHub `ai-ops-os` | Chưa có: chủ dự án cần tạo repo private và cấp quyền cho Claude. Code tạm ở `code/ai-ops-os/` |
 | Soạn bài, AI, hàng đợi, kết nối 4 nền tảng | Chưa làm |
-| Phần mềm PC | Chưa làm, đang bàn |

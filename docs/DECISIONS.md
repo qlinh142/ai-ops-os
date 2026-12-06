@@ -2,7 +2,60 @@
 
 Phần đầu là quyết định cho **V1 Content Publisher** (06/12/2026). Phần sau giữ các ADR của thiết kế AI Ops OS đầy đủ, ghi rõ áp dụng ở phiên bản nào.
 
-## Quyết định V1
+## Quyết định v0.0 · phần mềm PC độc lập (06/12/2026)
+
+Mô hình B thay một phần các ADR-V1 bên dưới. ADR-V1 nào bị thay thì ghi rõ ở đây; phần còn lại vẫn áp dụng.
+
+| ADR-V1 | Với v0.0 |
+| --- | --- |
+| 02 (một workspace, allowlist email) | Thay bằng ADR-B-03 |
+| 03 (cron gọi `/api/jobs/tick`) | Thay bằng scheduler trong phần mềm (ADR-B-04) |
+| 05 (mốc chống trùng), 07 (AI), 08 (giới hạn có nguồn), 09, 11, 12 | **Giữ nguyên** |
+| 06 (video trên object storage) | Thu hẹp: chỉ dùng kho cloud khi nền tảng bắt buộc link công khai (ADR-B-05) |
+| 13 (production trên cloud), 14 (`pg`), 15 (PWA) | Không áp dụng cho v0.0; lưu ở `future/v1-server/` |
+
+### ADR-B-01 · Vỏ Tauri 2, lõi Rust là nơi quyết định
+- **Bối cảnh:** chủ dự án chọn mô hình B (thẻ quyết định 06/12/2026): mỗi người cài phần mềm trên máy, dữ liệu ở máy, có nút cập nhật.
+- **Lựa chọn:** Tauri 2.x (kiểm 2.13 ngày 06/12/2026), giao diện React + Vite + TypeScript. Toàn bộ nghiệp vụ, trạng thái, lời gọi nền tảng, token nằm ở crate Rust `core`, test được bằng `cargo test` không cần giao diện. Giao diện chỉ gọi lệnh Tauri.
+- **Lý do:** bộ cài nhỏ (dùng WebView2 có sẵn trên Windows), đọc thư mục không cần hỏi quyền, có sẵn updater ký số, khay hệ thống, autostart. Đặt nghiệp vụ ở Rust giữ nguyên tắc 5 (backend quyết định) dù không có server.
+- **Đánh đổi:** phần nghiệp vụ TypeScript đã viết cho mô hình A (state machine, giới hạn, tương thích) phải viết lại bằng Rust; giao diện React và `style.md` dùng lại. Electron bị loại vì bộ cài lớn hơn nhiều và phải tự lo cập nhật ký số.
+
+### ADR-B-02 · SQLite cục bộ, token trong Windows Credential Manager
+- **Lựa chọn:** SQLite (`rusqlite` bundled, WAL, `BEGIN IMMEDIATE` khi đổi trạng thái) ở `%APPDATA%\ai-ops-os\data.db`. Token Meta/Google, key Anthropic, key kho cloud nằm trong Windows Credential Manager qua crate `keyring`; DB chỉ lưu tên khóa và hạn token. Sao lưu DB mỗi ngày giữ 7 bản.
+- **Lý do:** không cần server; Credential Manager mã hóa theo tài khoản Windows (DPAPI), an toàn hơn tự mã hóa với khóa nằm cạnh dữ liệu.
+- **Đánh đổi:** dữ liệu không đồng bộ giữa các máy; đổi máy thì dùng sao lưu và kết nối lại tài khoản.
+
+### ADR-B-03 · Mỗi bản cài là một người dùng, khóa bằng Windows Hello
+- **Bối cảnh:** P-062 (mỗi nhân viên có tài khoản riêng) trong mô hình không server.
+- **Lựa chọn:** mỗi máy, mỗi tài khoản Windows là một người dùng; không có tài khoản đăng nhập do nhà phát triển quản lý. Mở phần mềm và các thao tác nhạy cảm (kết nối tài khoản, đăng) yêu cầu Windows Hello (vân tay, khuôn mặt hoặc PIN). Câu hỏi mở 10 được trả lời theo hướng này, chờ chủ dự án xác nhận.
+- **Lý do:** đúng tinh thần nhà phát triển không giữ dữ liệu; tận dụng cơ chế an toàn sẵn của Windows.
+
+### ADR-B-04 · Scheduler trong phần mềm, không tự đăng bài quá hạn
+- **Lựa chọn:** vòng lặp trong lõi mỗi 30 giây; phần mềm chạy nền ở khay, tự chạy cùng Windows, single-instance, chặn ngủ khi có bài trong 10 phút tới. Bài trễ hơn 15 phút không tự đăng: hiện thông báo để người dùng chọn đăng ngay, đổi giờ hoặc hủy.
+- **Lý do:** máy chỉ bật khoảng 16/24 giờ; đăng một bài cũ bất ngờ có thể sai ngữ cảnh. Mốc chống trùng ADR-V1-05 giữ nguyên.
+
+### ADR-B-05 · Video gửi thẳng từ máy khi nền tảng cho phép
+- **Lựa chọn:** Facebook và YouTube tải thẳng từ file. Threads cần link công khai nên dùng kho cloud S3-compatible với link ký 1 giờ, tự xóa sau N ngày. Instagram thử resumable upload từ file ở bước làm Instagram; không được thì dùng kho cloud như Threads.
+- **Còn mở:** ai tạo kho và chia key thế nào (câu hỏi 9).
+
+### ADR-B-06 · Cập nhật tự động có chữ ký
+- **Lựa chọn:** Tauri updater, khóa ký minisign do chủ dự án giữ (không nằm trong repo, chỉ trong secret của CI). File `latest.json` và bộ cài đặt ở nơi phát hành công khai đọc được không cần đăng nhập: repo phát hành riêng (public, chỉ chứa bộ cài) hoặc bucket. Ký Authenticode để Bậc 4.
+- **Lý do:** repo code private thì updater không đọc được release.
+
+### ADR-B-07 · Lịch do phần mềm giữ, lịch phía nền tảng để dành
+- **Lựa chọn:** v0.0 giữ ADR-V1-04 (phần mềm tự đăng đúng giờ cả 4 nền tảng). Giao lịch cho Facebook/YouTube giữ (để đăng được khi máy tắt) là tùy chọn sau, khi thấy cần.
+
+### ADR-B-08 · Khóa bí mật Meta ở hàm đổi mã không lưu trạng thái (giả định, chờ chốt câu hỏi 8)
+- **Lựa chọn:** hàm cloud nhỏ giữ App Secret, chỉ đổi mã lấy token dài hạn, mã hóa token bằng khóa công khai tạm do phần mềm sinh cho lần đăng nhập đó rồi trả về qua loopback. Không lưu token, không có DB. Chi tiết `ARCHITECTURE.md` mục 5, rủi ro và cách phòng ở `SECURITY.md`.
+- **Phương án thay thế:** mỗi người tự tạo Meta App (không cần cloud, khó dùng).
+- **Cần kiểm khi làm:** Meta chấp nhận redirect URI là địa chỉ HTTPS của hàm; Threads dùng cùng cơ chế với endpoint riêng.
+
+### ADR-B-09 · Giới hạn nền tảng ở một file JSON dùng chung
+- **Lựa chọn:** `shared/platform-limits.json` giữ mọi giá trị trong bảng ADR-V1-08 kèm nguồn và ngày kiểm; lõi Rust nhúng file lúc build. Giao diện không giữ bản luật riêng, hỏi lõi để kiểm (nguyên tắc 3).
+
+---
+
+## Quyết định V1 (mô hình server, 06/12/2026)
 
 ### ADR-V1-01 · Thu hẹp V1 thành Content Publisher
 - **Bối cảnh:** yêu cầu làm rõ ngày 06/12/2026: V1 chỉ chọn video, chuẩn bị metadata, đăng lên 4 nền tảng, theo dõi trạng thái.
@@ -38,7 +91,7 @@ Phần đầu là quyết định cho **V1 Content Publisher** (06/12/2026). Ph�
 - **Lý do:** đủ cho việc viết caption tiếng Việt; dễ đổi model sau bằng một biến môi trường. Đo chi phí qua `ai_calls` trước khi tối ưu (nguyên tắc 14).
 
 ### ADR-V1-08 · Giới hạn nền tảng: có nguồn, phiên bản API, ngày kiểm
-- **Lựa chọn:** mọi giới hạn nằm trong một file `src/server/platforms/limits.ts`, mỗi giá trị có comment trỏ về dòng tương ứng trong bảng dưới. Không giá trị nào được hard-code ở chỗ khác. Kiểm lại mỗi quý hoặc khi nâng phiên bản API; đổi giá trị thì sửa bảng này trong cùng PR.
+- **Lựa chọn:** mọi giới hạn nằm trong một file (v0.0: `shared/platform-limits.json`, ADR-B-09; bản server: `src/shared/platforms/limits.ts`), mỗi giá trị có comment trỏ về dòng tương ứng trong bảng dưới. Không giá trị nào được hard-code ở chỗ khác. Kiểm lại mỗi quý hoặc khi nâng phiên bản API; đổi giá trị thì sửa bảng này trong cùng PR.
 
 | Nền tảng | Giới hạn | Giá trị | API / phiên bản | Nguồn | Kiểm ngày |
 | --- | --- | --- | --- | --- | --- |

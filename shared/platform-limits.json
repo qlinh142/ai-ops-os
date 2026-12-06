@@ -1,0 +1,36 @@
+{
+  "$comment": "Giới hạn từng nền tảng. MỖI giá trị phải khớp một dòng trong bảng ADR-V1-08 của docs/DECISIONS.md (nguồn, phiên bản API, ngày kiểm). Đổi giá trị thì sửa bảng đó trong cùng PR. Không hard-code giới hạn ở chỗ khác (ADR-B-09).",
+  "verified_on": "2026-12-06",
+  "facebook": {
+    "api_version": "v26.0",
+    "reel_min_seconds": 3,
+    "reel_max_seconds": 90,
+    "reel_min_width": 540,
+    "reel_min_height": 960,
+    "posts_per_24h": 30
+  },
+  "instagram": {
+    "api_version": "v26.0",
+    "caption_max_chars": 2200,
+    "max_hashtags": 5,
+    "posts_per_24h": 100,
+    "container_ttl_hours": 24
+  },
+  "threads": {
+    "api_version": "v1.0",
+    "text_max_chars": 500,
+    "max_links": 5,
+    "topic_tag_min_chars": 1,
+    "topic_tag_max_chars": 50,
+    "video_max_seconds": 300,
+    "video_max_bytes": 1073741824,
+    "posts_per_24h": 250
+  },
+  "youtube": {
+    "api_version": "v3",
+    "title_max_chars": 100,
+    "description_max_chars": 5000,
+    "tags_max_chars": 500,
+    "uploads_per_day": 100
+  }
+}

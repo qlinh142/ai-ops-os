@@ -1,12 +1,11 @@
 node_modules/
-.next/
-out/
+dist/
+target/
 coverage/
+src-tauri/gen/
 *.tsbuildinfo
-next-env.d.ts
 .env
-.env.local
-.env.*.local
+.env.*
 CLAUDE.local.md
 .claude/settings.local.json
 .DS_Store

@@ -1,56 +1,53 @@
-# Kế hoạch triển khai V1 — Content Publisher
+# Kế hoạch triển khai v0.0 — phần mềm PC
 
-Kế hoạch cho V2/V3: `future/IMPLEMENTATION_PLAN-v2-v3.md`. Mỗi bước là một hoặc vài PR nhỏ theo vòng lặp Git của playbook. Sau mỗi bước: test, lint, typecheck, cập nhật `FEATURES.md` và tài liệu bị ảnh hưởng.
+Phiên bản 2.0 · 06/12/2026 · Mô hình B. Kế hoạch server cũ: `future/v1-server/`. Kế hoạch V2/V3: `future/IMPLEMENTATION_PLAN-v2-v3.md`.
 
-Quyết định đã chốt ngày 06/12/2026 (`V1_SCOPE.md` mục 7, `DECISIONS.md` ADR-V1-10 đến 13). **Phase 1 = B0 + B1.**
+Mỗi bước là một hoặc vài PR nhỏ theo vòng lặp Git của playbook. Sau mỗi bước: `cargo test`, lint, typecheck, cập nhật `FEATURES.md` và tài liệu bị ảnh hưởng.
 
-P0 của V1 (sai là đăng trùng, mất bài hoặc lộ token): chống trùng và resume của worker, mã hóa token, validator metadata, đăng nhập allowlist.
+**Giả định:** Windows 10/11; khóa bí mật Meta ở hàm đổi mã (ADR-B-08). Chủ dự án đổi lựa chọn thì sửa kế hoạch trước khi làm bước bị ảnh hưởng (D4 trở đi).
 
-## B0 · Nền móng (0,5 ngày)
-- Next.js + TS strict, ESLint, Vitest, Playwright, Supabase CLI, gitleaks; CI chặn merge khi trượt.
-- `CLAUDE.md`, mẫu PR có checklist playbook mục V, `style.md` (tokens, mẫu bị cấm, reference).
-- **Xong khi:** CI xanh trên PR rỗng.
+P0 của v0.0 (sai là đăng trùng, mất bài hoặc lộ token): chống trùng và làm tiếp sau khi tắt đột ngột, token chỉ ở Credential Manager, validator metadata, khóa bí mật Meta không nằm trong bộ cài, cập nhật ký số.
 
-## B1 · Dữ liệu + đăng nhập + kho video (1,5 ngày)
-- Migration `0001_v1.sql` (8 bảng ở `DATABASE_SCHEMA.md`), allowlist email, mã hóa token (chưa có tài khoản thật).
-- Upload video bằng signed URL, đọc thời lượng/kích thước ở trình duyệt, kiểm lại ở backend, thumbnail, huy hiệu tương thích.
-- **Xong khi:** P-001, P-010, P-011 có test chạy thật.
+## D0 · Khung phần mềm (xong phần code 06/12, chờ CI Windows)
+- Workspace Cargo (`core`, `src-tauri`), Vite + React + TS strict + Tailwind, ESLint, Vitest, `shared/platform-limits.json`.
+- CI: Linux chạy lint, typecheck, `cargo test`, `cargo clippy`, gitleaks; Windows build bộ cài.
+- **Xong khi:** CI xanh; bộ cài Windows mở được cửa sổ trống.
 
-## B2 · Soạn bài + validator + AI gợi ý (2 ngày)
-- Validator 4 nền tảng có nguồn; màn Soạn bài với tab nền tảng, bộ đếm, lưu nháp.
-- AI gateway (Claude), prompt `metadata/v1`, schema, gỡ URL lạ, log `ai_calls`, eval 20 brief mẫu.
+## D1 · Lõi dữ liệu + kho video trong thư mục (xong phần code 06/12)
+- Migration SQLite, state machine `post_targets` bằng Rust (chuyển từ bản TypeScript), giới hạn và tương thích từng nền tảng.
+- Chọn thư mục, quét MP4 (độ sâu 5, tối đa 3.000 file), đọc thời lượng và khung hình, huy hiệu tương thích, tìm theo tên, tự thấy video mới.
+- **Xong khi:** P-010, P-011, D-101 có test chạy thật.
+
+## D2 · Vỏ phần mềm: khay, tự chạy, một phiên, sao lưu, Windows Hello (1 ngày)
+- **Xong khi:** D-102 đến D-105.
+
+## D3 · Soạn bài + validator + AI gợi ý (2 ngày)
 - **Xong khi:** P-020, P-021, P-022.
 
-## B3 · Engine đăng với adapter giả (2 ngày)
-- State machine `post_targets`, tick + khóa dòng, mốc `publish_requested_at`, resume, `needs_review`, tạm dừng.
-- Adapter `fake` mô phỏng: thành công, lỗi trước đăng, timeout sau đăng, sập giữa chừng.
-- Màn Hàng đợi và Chi tiết bài.
-- **Xong khi:** P-030 đến P-034, P-050 xanh bằng adapter giả, gồm bài kiểm chứng "hai worker cùng lúc chỉ một bài" và "sập sau mốc thì không đăng lại".
+## D4 · Engine đăng với adapter giả (2 ngày)
+- Scheduler, mốc `publish_requested_at`, làm tiếp sau khi tắt đột ngột, `needs_review`, tạm dừng, bài quá hạn hỏi người dùng. Màn Hàng đợi, Chi tiết bài.
+- **Xong khi:** P-030 đến P-034, P-050, D-106 xanh bằng adapter giả, gồm bài "hai vòng lặp cùng lúc chỉ một bài" và "tắt sau mốc thì không đăng lại".
 
-## B4 · YouTube (1,5 ngày)
-- OAuth Google (project thuộc chủ dự án, consent screen ở Production), resumable upload, chọn public/unlisted/private, đọc lại `privacyStatus` sau upload. Không làm audit ở V1.
-- **Xong khi:** đăng được lên kênh test ở cả 3 chế độ riêng tư. P-040 (phần YouTube), P-044.
+## D5 · YouTube (1,5 ngày)
+- OAuth ứng dụng cài trên máy (PKCE, loopback), resumable upload từ file, 3 chế độ riêng tư.
 
-## B5 · Facebook + Instagram (2,5 ngày)
-- Meta app, OAuth, chọn Page và IG gắn với Page, làm mới token.
-- Facebook Reels + video Page; Instagram Reels (container → poll → publish). Dịch mã lỗi Graph sang tiếng Việt.
-- **Xong khi:** P-041, P-042 đăng thử thành công lên tài khoản test.
+## D6 · Hàm đổi mã Meta + Facebook + Instagram (3 ngày)
+- Hàm đổi mã (Cloudflare Worker hoặc Cloud Run function), mã hóa token bằng khóa tạm, không lưu gì. Facebook Reels/video Page tải thẳng từ file; Instagram Reels.
 
-## B6 · Threads (1 ngày)
-- OAuth Threads, long-lived token, container video → publish → lấy permalink.
-- **Xong khi:** P-043.
+## D7 · Threads + kho cloud (1,5 ngày)
+- Kho S3-compatible, link ký 1 giờ, tự xóa sau N ngày (P-013); Threads container video.
 
-## B7 · Nghiệm thu V1 (1 ngày)
-- E2E luồng chính bằng adapter giả; kiểm tay trên 4 tài khoản thật bằng một video dọc ngắn và một video ngang dài.
-- Bài kiểm chứng playbook mục VII áp cho V1: quét secret, khôi phục backup, worker sập, gửi xác nhận đăng 10 lần.
-- Review độc lập (một phiên AI khác + anh duyệt phần token và worker).
-- **Xong khi:** tất cả dòng V1 trong `FEATURES.md` ở trạng thái Xong, kèm kết quả chạy thật.
+## D8 · Cập nhật tự động + phát hành nội bộ (1 ngày)
+- Khóa ký minisign, `latest.json`, nút "Kiểm tra cập nhật", nơi phát hành công khai (ADR-B-06).
 
-Tổng ước lượng: khoảng 12 ngày làm việc, chưa tính thời gian chờ Meta/Google duyệt.
+## D9 · Nghiệm thu v0.0 (1 ngày)
+- E2E bằng adapter giả, kiểm tay trên 4 tài khoản thật, bài kiểm chứng playbook mục VII, review độc lập.
+- **Xong khi:** mọi dòng v0.0 trong `FEATURES.md` ở trạng thái Xong kèm kết quả chạy thật.
 
-## Việc anh cần chuẩn bị
-- Tạo repo private `ai-ops-os` trên GitHub và cho Claude quyền truy cập (session hiện tại không tự tạo repo được).
-- Meta Business Portfolio và Google Cloud Project dưới tài khoản chủ dự án (ADR-V1-11).
-- Bucket cloud (đề xuất Cloudflare R2), project Supabase, tài khoản Vercel hoặc GCP.
-- Quyền admin Facebook Page, tài khoản Instagram chuyên nghiệp gắn Page, tài khoản Threads, kênh YouTube (nên có thêm bộ tài khoản test).
-- Tài khoản Meta for Developers và Google Cloud (hoặc cho phép tôi hướng dẫn tạo).
+Tổng ước lượng: khoảng 15 ngày làm việc, chưa tính thời gian chờ Meta/Google.
+
+## Việc chủ dự án cần chuẩn bị
+- Repo private `ai-ops-os` trên GitHub và cấp quyền cho Claude.
+- Meta App và Google Cloud Project dưới tài khoản chủ dự án; thêm nhân viên làm tester.
+- Tài khoản cloud cho hàm đổi mã (đề xuất Cloudflare, gói miễn phí) và kho video cho Threads.
+- Bộ tài khoản test cho 4 nền tảng.

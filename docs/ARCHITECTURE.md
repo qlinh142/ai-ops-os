@@ -1,103 +1,120 @@
-# Content Publisher V1 — Kiến trúc
+# Content Publisher v0.0 — Kiến trúc phần mềm PC
 
-Phiên bản 1.0 · 06/12/2026 · Phạm vi: `V1_SCOPE.md` · Kiến trúc đầy đủ AI Ops OS cho V2/V3: `future/ARCHITECTURE-v2-v3.md`
+Phiên bản 2.0 · 06/12/2026 · Mô hình B: phần mềm PC độc lập (PRODUCT_SPEC mục 1b) · Phạm vi: `V1_SCOPE.md` · Bảo mật: `SECURITY.md`
+Bản kiến trúc server (mô hình A) lưu ở `future/v1-server/` cho trường hợp cần lại ở v1.0.
+
+**Giả định đang dùng, chờ chủ dự án bấm chọn:** chạy trên Windows 10/11 (câu hỏi 1); khóa bí mật Meta nằm ở hàm đổi mã trên cloud (câu hỏi 8). Đổi giả định nào thì sửa file này và `DECISIONS.md` trong cùng thay đổi.
 
 ## 1. Vấn đề
 
-Một người có kho video, muốn đăng một video lên Facebook, Instagram, Threads, YouTube với metadata hợp từng nền tảng, đăng ngay hoặc theo lịch, và biết chắc từng nền tảng đã lên hay chưa. Ưu tiên: **không đăng trùng, không mất bài, không lộ token.**
+Mỗi nhân viên có kho video trong một thư mục trên máy, muốn đăng một video lên Facebook, Instagram, Threads, YouTube với metadata hợp từng nền tảng, ngay hoặc theo lịch, và biết chắc từng nền tảng đã lên hay chưa. Ưu tiên: **không đăng trùng, không mất bài, không lộ token.** Nhà phát triển không giữ dữ liệu của người dùng.
 
 ## 2. Sơ đồ thành phần
 
 ```text
- Trình duyệt ──HTTPS──▶ Next.js (UI + API route handlers)
-     │                    │
-     │ upload thẳng       ├─ src/server/domain/   videos · posts · targets (state machine) · settings · audit
-     │ bằng signed URL    ├─ src/server/publish/  worker: lấy target đến giờ, chạy adapter theo bước
-     ▼                    ├─ src/server/platforms/{facebook,instagram,threads,youtube,fake}
- Object storage ◀─────────├─ src/server/ai/       gateway (Claude) · prompts/ · validators/
- (bucket private,         └─ src/server/auth/     phiên đăng nhập, allowlist email
-  signed URL ngắn hạn)          │
-     ▲                          ▼
-     │ nền tảng tải video   Postgres (Supabase): nguồn sự thật, token mã hóa
-     │ qua signed URL           ▲
- Meta Graph / Threads API       │ mỗi phút
- YouTube Data API          Cron của nơi deploy → POST /api/jobs/tick (HMAC)
+┌──────────────────────── Máy nhân viên (Windows) ────────────────────────┐
+│  Giao diện React (WebView2)                                             │
+│     chỉ hiển thị và gửi lệnh; không giữ token, không tự đổi trạng thái  │
+│        │ invoke (lệnh Tauri, có kiểm đầu vào)                            │
+│        ▼                                                                │
+│  Lõi Rust (crate `core`) ── nguồn quyết định                             │
+│     db (SQLite) · targets (state machine) · scheduler · platforms/*     │
+│     library (quét thư mục) · validators · ai · audit                    │
+│        │                    │                        │                  │
+│        ▼                    ▼                        ▼                  │
+│  SQLite %APPDATA%      Windows Credential      Thư mục video           │
+│  (dữ liệu, lịch,       Manager (token,         (chỉ đọc)               │
+│   nhật ký)             key AI, key kho cloud)                          │
+│  Vỏ Tauri: khay hệ thống, tự chạy cùng Windows, chặn ngủ khi sắp đăng,  │
+│  một phiên duy nhất, cập nhật tự động có chữ ký                         │
+└──────┬───────────────────────┬──────────────────────┬───────────────────┘
+       │ đăng bài (HTTPS)      │ đổi mã đăng nhập Meta │ video cho Threads
+       ▼                       ▼ (60 ngày/lần)         ▼ (và Instagram nếu cần)
+ Meta Graph / Threads    Hàm đổi mã trên cloud     Kho cloud S3-compatible
+ YouTube Data API        (giữ App Secret,          (link ký ngắn hạn, tự xóa
+                          không lưu gì)             sau N ngày)
 ```
 
 **Ranh giới:**
 
-- Frontend chỉ gọi API của app. Không giữ token, không tự quyết trạng thái.
-- Chỉ backend đọc token (giải mã khi gọi adapter, không bao giờ trả về client, không ghi log).
-- Mọi lời gọi nền tảng qua `src/server/platforms/<tên>`; adapter `fake` dùng cho dev, test và E2E.
-- Cron chỉ là đồng hồ gọi `/api/jobs/tick`; toàn bộ logic nằm trong repo.
+- Giao diện chỉ gọi lệnh của lõi Rust. Mọi kiểm luật, đổi trạng thái, gọi nền tảng, đọc token đều ở lõi (nguyên tắc 5: lõi là "backend" của phần mềm).
+- Token, key AI, key kho cloud nằm trong Windows Credential Manager; SQLite chỉ giữ tên khóa tham chiếu và hạn token. Không bao giờ gửi token lên giao diện hay ghi log.
+- Mọi lời gọi nền tảng qua `core/src/platforms/<tên>`; adapter `fake` cho dev, test và E2E.
+- Giới hạn nền tảng nằm trong một file `shared/platform-limits.json` (có nguồn, phiên bản API, ngày kiểm theo ADR-V1-08), lõi Rust nhúng lúc build; giao diện hỏi lõi để kiểm, không tự giữ luật riêng.
 
 ## 3. Luồng đăng và chống trùng
 
 ```text
-tick (mỗi phút, có HMAC)
-  └─ nếu settings.publishing_paused → dừng
-  └─ SELECT post_targets WHERE status='scheduled' AND scheduled_at <= now()
-        AND account.enabled ORDER BY scheduled_at LIMIT N FOR UPDATE SKIP LOCKED
+scheduler (vòng lặp trong lõi, mỗi 30 giây)
+  └─ nếu settings.publishing_paused → bỏ qua
+  └─ chọn post_targets: status='scheduled' AND scheduled_at <= now
+        AND scheduled_at >= now - 15 phút (quá hạn hơn thì KHÔNG tự đăng, hỏi người dùng)
   └─ với mỗi target:
-       status → publishing, ghi publish_attempts
-       adapter.validate()                      lỗi → failed (chưa gọi nền tảng)
-       adapter.start/upload/waitReady()        lưu step + id trung gian sau mỗi bước
-                                               lỗi → failed (chưa có bài)
-       ghi publish_requested_at = now()        ◀── mốc chống trùng, commit trước khi gọi
-       adapter.publish()
-            ok        → lưu external_post_id → fetchResult() lấy URL → published
-            nền tảng từ chối rõ ràng (4xx có mã lỗi) → failed
-            timeout / mất mạng / 5xx           → needs_review
-       worker sập giữa chừng:
-            tick sau thấy target 'publishing' có locked_at quá 15 phút
-              publish_requested_at IS NULL     → làm tiếp từ step đã lưu
-              publish_requested_at NOT NULL    → adapter.lookup(); thấy bài → published,
-                                                 không chắc → needs_review
+       UPDATE … SET status='publishing' WHERE id=? AND status='scheduled'   (0 dòng → bỏ qua)
+       ghi publish_attempts
+       validate()                              lỗi → failed
+       start / upload / waitReady              lưu step + id trung gian sau mỗi bước; lỗi → failed
+       ghi publish_requested_at, COMMIT        ◀── mốc chống trùng
+       publish()
+            ok                       → lưu external_post_id, lấy URL → published
+            nền tảng từ chối rõ ràng → failed
+            timeout / mất mạng / 5xx → needs_review
+  khi phần mềm mở lại sau khi tắt đột ngột:
+       target 'publishing' cũ:  publish_requested_at null → làm tiếp từ step đã lưu
+                                có mốc → lookup(); thấy bài → published, không chắc → needs_review
 ```
 
-- Không retry tự động sau mốc `publish_requested_at`. Trước mốc đó được retry có giới hạn (3 lần, giãn cách tăng dần) cho upload và poll.
-- Kiểm giới hạn 24 giờ của từng nền tảng ở backend trước khi xác nhận và trước khi đăng.
-- App tự giữ lịch cho cả 4 nền tảng (DECISIONS ADR-V1-04).
+- Không retry tự động sau mốc `publish_requested_at` (ADR-V1-05 giữ nguyên).
+- Chống hai phiên chạy song song: plugin single-instance + điều kiện `WHERE status=?` trong SQLite (giao dịch `BEGIN IMMEDIATE`).
+- **Máy tắt hoặc ngủ:** phần mềm chạy nền ở khay, tự chạy cùng Windows, chặn ngủ khi có bài trong 10 phút tới. Bài quá hạn hơn 15 phút hiện thông báo "Đăng ngay / Đổi giờ / Hủy". Khi đặt lịch ngoài khung giờ máy thường bật, giao diện cảnh báo.
+- Lịch phía nền tảng (Facebook, YouTube có hẹn giờ) để dành làm tùy chọn sau (ADR-B-07).
 
-## 4. AI gợi ý metadata
+## 4. Video đi lên nền tảng thế nào
 
-Mức 2 theo playbook (phân tích và đề xuất): AI chỉ đề xuất, người dùng sửa và xác nhận.
+| Nền tảng | Cách gửi video | Cần kho cloud? |
+| --- | --- | --- |
+| Facebook | Tải thẳng từ file trên máy (rupload) | Không |
+| YouTube | Resumable upload từ file trên máy | Không |
+| Instagram | Resumable upload từ file nếu đăng nhập bằng Facebook Login for Business; nếu không, link công khai | Có thể không, kiểm ở bước Instagram |
+| Threads | Chỉ nhận `video_url` công khai | **Có** |
 
-- Đầu vào: brief, tên file, thời lượng, tỉ lệ khung, CTA/link và hashtag mặc định. Brief là dữ liệu, đặt trong khối đánh dấu (chống prompt injection).
-- Đầu ra: JSON theo schema zod: `{youtube:{title,description,tags[]}, facebook:{caption}, instagram:{caption,hashtags[]}, threads:{text,topic_tag}}`.
-- Sau AI là validator từng nền tảng (cùng validator dùng khi xác nhận đăng). AI không được tự thêm link: mọi URL trong đầu ra phải là `cta_url` đã cấu hình, nếu không thì bị gỡ và báo.
-- Mỗi lần gọi ghi `ai_calls` (model, prompt version, token, chi phí, độ trễ). Timeout 60 giây. Có giới hạn số lần gọi mỗi ngày.
+Kho cloud là bucket S3-compatible (đề xuất Cloudflare R2) do công ty tạo; video chỉ đẩy lên khi chọn đăng Threads (hoặc Instagram nếu cần), link ký hết hạn sau 1 giờ, tự xóa sau N ngày (mặc định 7, P-013). Cách chia key kho cho từng máy là câu hỏi mở 9.
 
-## 5. Bảo mật
+## 5. Đăng nhập tài khoản mạng xã hội
 
-- Đăng nhập Supabase Auth; chỉ email trong `ALLOWED_EMAILS` vào được. Mọi route API kiểm phiên.
-- Key app (Meta app secret, Google client secret, Anthropic key) trong biến môi trường server. Token từng tài khoản mã hóa AES-256-GCM trong `platform_accounts.encrypted_token`.
-- OAuth có tham số `state` chống CSRF; redirect URI cố định.
-- Bucket video private; signed URL cho nền tảng tải về hết hạn sau 1 giờ.
-- `/api/jobs/tick` chỉ nhận lời gọi có HMAC; rate limit đăng nhập.
-- Log không chứa token, không chứa signed URL đầy đủ.
-- V1 không thu dữ liệu cá nhân của người khác (không có lead/CRM).
+- **Meta (Facebook, Instagram, Threads):** theo `SECURITY.md` và sơ đồ `so-do/4-dang-nhap-meta-ham-doi-ma.png`. Phần mềm mở trình duyệt mặc định tới trang đăng nhập Meta với `state` ngẫu nhiên và khóa công khai tạm (X25519) sinh cho lần đăng nhập đó. Meta trả mã về hàm đổi mã (redirect HTTPS cố định). Hàm kiểm `state`, đổi mã lấy token dài hạn bằng App Secret, **mã hóa token bằng khóa công khai tạm** rồi chuyển về phần mềm qua `http://127.0.0.1:<cổng>/cb` (cổng mở tạm trong lúc đăng nhập). Chỉ phần mềm đó giải mã được; hàm không lưu gì. Gia hạn token trước khi hết hạn đi cùng đường này.
+- **Google (YouTube):** OAuth cho ứng dụng cài trên máy, PKCE + redirect loopback. Không cần hàm cloud.
+- Token lưu vào Windows Credential Manager dưới tên `ai-ops-os/<platform>/<account_id>`.
 
-## 6. Vận hành
+## 6. AI gợi ý metadata
 
-- Môi trường: dev trên Mac (Supabase local, bucket dev, adapter fake) và production trên cloud (ADR-V1-13); mỗi nơi một project Supabase, một bucket, một bộ key. Meta App và Google Cloud Project thuộc chủ dự án (ADR-V1-11).
-- Backup Supabase hằng ngày; thử khôi phục một lần trước khi dùng thật.
-- Sentry cho lỗi; target `needs_review`/`failed` và token sắp hết hạn hiện nổi bật trên UI (V1 chưa gửi thông báo ra ngoài).
+Giữ nguyên ADR-V1-07 và mức 2 của playbook (AI đề xuất, người dùng xác nhận). Khác biệt: mỗi người nhập key Anthropic của mình, key nằm trong Credential Manager, lõi Rust gọi API. Đầu ra JSON kiểm schema, chạy qua validator nền tảng, URL lạ bị gỡ. Mỗi lần gọi ghi `ai_calls`.
 
-## 7. Cấu trúc thư mục
+## 7. Bảo mật
+
+Chi tiết và lộ trình theo bậc ở `SECURITY.md`. Phần kiến trúc bắt buộc của v0.0 (Bậc 1–2): token trong Credential Manager; App Secret chỉ ở hàm cloud; cập nhật ký số (minisign của Tauri updater); mở trình duyệt thật để đăng nhập; khóa phần mềm bằng Windows Hello; CSP chặt cho WebView, giao diện không tải script ngoài; lệnh Tauri chỉ mở đúng những gì cần (capabilities); nhật ký thao tác append-only.
+
+## 8. Vận hành
+
+- Dữ liệu: `%APPDATA%\ai-ops-os\data.db` (SQLite, WAL). Sao lưu tự động mỗi ngày vào `backups\` giữ 7 bản; có nút khôi phục, thử khôi phục một lần trước khi dùng thật.
+- Cập nhật: Tauri updater đọc file `latest.json` ở nơi phát hành công khai (GitHub Releases của repo phát hành hoặc bucket), kiểm chữ ký trước khi cài. Repo code để private thì cần repo hoặc bucket phát hành riêng (ADR-B-06).
+- Ký mã Windows (Authenticode): chưa bắt buộc với v0.0 nội bộ, Windows SmartScreen sẽ cảnh báo lần đầu; làm ở Bậc 4.
+- Log lỗi ghi file cục bộ, xoay vòng, không chứa token hay link ký. Chưa gửi log ra ngoài.
+
+## 9. Cấu trúc thư mục
 
 ```text
-content-publisher/
-├ CLAUDE.md  ARCHITECTURE.md  DATABASE_SCHEMA.md  DECISIONS.md  FEATURES.md
-├ IMPLEMENTATION_PLAN.md  TEST-PLAN.md  V1_SCOPE.md  style.md  .env.example
-├ future/                                 thiết kế V2/V3, không triển khai
-├ supabase/migrations/0001_v1.sql …
-├ src/app/(app)/{library,compose,queue,posts/[id],accounts,settings}
-├ src/app/api/{videos,posts,targets,accounts,ai,oauth/[platform],jobs/tick}
-├ src/server/{auth,domain,publish,platforms,ai,storage,db}
-└ tests/{unit,integration,e2e}
+ai-ops-os/
+├ CLAUDE.md  README.md  docs/            tài liệu (bản gốc ở thư mục dự án)
+├ shared/platform-limits.json            giới hạn nền tảng có nguồn (ADR-V1-08)
+├ core/                                  crate Rust thuần, test bằng cargo test, không phụ thuộc Tauri
+│   ├ migrations/0001_v0.sql
+│   └ src/{db,targets,library,limits,compat,audit}.rs …
+├ src-tauri/                             vỏ Tauri: lệnh, khay, updater, autostart, keyring
+├ src/                                   giao diện React + Vite + TypeScript strict + Tailwind
+└ .github/workflows/                     CI: Linux (lint, test lõi), Windows (build bộ cài)
 ```
 
-## 8. Dependency
+## 10. Dependency
 
-`next`, `react`, `typescript` (strict), `tailwindcss`, `@supabase/supabase-js` + `@supabase/ssr`, `zod`, `@anthropic-ai/sdk`, `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (storage S3-compatible: R2, GCS, Supabase), `googleapis` (YouTube resumable upload), `vitest`, `@playwright/test`, `eslint`, `gitleaks` trong CI. Facebook, Instagram, Threads gọi bằng `fetch` qua adapter, không thêm SDK.
+Rust: `tauri` 2.x và plugin `single-instance`, `autostart`, `updater`, `dialog`, `opener`; `rusqlite` (bundled), `serde`, `thiserror`, `time`, `uuid`, `keyring`, `reqwest` (rustls), `tokio`, `walkdir`, `mp4` (đọc thời lượng/kích thước không cần ffmpeg). JS: `react`, `react-dom`, `@tauri-apps/api`, plugin JS tương ứng, `vite`, `typescript`, `tailwindcss`, `vitest`, `eslint`. Phiên bản kiểm ngày 06/12/2026: Tauri 2.13, Vite 8, React 19.

@@ -2,13 +2,15 @@
 
 Nguồn sự thật cho tính năng (playbook nguyên tắc 17). Sửa tính năng nào thì cập nhật dòng đó trong cùng PR. Tính năng V2/V3 chi tiết: `future/FEATURES-v2-v3.md`.
 
-## V1 — Content Publisher (triển khai ngay)
+## v0.0 — Content Publisher, phần mềm PC (đang triển khai)
+
+Mô hình B (ADR-B-01). Test dạng `core::…` là `cargo test` trong crate `core`. Code nháp của mô hình server lưu ở tag `nhap-server-a`, không còn trong cây chính.
 
 | Mã | Hành vi | Tiêu chí đúng | Test | Trạng thái |
 | --- | --- | --- | --- | --- |
-| P-001 | Đăng nhập | Email ngoài allowlist bị từ chối; mọi API không có phiên trả 401 | unit/auth-crypto.test (allowlist); e2e/login.spec (B7) | Xong phần code (B1); chưa kiểm với Supabase thật |
-| P-010 | Tải video vào kho | Upload thẳng lên storage bằng URL ký; chỉ MP4; xác nhận kiểm file có thật, đúng dung lượng; ghi audit | integration/videos.test, unit/s3-presign.test | Xong phần code (B1); chưa thử với bucket thật. Cảnh báo trùng file để sau |
-| P-011 | Huy hiệu tương thích | Mỗi video hiện hợp/không hợp từng nền tảng kèm lý do (ví dụ Reels > 90 giây) | unit/compat-state.test | Xong (B1) |
+| P-001 | Mở phần mềm bằng Windows Hello (thay đăng nhập email, ADR-B-03) | Không qua Windows Hello thì không vào màn chính; thao tác kết nối tài khoản và đăng hỏi lại | kiểm tay (D2) | Kế hoạch |
+| P-010 | Kho video trong thư mục trên máy | Chọn thư mục một lần; liệt kê MP4 (độ sâu 5, tối đa 3.000); bỏ file ẩn và không phải MP4; một file chỉ một dòng; tìm theo tên | core::library (6 test) | Xong phần code (D1), chạy thử trên Linux; chờ kiểm tay trên Windows |
+| P-011 | Huy hiệu tương thích | Mỗi video hiện hợp/không hợp từng nền tảng kèm lý do (ví dụ Reels > 90 giây) | core::compat (7 test) | Xong (D1) |
 | P-020 | Soạn bài, metadata từng nền tảng | Lưu nháp; bộ đếm ký tự đúng cách đếm của từng nền tảng | e2e/compose.spec | Kế hoạch |
 | P-021 | AI gợi ý metadata | JSON đúng schema; vượt luật hiện lỗi, không tự sửa im lặng; không có URL lạ | unit/ai-metadata.test, eval/metadata | Kế hoạch |
 | P-022 | Validator luật nền tảng | Chặn khi vượt giới hạn (ADR-V1-08) ở cả UI và backend | unit/validators.test | Kế hoạch |
@@ -23,7 +25,16 @@ Nguồn sự thật cho tính năng (playbook nguyên tắc 17). Sửa tính nă
 | P-043 | Adapter Threads (video) | Như trên với tài khoản Threads test | integration/threads.test + kiểm tay | Kế hoạch |
 | P-044 | Adapter YouTube | Như trên với kênh test | integration/youtube.test + kiểm tay | Kế hoạch |
 | P-050 | Hàng đợi và chi tiết bài | Lọc theo trạng thái/nền tảng; hiện ID/URL, timeline lần thử, lỗi tiếng Việt | e2e/queue.spec | Kế hoạch |
-| P-052 | Cài app trên desktop | Cài được từ Chrome/Edge thành app riêng (manifest) | kiểm tay | Xong phần code (B1) |
+| P-052 | Cài app trên desktop qua Chrome/Edge | Thay bằng D-100 | | Bỏ (mô hình B) |
+| D-100 | Bộ cài Windows | Cài được trên Windows 10/11, mở cửa sổ chính | CI Windows build + kiểm tay | Khung xong; bộ cài build trên CI Windows khi có repo |
+| D-101 | State machine bằng Rust trên SQLite | Chỉ 9 bước chuyển hợp lệ; đổi khi trạng thái đã khác thì báo xung đột; ràng buộc DB chặn dữ liệu sai | core::targets, tests/schema_state (11 test) | Xong (D1) |
+| D-102 | Chạy nền ở khay, tự chạy cùng Windows | Đóng cửa sổ thì vẫn chạy ở khay; bật máy thì tự mở | kiểm tay | Kế hoạch (D2) |
+| D-103 | Một phiên duy nhất | Mở lần hai thì đưa cửa sổ cũ lên, không chạy scheduler thứ hai | kiểm tay | Code xong (D0), chờ kiểm tay trên Windows |
+| D-104 | Sao lưu và khôi phục DB | Mỗi ngày một bản, giữ 7; khôi phục được | core::backup | Kế hoạch (D2) |
+| D-105 | Chặn ngủ khi sắp có bài | Có bài trong 10 phút tới thì máy không tự ngủ | kiểm tay | Kế hoạch (D2) |
+| D-106 | Bài quá hạn không tự đăng | Trễ hơn 15 phút thì hỏi đăng ngay / đổi giờ / hủy | core::scheduler | Kế hoạch (D4) |
+| D-107 | Hàm đổi mã Meta | Không lưu gì; token mã hóa bằng khóa tạm; bộ cài không chứa App Secret | test hàm + quét bộ cài | Kế hoạch (D6) |
+| D-108 | Cập nhật tự động có chữ ký | Bản sai chữ ký bị từ chối; nút Kiểm tra cập nhật | kiểm tay | Kế hoạch (D8) |
 | P-051 | Cài đặt mặc định | CTA/link/hashtag mặc định điền sẵn vào bài mới | e2e/settings.spec | Kế hoạch |
 
 ## V2 — Marketing Automation (roadmap, chưa triển khai)

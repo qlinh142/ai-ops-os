@@ -1,45 +1,39 @@
-# CLAUDE.md — Content Publisher (V1 của AI Ops OS)
+# CLAUDE.md — Content Publisher v0.0 (phần mềm PC, mô hình B)
 
-Đọc trước mọi việc (trong `docs/`): `PRODUCT_SPEC.md` (tính năng nào đã chốt), `V1_SCOPE.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `DECISIONS.md`, `FEATURES.md`, `TEST-PLAN.md`, `style.md` (khi làm UI). Cơ sở kỹ thuật: AI App Engineering Playbook bản mới nhất. Thư mục `docs/future/` là thiết kế V2/V3: **không triển khai** trừ khi được yêu cầu rõ.
+Đọc trước mọi việc (trong `docs/`): `PRODUCT_SPEC.md` (tính năng nào đã chốt), `V1_SCOPE.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `DECISIONS.md` (mục ADR-B trước), `FEATURES.md`, `TEST-PLAN.md`, `SECURITY.md`, `style.md` (khi làm UI). Cơ sở kỹ thuật: AI App Engineering Playbook bản mới nhất. `docs/future/` là thiết kế khác (server, V2/V3): **không triển khai** trừ khi được yêu cầu rõ.
 
 ## Luật bắt buộc
-1. Chỉ làm phạm vi V1: kho video, soạn metadata, đăng Facebook/Instagram/Threads/YouTube, lịch, trạng thái. Không thêm CRM, campaign, analytics, multi-business.
-2. Mọi lời gọi nền tảng qua `src/server/platforms/<tên>`; AI chỉ qua `src/server/ai/`.
-3. Không retry tự động khi `publish_requested_at` đã có giá trị. Lỗi không rõ sau mốc này → `needs_review`.
-4. Bước chuyển trạng thái chỉ qua `src/server/domain/targets/state.ts`.
-5. Token: chỉ giải mã trong adapter, không trả về client, không log. Key app chỉ trong biến môi trường server.
-6. Luật metadata nằm trong validator có link nguồn; AI không được thêm URL ngoài `cta_url`.
-7. Không đăng lên tài khoản thật trong test; test dùng adapter `fake`.
-8. Không xóa hoặc đổi hành vi ngoài phạm vi yêu cầu; PR có mục "Hành vi bị thay đổi hoặc bỏ đi".
-9. Dừng và hỏi nếu định: xóa bảng, sửa migration đã chạy, nới RLS, đụng `audit_log`, đổi logic chống trùng.
+1. Chỉ làm phạm vi v0.0: kho video trong thư mục, soạn metadata, đăng Facebook/Instagram/Threads/YouTube, lịch, trạng thái. Không thêm CRM, campaign, analytics, webapp điện thoại.
+2. Nghiệp vụ nằm trong crate `core` (Rust). Giao diện React chỉ gọi lệnh Tauri, không tự đổi trạng thái, không giữ luật nền tảng riêng.
+3. Mọi lời gọi nền tảng qua `core/src/platforms/<tên>`; AI chỉ qua `core/src/ai`.
+4. Không retry tự động khi `publish_requested_at` đã có giá trị. Lỗi không rõ sau mốc này → `needs_review`. Bài trễ hơn 15 phút không tự đăng.
+5. Bước chuyển trạng thái chỉ qua `core/src/targets.rs`.
+6. Token, key AI, key kho cloud chỉ ở Windows Credential Manager. Không đưa vào DB, không trả qua lệnh Tauri, không log. **App Secret của Meta không bao giờ nằm trong repo hay bộ cài.**
+7. Giới hạn nền tảng chỉ ở `shared/platform-limits.json`, mỗi giá trị có nguồn và ngày kiểm (ADR-V1-08).
+8. Test không đăng lên tài khoản thật; dùng adapter `fake`.
+9. Không xóa hoặc đổi hành vi ngoài phạm vi yêu cầu; PR có mục "Hành vi bị thay đổi hoặc bỏ đi".
+10. Dừng và hỏi nếu định: sửa migration đã phát hành, đụng `audit_log`, đổi logic chống trùng, mở thêm quyền trong `src-tauri/capabilities`, đổi khóa ký cập nhật.
 
 ## Vùng cần người duyệt
-`supabase/migrations/**`, `src/server/auth/**`, `src/server/publish/**`, `src/server/platforms/**`, `src/server/domain/targets/state.ts`, mã hóa token.
+`core/migrations/**`, `core/src/targets.rs`, `core/src/scheduler*`, `core/src/platforms/**`, lưu token, `src-tauri/capabilities/**`, `src-tauri/tauri.conf.json` (CSP, updater).
 
 ## Lệnh
 ```bash
-pnpm install
-pnpm dev                       # http://localhost:3000 (cần .env.local, xem .env.example)
-pnpm lint && pnpm typecheck
-TEST_DATABASE_URL=postgres://… pnpm test   # unit + integration; DB test bị xóa sạch mỗi lần chạy
-DATABASE_URL=postgres://… pnpm db:migrate  # chạy supabase/migrations/*.sql chưa chạy
-pnpm build
+npm install
+npm run lint && npm run typecheck && npm test        # giao diện
+cargo test -p ai-ops-core && cargo clippy --workspace -- -D warnings
+npm run tauri dev                                    # chạy phần mềm (cần WebView2 trên Windows, webkit2gtk trên Linux)
+npm run tauri build                                  # bộ cài (CI Windows)
 ```
-Không có `TEST_DATABASE_URL` thì test integration tự bỏ qua; CI luôn chạy với Postgres 16.
-
-## Cấu trúc
-- `src/server/` chỉ chạy phía server (`import "server-only"` ở file đụng env, DB, cookie).
-- Dữ liệu đi qua `pg` trực tiếp (`src/server/db/pool.ts`); Supabase chỉ dùng cho Auth (ADR-V1-14).
-- Giới hạn nền tảng chỉ nằm ở `src/server/platforms/limits.ts`, mỗi giá trị trỏ về bảng ADR-V1-08.
 
 ## Checklist mỗi PR (playbook mục V)
-- [ ] Đúng tiêu chí nghiệm thu, không thêm ngoài phạm vi V1
-- [ ] Không phá ranh giới module, không thêm phụ thuộc thừa
-- [ ] Đầu vào được kiểm (zod), xử lý trùng và lỗi ghi
-- [ ] Kiểm phiên đăng nhập; không lộ token hay secret
+- [ ] Đúng tiêu chí nghiệm thu, không thêm ngoài phạm vi v0.0
+- [ ] Không phá ranh giới module (`core` không phụ thuộc Tauri), không thêm phụ thuộc thừa
+- [ ] Đầu vào lệnh Tauri được kiểm, xử lý trùng và lỗi ghi
+- [ ] Không lộ token hay secret; capabilities tối thiểu
 - [ ] State machine và validator có test
 - [ ] Timeout, retry trước mốc đăng, không retry sau mốc
 - [ ] Test kèm kết quả chạy thật
-- [ ] UI đủ 4 trạng thái, dùng được trên điện thoại, khớp `style.md`
+- [ ] UI đủ 4 trạng thái (đang tải, trống, lỗi, thành công), khớp `style.md`
 - [ ] Log phù hợp, không log dữ liệu nhạy cảm, có cách rollback
 - [ ] Cập nhật tài liệu bị ảnh hưởng, ghi hạn chế còn lại

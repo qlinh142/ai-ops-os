@@ -1,0 +1,31 @@
+//! Lõi nghiệp vụ Content Publisher v0.0 (ADR-B-01).
+//! Crate này không phụ thuộc Tauri để test được bằng `cargo test` trên mọi máy.
+
+pub mod audit;
+pub mod clock;
+pub mod compat;
+pub mod db;
+
+pub mod library;
+pub mod limits;
+pub mod targets;
+
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum CoreError {
+    #[error("lỗi cơ sở dữ liệu: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("lỗi đọc ghi file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("dữ liệu không hợp lệ: {0}")]
+    Invalid(String),
+    #[error("không tìm thấy: {0}")]
+    NotFound(String),
+    #[error("trạng thái đã thay đổi, hãy tải lại")]
+    Conflict,
+    #[error("bước chuyển không hợp lệ: {from} → {to}")]
+    IllegalTransition { from: String, to: String },
+}
+
+pub type Result<T> = std::result::Result<T, CoreError>;

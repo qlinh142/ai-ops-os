@@ -2,6 +2,8 @@
 
 Phiên bản 1.0 · 06/12/2026 · Thay thế phạm vi Phase 1 cũ. Cơ sở kỹ thuật: AI App Engineering Playbook 1.4.
 
+> **Cập nhật 06/12/2026 (mô hình B):** v0.0 là phần mềm PC độc lập. Luồng người dùng, màn hình và vòng đời target bên dưới giữ nguyên; khác ở chỗ: kho video là thư mục trên máy, đăng nhập bằng Windows Hello thay email, dữ liệu ở SQLite trên máy, worker là scheduler trong phần mềm. Xem `ARCHITECTURE.md` và `DECISIONS.md` mục ADR-B.
+
 **Bài toán V1:** có sẵn một kho video. Chọn một video, chuẩn bị metadata, đăng lên Facebook, Instagram, Threads, YouTube ngay hoặc theo lịch, và theo dõi trạng thái từng nền tảng.
 
 **Không có trong V1:** campaign, content calendar, content library nâng cao, analytics, seeding Facebook Group (V2); Zalo OA, Messenger, AI tư vấn, CRM, lead, attribution, báo cáo tuần, multi-business, Viral ID, Phòng chờ (V3).
