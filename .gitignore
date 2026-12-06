@@ -9,3 +9,4 @@ src-tauri/gen/
 CLAUDE.local.md
 .claude/settings.local.json
 .DS_Store
+dist-demo/

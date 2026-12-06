@@ -22,7 +22,7 @@ pub fn verify(message: &str) -> HelloResult {
         UserConsentVerifierAvailability as A,
     };
 
-    let available = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.get());
+    let available = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join());
     match available {
         Ok(A::Available) => {}
         Ok(A::NotConfiguredForUser) | Ok(A::DeviceNotPresent) | Ok(A::DisabledByPolicy) => {
@@ -31,7 +31,7 @@ pub fn verify(message: &str) -> HelloResult {
         _ => return HelloResult::Failed,
     }
     match UserConsentVerifier::RequestVerificationAsync(&HSTRING::from(message))
-        .and_then(|op| op.get())
+        .and_then(|op| op.join())
     {
         Ok(R::Verified) => HelloResult::Verified,
         Ok(R::Canceled) | Ok(R::RetriesExhausted) => HelloResult::Canceled,
