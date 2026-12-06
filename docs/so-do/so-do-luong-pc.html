@@ -1,0 +1,67 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Luồng sử dụng phần mềm PC</title><style>
+:root{--bg:#faf8f4;--ink:#1f1d1a;--mute:#6b665e;--you:#e6f0ee;--youb:#2f7d6d;--sys:#fbeee6;--sysb:#c96442;--ai:#efeaf8;--aib:#6a4fb3;--line:#cfc8bb;--ok:#2f8a4e;--okb:#e3f4e8;--warn:#a86b06;--warnb:#fdf1d8;--bad:#b3403a;--badb:#fdecec}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,"Segoe UI",sans-serif}
+section{width:1300px;padding:36px 40px 34px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}.sub{color:var(--mute);margin:0 0 20px;font-size:16px}
+h2{font-size:15px;letter-spacing:1.2px;text-transform:uppercase;color:var(--mute);margin:22px 0 10px}
+.row{display:flex;gap:0;align-items:stretch}
+.card{flex:1;background:#fff;border-radius:14px;padding:14px 16px;border-top:6px solid;box-shadow:0 1px 0 var(--line)}
+.arr{width:34px;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:22px;flex:none}
+.card .n{font-size:12px;font-weight:700;letter-spacing:1px}
+.card h3{margin:4px 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:17px;font-size:13.5px;line-height:1.5;color:#3a3732}
+.who{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:20px;margin-left:6px;vertical-align:1px}
+.you{border-color:var(--youb)}.you .n{color:var(--youb)}.you .who{background:var(--you);color:var(--youb)}
+.sys{border-color:var(--sysb)}.sys .n{color:var(--sysb)}.sys .who{background:var(--sys);color:var(--sysb)}
+.ai{border-color:var(--aib)}.ai .n{color:var(--aib)}.ai .who{background:var(--ai);color:var(--aib)}
+.setup .card{min-height:150px}.daily .card{min-height:210px}
+.legend{display:flex;gap:18px;font-size:13px;color:var(--mute);margin-top:4px}
+.legend span b{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.bottom{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin-top:6px}
+.box{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 0 var(--line)}
+.box h3{margin:0 0 10px;font-size:17px}
+.st{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}
+.pill{padding:4px 10px;border-radius:20px;font-weight:700}
+.p-draft{background:#eee9df;color:#5c574f}.p-sch{background:#e7eefb;color:#2d5fb8}.p-pub{background:var(--sys);color:var(--sysb)}
+.p-ok{background:var(--okb);color:var(--ok)}.p-fail{background:var(--badb);color:var(--bad)}.p-rev{background:var(--warnb);color:var(--warn)}
+.box ul{margin:10px 0 0;padding-left:18px;font-size:13.5px;line-height:1.55;color:#3a3732}
+.mute{color:var(--mute)}
+</style></head><body><section>
+<h1>Luồng sử dụng Content Publisher · phần mềm PC v0.0</h1>
+<p class="sub">Mỗi nhân viên cài trên máy Windows của mình. Video, lịch đăng và tài khoản nằm trên máy đó.</p>
+<div class="legend"><span><b style="background:var(--youb)"></b>Nhân viên làm</span><span><b style="background:var(--sysb)"></b>Phần mềm tự làm</span><span><b style="background:var(--aib)"></b>AI gợi ý</span></div>
+
+<h2>A · Thiết lập lần đầu (khoảng 10 phút, làm một lần)</h2>
+<div class="row setup">
+ <div class="card you"><div class="n">A1<span class="who">Nhân viên</span></div><h3>Cài phần mềm</h3><ul><li>Chạy file cài đặt</li><li>Phần mềm tự mở cùng Windows, chạy nền ở khay</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">A2<span class="who">Nhân viên</span></div><h3>Mở khóa bằng Windows Hello</h3><ul><li>Vân tay, khuôn mặt hoặc PIN Windows</li><li>Không cần tạo tài khoản mới</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">A3<span class="who">Nhân viên</span></div><h3>Chọn thư mục video</h3><ul><li>Chọn một hoặc vài thư mục</li><li>Phần mềm tự liệt kê video MP4, kể cả thư mục con</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">A4<span class="who">Nhân viên</span></div><h3>Kết nối tài khoản</h3><ul><li>Đăng nhập Facebook, Instagram, Threads, YouTube trên trang chính chủ</li><li>Token cất trong máy, ~60 ngày nhắc gia hạn</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">A5<span class="who">Nhân viên</span></div><h3>Cài đặt mặc định</h3><ul><li>CTA, link, hashtag hay dùng</li><li>Khung giờ máy thường bật</li></ul></div>
+</div>
+
+<h2>B · Mỗi lần đăng bài</h2>
+<div class="row daily">
+ <div class="card you"><div class="n">B1<span class="who">Nhân viên</span></div><h3>Chọn video trong kho</h3><ul><li>Tìm theo tên</li><li>Xem thời lượng, khung hình</li><li>Huy hiệu: hợp Reels hay video thường, Threads có nhận không</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card ai"><div class="n">B2<span class="who">Nhân viên + AI</span></div><h3>Soạn nội dung</h3><ul><li>Gõ vài dòng brief</li><li>AI gợi ý tiêu đề, caption, hashtag riêng từng nền tảng</li><li>Phần mềm đếm ký tự, báo vượt luật; nhân viên sửa và duyệt</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">B3<span class="who">Nhân viên</span></div><h3>Chọn nơi đăng và giờ</h3><ul><li>Tick Facebook, Instagram, Threads, YouTube</li><li>Đăng ngay hoặc đặt lịch</li><li>YouTube chọn công khai / không công khai / riêng tư</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card sys"><div class="n">B4<span class="who">Phần mềm</span></div><h3>Tự đăng đúng giờ</h3><ul><li>Kiểm lại lần cuối rồi gửi video và nội dung lên từng nền tảng</li><li>Chặn máy ngủ khi sắp tới giờ</li><li>Không bao giờ đăng trùng</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">B5<span class="who">Nhân viên</span></div><h3>Theo dõi kết quả</h3><ul><li>Màn Hàng đợi: trạng thái từng nền tảng</li><li>Bấm mở link bài đã đăng</li><li>Xử lý bài lỗi hoặc cần kiểm</li></ul></div>
+</div>
+
+<div class="bottom">
+ <div class="box"><h3>Trạng thái mỗi nền tảng của một bài</h3>
+  <div class="st"><span class="pill p-draft">Nháp</span>→<span class="pill p-sch">Đã lên lịch</span>→<span class="pill p-pub">Đang đăng</span>→<span class="pill p-ok">Đã đăng</span><span class="mute">hoặc</span><span class="pill p-fail">Lỗi</span><span class="mute">hoặc</span><span class="pill p-rev">Cần kiểm</span></div>
+  <ul><li><b>Lỗi:</b> chắc chắn chưa có bài (ví dụ token hết hạn). Sửa rồi bấm Thử lại.</li><li><b>Cần kiểm:</b> mất mạng đúng lúc gửi lệnh đăng, không rõ bài đã lên chưa. Phần mềm không tự đăng lại; nhân viên xem trên nền tảng rồi bấm "Đã đăng rồi" (dán link) hoặc "Chưa đăng, đăng lại".</li></ul></div>
+ <div class="box"><h3>Khi máy tắt hoặc mất mạng</h3>
+  <ul style="margin-top:0"><li>Máy tắt lúc tới giờ: bật lại trong 15 phút thì phần mềm đăng tiếp.</li><li>Trễ hơn 15 phút: phần mềm <b>hỏi</b> "Đăng ngay / Đổi giờ / Hủy", không tự đăng bài cũ.</li><li>Đặt lịch ngoài khung giờ máy thường bật: cảnh báo ngay lúc đặt.</li><li>Có nút <b>Tạm dừng đăng</b> để dừng mọi bài trong một lần bấm.</li></ul></div>
+</div>
+</section></body></html>

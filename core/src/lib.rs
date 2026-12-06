@@ -2,6 +2,7 @@
 //! Crate này không phụ thuộc Tauri để test được bằng `cargo test` trên mọi máy.
 
 pub mod audit;
+pub mod backup;
 pub mod clock;
 pub mod compat;
 pub mod db;

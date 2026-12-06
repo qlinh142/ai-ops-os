@@ -8,7 +8,7 @@ Mô hình B (ADR-B-01). Test dạng `core::…` là `cargo test` trong crate `co
 
 | Mã | Hành vi | Tiêu chí đúng | Test | Trạng thái |
 | --- | --- | --- | --- | --- |
-| P-001 | Mở phần mềm bằng Windows Hello (thay đăng nhập email, ADR-B-03) | Không qua Windows Hello thì không vào màn chính; thao tác kết nối tài khoản và đăng hỏi lại | kiểm tay (D2) | Kế hoạch |
+| P-001 | Mở phần mềm bằng Windows Hello (thay đăng nhập email, ADR-B-03) | Không qua Windows Hello thì không vào màn chính; thao tác kết nối tài khoản và đăng hỏi lại | kiểm tay (D2) | Code xong (D2): lõi chặn mọi lệnh dữ liệu khi chưa mở khóa; chờ kiểm tay trên Windows |
 | P-010 | Kho video trong thư mục trên máy | Chọn thư mục một lần; liệt kê MP4 (độ sâu 5, tối đa 3.000); bỏ file ẩn và không phải MP4; một file chỉ một dòng; tìm theo tên | core::library (6 test) | Xong phần code (D1), chạy thử trên Linux; chờ kiểm tay trên Windows |
 | P-011 | Huy hiệu tương thích | Mỗi video hiện hợp/không hợp từng nền tảng kèm lý do (ví dụ Reels > 90 giây) | core::compat (7 test) | Xong (D1) |
 | P-020 | Soạn bài, metadata từng nền tảng | Lưu nháp; bộ đếm ký tự đúng cách đếm của từng nền tảng | e2e/compose.spec | Kế hoạch |
@@ -28,10 +28,10 @@ Mô hình B (ADR-B-01). Test dạng `core::…` là `cargo test` trong crate `co
 | P-052 | Cài app trên desktop qua Chrome/Edge | Thay bằng D-100 | | Bỏ (mô hình B) |
 | D-100 | Bộ cài Windows | Cài được trên Windows 10/11, mở cửa sổ chính | CI Windows build + kiểm tay | Khung xong; bộ cài build trên CI Windows khi có repo |
 | D-101 | State machine bằng Rust trên SQLite | Chỉ 9 bước chuyển hợp lệ; đổi khi trạng thái đã khác thì báo xung đột; ràng buộc DB chặn dữ liệu sai | core::targets, tests/schema_state (11 test) | Xong (D1) |
-| D-102 | Chạy nền ở khay, tự chạy cùng Windows | Đóng cửa sổ thì vẫn chạy ở khay; bật máy thì tự mở | kiểm tay | Kế hoạch (D2) |
+| D-102 | Chạy nền ở khay, tự chạy cùng Windows | Đóng cửa sổ thì vẫn chạy ở khay; bật máy thì tự mở (ẩn ở khay) | kiểm tay | Code xong (D2), chờ kiểm tay trên Windows |
 | D-103 | Một phiên duy nhất | Mở lần hai thì đưa cửa sổ cũ lên, không chạy scheduler thứ hai | kiểm tay | Code xong (D0), chờ kiểm tay trên Windows |
-| D-104 | Sao lưu và khôi phục DB | Mỗi ngày một bản, giữ 7; khôi phục được | core::backup | Kế hoạch (D2) |
-| D-105 | Chặn ngủ khi sắp có bài | Có bài trong 10 phút tới thì máy không tự ngủ | kiểm tay | Kế hoạch (D2) |
+| D-104 | Sao lưu và khôi phục DB | Mỗi ngày một bản, giữ 7; khôi phục được; từ chối file không phải bản sao lưu | core::backup (4 test) | Xong (D2) |
+| D-105 | Chặn ngủ khi sắp có bài | Có bài trong 10 phút tới thì máy không tự ngủ | kiểm tay | Kế hoạch (dời sang D4, làm cùng scheduler) |
 | D-106 | Bài quá hạn không tự đăng | Trễ hơn 15 phút thì hỏi đăng ngay / đổi giờ / hủy | core::scheduler | Kế hoạch (D4) |
 | D-107 | Hàm đổi mã Meta | Không lưu gì; token mã hóa bằng khóa tạm; bộ cài không chứa App Secret | test hàm + quét bộ cài | Kế hoạch (D6) |
 | D-108 | Cập nhật tự động có chữ ký | Bản sai chữ ký bị từ chối; nút Kiểm tra cập nhật | kiểm tay | Kế hoạch (D8) |

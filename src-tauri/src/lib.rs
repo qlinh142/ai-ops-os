@@ -1,42 +1,167 @@
-//! Vỏ Tauri (ADR-B-01): mở DB, đăng ký lệnh, plugin. Không chứa nghiệp vụ; mọi quyết định ở `ai_ops_core`.
+//! Vỏ Tauri (ADR-B-01): mở DB, đăng ký lệnh, plugin, khay hệ thống, tự chạy cùng Windows, sao lưu.
+//! Không chứa nghiệp vụ; mọi quyết định ở `ai_ops_core`.
 
 mod commands;
+mod hello;
 
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ai_ops_core::db::Connection;
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
-/// Một kết nối SQLite dùng chung. Việc nặng (quét thư mục) chạy trên luồng riêng để không treo giao diện.
+/// Tham số khi Windows tự mở phần mềm lúc khởi động máy: chạy ẩn ở khay.
+pub const AUTOSTART_ARG: &str = "--khoi-dong-cung-may";
+
 pub struct AppState {
+    /// Một kết nối SQLite dùng chung. Việc nặng chạy trên luồng riêng để không treo giao diện.
     pub db: Arc<Mutex<Connection>>,
+    pub data_dir: PathBuf,
+    /// Đã qua Windows Hello trong phiên này chưa. Lệnh nhạy cảm kiểm cờ này ở phía Rust.
+    pub unlocked: AtomicBool,
+}
+
+impl AppState {
+    pub fn backups_dir(&self) -> PathBuf {
+        self.data_dir.join("backups")
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Mở Content Publisher", true, None::<&str>)?;
+    let quit = MenuItem::with_id(
+        app,
+        "quit",
+        "Thoát hẳn (không đăng bài theo lịch)",
+        true,
+        None::<&str>,
+    )?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("Content Publisher đang chạy nền")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Lần chạy đầu bật tự chạy cùng Windows (D-102); sau đó tôn trọng lựa chọn của người dùng.
+fn init_autostart(app: &AppHandle, db: &Arc<Mutex<Connection>>) {
+    let Ok(conn) = db.lock() else { return };
+    let done: bool = conn
+        .query_row(
+            "SELECT autostart_initialized FROM settings WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(true);
+    if !done && app.autolaunch().enable().is_ok() {
+        let _ = conn.execute(
+            "UPDATE settings SET autostart_initialized = 1 WHERE id = 1",
+            [],
+        );
+    }
+}
+
+/// Sao lưu mỗi ngày (D-104): kiểm lúc mở và mỗi giờ.
+fn spawn_daily_backup(db: Arc<Mutex<Connection>>, dir: PathBuf) {
+    std::thread::spawn(move || loop {
+        let now = time::OffsetDateTime::now_utc();
+        if ai_ops_core::backup::needs_daily(&dir, now).unwrap_or(false) {
+            if let Ok(conn) = db.lock() {
+                if let Err(e) = ai_ops_core::backup::backup_now(&conn, &dir, now) {
+                    eprintln!("sao lưu thất bại: {e}");
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(3600));
+    });
 }
 
 pub fn run() {
     tauri::Builder::default()
         // Một phiên duy nhất (D-103): mở lần hai thì đưa cửa sổ cũ lên, không chạy thêm scheduler.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            show_main(app)
         }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            let conn = ai_ops_core::db::open(&dir.join("data.db"))?;
+            let data = dir.join("data.db");
+            if ai_ops_core::backup::apply_pending_restore(&data)? {
+                eprintln!("đã khôi phục dữ liệu từ bản sao lưu");
+            }
+            let db = Arc::new(Mutex::new(ai_ops_core::db::open(&data)?));
+            let handle = app.handle().clone();
+            init_autostart(&handle, &db);
+            spawn_daily_backup(db.clone(), dir.join("backups"));
             app.manage(AppState {
-                db: Arc::new(Mutex::new(conn)),
+                db,
+                data_dir: dir,
+                unlocked: AtomicBool::new(false),
             });
+            build_tray(&handle)?;
+            // Windows tự mở lúc khởi động máy thì chạy ẩn ở khay; người dùng tự mở thì hiện cửa sổ.
+            if !std::env::args().any(|a| a == AUTOSTART_ARG) {
+                show_main(&handle);
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Đóng cửa sổ = ẩn xuống khay (D-102), để lịch đăng vẫn chạy. Thoát hẳn qua menu khay.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::unlock,
+            commands::lock_status,
             commands::library_folders,
             commands::library_add_folder,
             commands::library_scan,
             commands::library_videos,
+            commands::backup_list,
+            commands::backup_now,
+            commands::backup_restore,
+            commands::autostart_status,
+            commands::autostart_set,
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được phần mềm");

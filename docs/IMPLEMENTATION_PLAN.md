@@ -18,8 +18,8 @@ P0 của v0.0 (sai là đăng trùng, mất bài hoặc lộ token): chống tr�
 - Chọn thư mục, quét MP4 (độ sâu 5, tối đa 3.000 file), đọc thời lượng và khung hình, huy hiệu tương thích, tìm theo tên, tự thấy video mới.
 - **Xong khi:** P-010, P-011, D-101 có test chạy thật.
 
-## D2 · Vỏ phần mềm: khay, tự chạy, một phiên, sao lưu, Windows Hello (1 ngày)
-- **Xong khi:** D-102 đến D-105.
+## D2 · Vỏ phần mềm: khay, tự chạy, một phiên, sao lưu, Windows Hello (xong phần code 06/12)
+- **Xong khi:** D-102 đến D-104, P-001. Chặn ngủ (D-105) dời sang D4 vì cần biết lịch bài.
 
 ## D3 · Soạn bài + validator + AI gợi ý (2 ngày)
 - **Xong khi:** P-020, P-021, P-022.

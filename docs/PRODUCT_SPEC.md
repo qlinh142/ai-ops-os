@@ -40,11 +40,14 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | P-011 | Huy hiệu tương thích từng nền tảng (Reels hay video, quá 5 phút với Threads…) | Đã chốt · code nháp xong | | 06/12 |
 | P-012 | Chỉ đưa video lên cloud khi **chọn để đăng**; cùng file không đẩy hai lần | Đã chốt · code nháp xong | Cần vì Instagram/Threads tải video qua link và để đăng khi máy tắt | 06/12 |
 | P-013 | Tự xóa bản cloud sau khi đăng xong N ngày (mặc định 7) | Đã chốt · chưa code | Làm cùng worker ở bước Hàng đợi | 06/12 |
+| P-014 | **Nhập caption từ file Excel** đặt cạnh thư mục video, ghép theo tên video; quét lại mỗi ngày và khi file đổi; báo video thiếu caption, caption thiếu video, caption đổi sau khi đã soạn bài | Đang bàn (06/12) | **Đã chốt: một caption chung cho mọi nền tảng.** Phần mềm tự chuyển cho từng nền tảng: YouTube lấy dòng đầu làm tiêu đề (≤100 ký tự), Instagram giữ 5 hashtag đầu, Threads dài hơn 500 ký tự thì báo và gợi ý bản rút gọn để duyệt (không tự cắt im lặng). Còn chờ: file Excel mẫu, có cột giờ đăng/nền tảng không, tự lên lịch hay chờ duyệt | 06/12 |
 | P-020 | Soạn bài: brief + metadata riêng từng nền tảng (title, caption, description, hashtag, CTA/link) | Đã chốt · chưa code | | 06/12 |
 | P-021 | AI gợi ý metadata từ brief người dùng nhập | Đã chốt · chưa code | Không nghe/xem video ở V1; transcript để V1.1 hoặc V2 | 06/12 |
 | P-022 | Code kiểm giới hạn từng nền tảng, có nguồn và ngày kiểm | Đã chốt · chưa code | Bảng giới hạn ở `DECISIONS.md` ADR-V1-08 | 06/12 |
 | P-030 | Chọn nền tảng, đăng ngay hoặc đặt lịch | Đã chốt · chưa code | App tự giữ lịch cho cả 4 nền tảng | 06/12 |
 | P-031 | Hàng đợi đăng tự động, làm tiếp khi sập, không tự đăng lại khi không chắc (needs_review) | Đã chốt · chưa code | | 06/12 |
+| P-035 | **Cài đặt đăng bài** chỉnh được: số bài tối đa mỗi ngày từng nền tảng (không vượt giới hạn API), khoảng cách tối thiểu giữa 2 bài, khung giờ đăng, nền tảng mặc định, chế độ YouTube mặc định | Đang bàn (06/12) | Đề xuất mặc định an toàn thấp hơn nhiều so với giới hạn API | 06/12 |
+| P-036 | **Hai chế độ đăng: Thủ công và Tự động** | Đã chốt (06/12) · chưa code | **Thủ công:** người dùng tự tạo nội dung và tự bấm Đăng (ngay hoặc đặt giờ). **Tự động:** chỉnh cài đặt (P-035) rồi bấm Chạy; phần mềm lấy video có caption từ Excel (P-014), xếp lịch và tự đăng. Có màn theo dõi; **Tạm dừng** (giữ hàng đợi, sửa được caption/giờ/thứ tự, bấm Tiếp tục để chạy lại); **Dừng** (kết thúc lượt chạy, bài chưa đăng trả về danh sách chờ, không mất). Bài đang gửi dở lúc bấm Tạm dừng/Dừng được làm nốt để tránh đăng nửa vời hoặc trùng | 06/12 |
 | P-040 | Kết nối 1 Page, 1 Instagram, 1 Threads, 1 kênh YouTube | Đã chốt · chưa code | Meta App và Google Cloud Project thuộc chủ dự án | 06/12 |
 | P-044 | YouTube: chọn public / unlisted / private | Đã chốt · chưa code | Không cần audit từ 02/11/2026 | 06/12 |
 | P-050 | Theo dõi trạng thái và link bài từng nền tảng | Đã chốt · chưa code | | 06/12 |
@@ -87,6 +90,9 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | 06/12/2026 | Chốt mô hình v0.0: B, phần mềm PC độc lập, không server, không webapp điện thoại | Thẻ quyết định |
 | 06/12/2026 | Chủ dự án sẽ bật máy khoảng 16/24 giờ trong thời gian hoạt động | Thread |
 | 06/12/2026 | Chốt hướng: bảo mật nâng dần theo số người dùng (4 bậc) và 4 mức báo động; mốc số người là đề xuất | Thread |
+| 06/12/2026 | Ý tưởng: nhập caption từ Excel theo tên video, quét hằng ngày (đang bàn) | Thread |
+| 06/12/2026 | Chốt: caption trong Excel dùng chung cho mọi nền tảng | Thread |
+| 06/12/2026 | Chốt: 2 chế độ Thủ công (tự soạn, tự bấm đăng) và Tự động (chỉnh cài đặt rồi chạy, theo dõi, tạm dừng để sửa, dừng) | Thread |
 | 06/12/2026 | Ý tưởng: phần mềm cài độc lập, dữ liệu ở máy người dùng, nhà phát triển không lưu thông tin cá nhân (đang bàn) | Thread |
 
 ---
@@ -97,6 +103,6 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | --- | --- |
 | Tài liệu V1 (kiến trúc, schema, quyết định, kế hoạch, test) | Xong, cập nhật theo các quyết định trên |
 | Tài liệu kỹ thuật cho mô hình B | Xong 06/12: ARCHITECTURE, DECISIONS (ADR-B-01…09), DATABASE_SCHEMA (SQLite), FEATURES (D-100…108), IMPLEMENTATION_PLAN (D0–D9), TEST-PLAN, CLAUDE.md. Bản server lưu ở `future/v1-server/` |
-| Code phần mềm PC | **D0–D1 xong phần code 06/12**: khung Tauri, lõi Rust (SQLite, state machine, giới hạn nền tảng), màn Kho video đọc thư mục trên máy; 27 test Rust + 3 test giao diện qua. Chờ repo GitHub để CI build bộ cài Windows. Tiếp theo: D2 (khay, tự chạy, sao lưu, Windows Hello). Code nháp mô hình server lưu ở tag `nhap-server-a` |
+| Code phần mềm PC | **D0–D1 xong phần code 06/12**: khung Tauri, lõi Rust (SQLite, state machine, giới hạn nền tảng), màn Kho video đọc thư mục trên máy; 27 test Rust + 3 test giao diện qua. Chờ repo GitHub để CI build bộ cài Windows. D2 xong phần code 06/12: chạy nền ở khay, tự chạy cùng Windows, sao lưu hằng ngày giữ 7 bản và khôi phục, khóa bằng Windows Hello, màn Cài đặt. Tiếp theo: D3 soạn bài + AI, D4 engine đăng; P-014 (Excel) chờ file mẫu. Code nháp mô hình server lưu ở tag `nhap-server-a` |
 | Repo GitHub `ai-ops-os` | Chưa có: chủ dự án cần tạo repo private và cấp quyền cho Claude. Code tạm ở `code/ai-ops-os/` |
 | Soạn bài, AI, hàng đợi, kết nối 4 nền tảng | Chưa làm |

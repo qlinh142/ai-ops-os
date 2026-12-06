@@ -8,7 +8,13 @@ use crate::clock::now_iso;
 use crate::Result;
 
 /// Migration theo thứ tự. Đã phát hành thì không sửa, chỉ thêm phần tử mới.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_v0", include_str!("../migrations/0001_v0.sql"))];
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_v0", include_str!("../migrations/0001_v0.sql")),
+    (
+        "0002_desktop",
+        include_str!("../migrations/0002_desktop.sql"),
+    ),
+];
 
 fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;

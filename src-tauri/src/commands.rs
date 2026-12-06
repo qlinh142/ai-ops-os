@@ -1,11 +1,15 @@
-//! Lệnh Tauri: kiểm đầu vào, gọi lõi, đổi lỗi sang câu tiếng Việt cho giao diện.
+//! Lệnh Tauri: kiểm đầu vào, kiểm đã mở khóa, gọi lõi, đổi lỗi sang câu tiếng Việt cho giao diện.
 //! Không lệnh nào trả token hay secret (TEST-PLAN P0 mục 8).
 
+use std::sync::atomic::Ordering;
+
 use ai_ops_core::library::{self, Folder, ScanReport, Video};
-use ai_ops_core::{limits, CoreError};
+use ai_ops_core::{backup, limits, CoreError};
 use serde::Serialize;
 use tauri::State;
+use tauri_plugin_autostart::ManagerExt;
 
+use crate::hello::{self, HelloResult};
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
@@ -40,6 +44,17 @@ fn lock<'a>(
     state.db.lock().map_err(|_| busy())
 }
 
+/// Lệnh nào đọc hoặc đổi dữ liệu đều phải qua đây: chưa mở khóa bằng Windows Hello thì từ chối.
+fn require_unlocked(state: &State<'_, AppState>) -> CmdResult<()> {
+    if state.unlocked.load(Ordering::SeqCst) {
+        Ok(())
+    } else {
+        Err(CommandError(
+            "Phần mềm đang khóa. Mở khóa bằng Windows Hello để tiếp tục.".into(),
+        ))
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct AppInfo {
     version: String,
@@ -55,12 +70,32 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
 }
 
 #[tauri::command]
+pub fn lock_status(state: State<'_, AppState>) -> bool {
+    state.unlocked.load(Ordering::SeqCst)
+}
+
+/// Hộp thoại Windows Hello chặn luồng nên chạy ngoài luồng giao diện.
+#[tauri::command]
+pub async fn unlock(state: State<'_, AppState>) -> CmdResult<HelloResult> {
+    let result =
+        tauri::async_runtime::spawn_blocking(|| hello::verify("Mở khóa Content Publisher"))
+            .await
+            .map_err(|_| CommandError("Không mở được hộp thoại Windows Hello. Thử lại.".into()))?;
+    if matches!(result, HelloResult::Verified | HelloResult::Unsupported) {
+        state.unlocked.store(true, Ordering::SeqCst);
+    }
+    Ok(result)
+}
+
+#[tauri::command]
 pub fn library_folders(state: State<'_, AppState>) -> CmdResult<Vec<Folder>> {
+    require_unlocked(&state)?;
     Ok(library::list_folders(&*lock(&state)?)?)
 }
 
 #[tauri::command]
 pub fn library_add_folder(state: State<'_, AppState>, path: String) -> CmdResult<Folder> {
+    require_unlocked(&state)?;
     if path.len() > 1024 {
         return Err(CommandError("Đường dẫn quá dài.".into()));
     }
@@ -69,6 +104,7 @@ pub fn library_add_folder(state: State<'_, AppState>, path: String) -> CmdResult
 
 #[tauri::command]
 pub async fn library_scan(state: State<'_, AppState>, folder_id: String) -> CmdResult<ScanReport> {
+    require_unlocked(&state)?;
     if !uuid_like(&folder_id) {
         return Err(CommandError("Mã thư mục không hợp lệ.".into()));
     }
@@ -83,8 +119,79 @@ pub async fn library_scan(state: State<'_, AppState>, folder_id: String) -> CmdR
 
 #[tauri::command]
 pub fn library_videos(state: State<'_, AppState>, query: Option<String>) -> CmdResult<Vec<Video>> {
+    require_unlocked(&state)?;
     let q = query.filter(|q| q.len() <= 200);
     Ok(library::list_videos(&*lock(&state)?, q.as_deref())?)
+}
+
+#[derive(Debug, Serialize)]
+pub struct BackupFile {
+    name: String,
+    size_bytes: u64,
+}
+
+#[tauri::command]
+pub fn backup_list(state: State<'_, AppState>) -> CmdResult<Vec<BackupFile>> {
+    require_unlocked(&state)?;
+    Ok(backup::list(&state.backups_dir())?
+        .into_iter()
+        .filter_map(|p| {
+            Some(BackupFile {
+                name: p.file_name()?.to_str()?.to_string(),
+                size_bytes: p.metadata().ok()?.len(),
+            })
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub fn backup_now(state: State<'_, AppState>) -> CmdResult<String> {
+    require_unlocked(&state)?;
+    let path = backup::backup_now(
+        &*lock(&state)?,
+        &state.backups_dir(),
+        time::OffsetDateTime::now_utc(),
+    )?;
+    Ok(path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_string())
+}
+
+/// Chỉ nhận TÊN một bản trong thư mục sao lưu (không nhận đường dẫn tùy ý), đặt sẵn rồi khởi động lại.
+#[tauri::command]
+pub fn backup_restore(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    let dir = state.backups_dir();
+    let chosen = backup::list(&dir)?
+        .into_iter()
+        .find(|p| p.file_name().and_then(|n| n.to_str()) == Some(name.as_str()))
+        .ok_or_else(|| CommandError("Không thấy bản sao lưu này.".into()))?;
+    backup::stage_restore(&state.data_dir.join("data.db"), &chosen)?;
+    app.restart();
+}
+
+#[tauri::command]
+pub fn autostart_status(app: tauri::AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn autostart_set(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> CmdResult<bool> {
+    require_unlocked(&state)?;
+    let al = app.autolaunch();
+    let r = if enabled { al.enable() } else { al.disable() };
+    r.map_err(|e| CommandError(format!("Không đổi được chế độ tự chạy cùng Windows ({e}).")))?;
+    Ok(al.is_enabled().unwrap_or(enabled))
 }
 
 fn uuid_like(s: &str) -> bool {

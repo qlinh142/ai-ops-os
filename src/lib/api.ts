@@ -22,9 +22,18 @@ export type Video = {
   compat: Compat[];
 };
 export type AppInfo = { version: string; limits_verified_on: string };
+export type HelloResult = "verified" | "canceled" | "not_configured" | "unsupported" | "failed";
+export type BackupFile = { name: string; size_bytes: number };
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
+  lockStatus: () => invoke<boolean>("lock_status"),
+  unlock: () => invoke<HelloResult>("unlock"),
+  backups: () => invoke<BackupFile[]>("backup_list"),
+  backupNow: () => invoke<string>("backup_now"),
+  restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),
+  autostartStatus: () => invoke<boolean>("autostart_status"),
+  setAutostart: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
   folders: () => invoke<Folder[]>("library_folders"),
   addFolder: (path: string) => invoke<Folder>("library_add_folder", { path }),
   scan: (folderId: string) => invoke<ScanReport>("library_scan", { folderId }),
@@ -36,4 +45,13 @@ export function errorText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
   return "Có lỗi không rõ. Thử lại, nếu vẫn lỗi hãy khởi động lại phần mềm.";
+}
+
+/** Tên bản sao lưu `data-YYYYMMDD-HHMMSS.db` (giờ UTC) → ngày giờ Việt Nam để hiển thị. */
+export function backupLabel(name: string): string {
+  const m = /^data-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.db$/.exec(name);
+  if (!m) return name;
+  const [, y, mo, d, h, mi, s] = m;
+  const utc = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)));
+  return utc.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
 }
