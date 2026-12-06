@@ -12,6 +12,7 @@ Bản server: `future/v1-server/TEST-PLAN-v1-server.md`. Bản V2/V3: `future/TE
 7. **AI đầu ra:** JSON sai schema → báo lỗi, không lưu; URL không phải CTA → bị gỡ.
 8. **Token:** không lệnh Tauri nào trả token; DB không có cột token; log không có token hay link ký; gitleaks sạch; bộ cài không chứa App Secret (quét chuỗi trong file build).
 9. **Tạm dừng:** bật công tắc → scheduler không gọi adapter.
+10. **Khóa app (P-064):** chưa mở khóa thì mọi lệnh dữ liệu bị từ chối; DB chỉ có bản băm `$argon2id$`, không có PIN hay mã khôi phục gốc; sai 5 lần thì PIN đúng cũng bị chặn đến hết giờ chờ, kể cả sau khi mở lại DB; mã khôi phục dùng một lần.
 
 ## Eval AI metadata
 Giữ như bản server: 20 brief mẫu, 0 URL lạ là ngưỡng cứng.
@@ -20,4 +21,4 @@ Giữ như bản server: 20 brief mẫu, 0 URL lạ là ngưỡng cứng.
 Chọn thư mục → thấy video → tạo bài → AI gợi ý → sửa → chọn 4 nền tảng → đặt lịch → scheduler chạy → 3 published, 1 needs_review → xác nhận đã đăng → hàng đợi hiện đủ ID/URL. Chạy bằng WebDriver của Tauri trên CI Windows (D9).
 
 ## Kiểm tay trước khi dùng thật
-Mỗi nền tảng một video dọc ≤ 90 giây và một video ngang dài; đăng ngay và đặt lịch 15 phút; rút mạng giữa lúc đăng; tắt máy khi có bài sắp đăng rồi bật lại sau 30 phút (phải hỏi, không tự đăng); thu hồi quyền app rồi đăng (phải `failed` kèm hướng dẫn kết nối lại); cài bản cũ rồi bấm cập nhật.
+Mỗi nền tảng một video dọc ≤ 90 giây và một video ngang dài; đăng ngay và đặt lịch 15 phút; rút mạng giữa lúc đăng; tắt máy khi có bài sắp đăng rồi bật lại sau 30 phút (phải hỏi, không tự đăng); thu hồi quyền app rồi đăng (phải `failed` kèm hướng dẫn kết nối lại); cài bản cũ rồi bấm cập nhật; tạo PIN, khóa, mở bằng PIN sai 5 lần (phải chờ), quên PIN mở bằng mã khôi phục, máy không có Windows Hello vẫn vào được.

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, backupLabel, errorText, type BackupFile } from "../lib/api";
 import { formatBytes } from "../lib/format";
+import { PinSettings } from "./PinSettings";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; backups: BackupFile[]; autostart: boolean };
 
-/** D-102 (tự chạy cùng Windows) và D-104 (sao lưu, khôi phục). */
+/** P-064 (mã PIN), D-102 (tự chạy cùng Windows) và D-104 (sao lưu, khôi phục). */
 export function SettingsScreen() {
   const [state, setState] = useState<Load>({ kind: "loading" });
   const [notice, setNotice] = useState<string | null>(null);
@@ -52,7 +53,9 @@ export function SettingsScreen() {
       <h1 className="text-2xl font-bold">Cài đặt</h1>
       {notice && <p className="mt-3 text-sm">{notice}</p>}
 
-      <div className="mt-5 rounded-card border border-line bg-surface p-5">
+      <PinSettings />
+
+      <div className="mt-4 rounded-card border border-line bg-surface p-5">
         <h2 className="text-lg font-semibold">Chạy nền</h2>
         <label className="mt-3 flex min-h-11 items-center gap-3">
           <input

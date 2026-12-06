@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { api, type AppInfo } from "./lib/api";
+import { api, type AppInfo, type LockStatus } from "./lib/api";
 import { LibraryScreen } from "./library/LibraryScreen";
 import { LockScreen } from "./lock/LockScreen";
 import { AccountsProto } from "./prototype/AccountsProto";
@@ -23,16 +23,28 @@ const NAV: { label: string; screen: Screen; ready: boolean }[] = [
 
 export function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
-  const [unlocked, setUnlocked] = useState<boolean | null>(null);
+  const [lock, setLock] = useState<LockStatus | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [screen, setScreen] = useState<Screen>("library");
 
   useEffect(() => {
     api.appInfo().then(setInfo, () => setInfo(null));
-    api.lockStatus().then(setUnlocked, () => setUnlocked(false));
+    api.lockStatus().then(setLock, () => setLoadError(true));
   }, []);
 
-  if (unlocked === null) return null;
-  if (!unlocked) return <LockScreen onUnlocked={() => setUnlocked(true)} />;
+  function lockNow() {
+    void api.lockNow().then(api.lockStatus).then(setLock, () => setLoadError(true));
+  }
+
+  if (loadError) {
+    return (
+      <p role="alert" className="m-6 rounded-card bg-bad-soft p-4 text-bad">
+        Không đọc được dữ liệu phần mềm. Thoát hẳn từ biểu tượng ở khay rồi mở lại.
+      </p>
+    );
+  }
+  if (lock === null) return <p className="m-6 text-mute">Đang mở…</p>;
+  if (!lock.unlocked) return <LockScreen status={lock} onUnlocked={() => setLock({ ...lock, unlocked: true, pin_set: true })} />;
 
   const body = {
     library: <LibraryScreen />,
@@ -70,7 +82,10 @@ export function App() {
                 ),
               )}
             </nav>
-            {info && <span className="ml-auto text-xs text-mute">v{info.version} · luật nền tảng kiểm {info.limits_verified_on}</span>}
+            {info && <span className="ml-auto hidden text-xs text-mute lg:inline">v{info.version} · luật nền tảng kiểm {info.limits_verified_on}</span>}
+            <button className="ml-auto min-h-11 rounded-lg border border-line px-3 text-sm font-semibold lg:ml-0" onClick={lockNow} title="Khóa phần mềm, cần PIN để mở lại">
+              Khóa
+            </button>
           </div>
         </header>
         <main className="mx-auto max-w-6xl px-4 py-6">{body}</main>

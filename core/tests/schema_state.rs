@@ -24,7 +24,7 @@ fn migration_is_idempotent() {
     let n: i64 = conn
         .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(n, 2);
+    assert_eq!(n, 3);
     let settings: i64 = conn
         .query_row("SELECT COUNT(*) FROM settings", [], |r| r.get(0))
         .unwrap();

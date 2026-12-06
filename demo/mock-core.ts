@@ -50,6 +50,8 @@ const LIBRARY: Video[] = [
 let folders: { id: string; path: string; last_scanned_at: string | null }[] = [];
 let videos: Video[] = [];
 let unlocked = false;
+let pin: string | null = null;
+const DEMO_CODE = "7KQ3-XH9P-2MWD-T4VR-8NCF";
 let autostart = true;
 const backups = [
   { name: "data-20261206-010000.db", size_bytes: 180_224 },
@@ -64,8 +66,23 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   const out = ((): unknown => {
     switch (cmd) {
       case "app_info": return { version: "0.0.1 (demo)", limits_verified_on: "2026-12-06" };
-      case "lock_status": return unlocked;
-      case "unlock": unlocked = true; return "verified";
+      case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
+      case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
+      case "unlock_pin":
+        if (args.pin === pin) { unlocked = true; return { kind: "ok", value: null }; }
+        return { kind: "wrong", attempts_left: 4, blocked_until: null };
+      case "unlock_recovery":
+        if (String(args.code).toUpperCase().replace(/[\s-]/g, "") === DEMO_CODE.replace(/-/g, "")) {
+          pin = String(args.newPin); unlocked = true; return { kind: "ok", value: "M4QZ-7TRW-2KXD-9HNB-C6PE" };
+        }
+        return { kind: "wrong", attempts_left: 4, blocked_until: null };
+      case "unlock_hello": return "not_configured";
+      case "lock_now": unlocked = false; return null;
+      case "pin_change":
+        if (args.current !== pin) return { kind: "wrong", attempts_left: 4, blocked_until: null };
+        pin = String(args.newPin); return { kind: "ok", value: null };
+      case "recovery_regenerate":
+        return args.pin === pin ? { kind: "ok", value: "R8VB-3JNA-YQ5T-6MHC-W2KF" } : { kind: "wrong", attempts_left: 4, blocked_until: null };
       case "library_folders": return folders;
       case "library_add_folder": {
         const f = { id: "11111111-1111-4111-8111-111111111111", path: String(args.path), last_scanned_at: null };

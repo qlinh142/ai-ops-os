@@ -24,11 +24,23 @@ export type Video = {
 export type AppInfo = { version: string; limits_verified_on: string };
 export type HelloResult = "verified" | "canceled" | "not_configured" | "unsupported" | "failed";
 export type BackupFile = { name: string; size_bytes: number };
+export type LockStatus = { unlocked: boolean; pin_set: boolean; blocked_until: string | null };
+/** Kết quả một lần nhập PIN hoặc mã khôi phục (khớp `applock::Attempt` trong lõi). */
+export type Attempt<T> =
+  | { kind: "ok"; value: T }
+  | { kind: "wrong"; attempts_left: number; blocked_until: string | null }
+  | { kind: "blocked"; until: string };
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
-  lockStatus: () => invoke<boolean>("lock_status"),
-  unlock: () => invoke<HelloResult>("unlock"),
+  lockStatus: () => invoke<LockStatus>("lock_status"),
+  lockSetup: (pin: string) => invoke<string>("lock_setup", { pin }),
+  unlockPin: (pin: string) => invoke<Attempt<null>>("unlock_pin", { pin }),
+  unlockRecovery: (code: string, newPin: string) => invoke<Attempt<string>>("unlock_recovery", { code, newPin }),
+  unlockHello: () => invoke<HelloResult>("unlock_hello"),
+  lockNow: () => invoke<unknown>("lock_now"),
+  changePin: (current: string, newPin: string) => invoke<Attempt<null>>("pin_change", { current, newPin }),
+  regenerateRecovery: (pin: string) => invoke<Attempt<string>>("recovery_regenerate", { pin }),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),
@@ -54,4 +66,18 @@ export function backupLabel(name: string): string {
   const [, y, mo, d, h, mi, s] = m;
   const utc = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)));
   return utc.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "short" });
+}
+
+/** Câu báo khi nhập sai hoặc đang bị chặn. `now` truyền vào để test được. */
+export function attemptText(a: Exclude<Attempt<unknown>, { kind: "ok" }>, what: string, now = Date.now()): string {
+  const until = a.kind === "blocked" ? a.until : a.blocked_until;
+  if (until) {
+    const secs = Math.max(1, Math.ceil((Date.parse(until) - now) / 1000));
+    const wait = secs >= 120 ? `${Math.ceil(secs / 60)} phút` : `${secs} giây`;
+    return a.kind === "blocked"
+      ? `Nhập sai nhiều lần. Chờ ${wait} rồi thử lại.`
+      : `${what} không đúng. Nhập sai nhiều lần nên phải chờ ${wait} rồi thử lại.`;
+  }
+  if (a.kind === "wrong") return `${what} không đúng. Còn ${a.attempts_left} lần thử trước khi phải chờ.`;
+  return `${what} không đúng.`;
 }

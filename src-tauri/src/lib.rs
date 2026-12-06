@@ -151,8 +151,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
-            commands::unlock,
             commands::lock_status,
+            commands::lock_setup,
+            commands::unlock_pin,
+            commands::unlock_recovery,
+            commands::unlock_hello,
+            commands::lock_now,
+            commands::pin_change,
+            commands::recovery_regenerate,
             commands::library_folders,
             commands::library_add_folder,
             commands::library_scan,

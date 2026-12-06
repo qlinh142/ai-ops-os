@@ -15,7 +15,7 @@ Migration thật: `core/migrations/0001_v0.sql`. Bảng `schema_migrations` ghi 
 | `post_targets` | Mỗi nền tảng của một bài; là hàng đợi đăng; có state machine |
 | `publish_attempts` | Các lần thử đăng và từng bước, đã che token và link ký |
 | `ai_calls` | Mỗi lần gọi AI: model, prompt version, token, chi phí, độ trễ |
-| `settings` | Một dòng: CTA/hashtag mặc định, múi giờ, công tắc tạm dừng, giới hạn AI, số ngày giữ bản cloud, khung giờ máy bật |
+| `settings` | Một dòng: CTA/hashtag mặc định, múi giờ, công tắc tạm dừng, giới hạn AI, số ngày giữ bản cloud, khung giờ máy bật. Từ 0003: `pin_hash`, `recovery_hash` (bản băm Argon2id, P-064), `unlock_failures`, `unlock_blocked_until` |
 | `audit_log` | Nhật ký thao tác, chỉ thêm (trigger chặn sửa và xóa) |
 
 Ràng buộc chính (giữ từ bản server):
