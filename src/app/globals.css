@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+/* Design tokens: nguồn là docs/style.md. Đổi ở đây thì sửa style.md cùng PR. */
+@theme {
+  --font-sans: "Be Vietnam Pro", Inter, ui-sans-serif, system-ui, sans-serif;
+  --color-bg: #faf8f4;
+  --color-surface: #ffffff;
+  --color-ink: #1f1d1a;
+  --color-mute: #6b665e;
+  --color-line: #e2ddd3;
+  --color-brand: #2f7d6d;
+  --color-brand-soft: #e6f0ee;
+  --color-ok: #2f8a4e;
+  --color-ok-soft: #e3f4e8;
+  --color-warn: #a86b06;
+  --color-warn-soft: #fdf1d8;
+  --color-bad: #b3403a;
+  --color-bad-soft: #fdecec;
+  --radius-card: 14px;
+}
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
