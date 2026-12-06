@@ -1,6 +1,6 @@
 # CLAUDE.md — Content Publisher (V1 của AI Ops OS)
 
-Đọc trước mọi việc (trong `docs/`): `V1_SCOPE.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `DECISIONS.md`, `FEATURES.md`, `TEST-PLAN.md`, `style.md` (khi làm UI). Cơ sở kỹ thuật: AI App Engineering Playbook bản mới nhất. Thư mục `docs/future/` là thiết kế V2/V3: **không triển khai** trừ khi được yêu cầu rõ.
+Đọc trước mọi việc (trong `docs/`): `PRODUCT_SPEC.md` (tính năng nào đã chốt), `V1_SCOPE.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `DECISIONS.md`, `FEATURES.md`, `TEST-PLAN.md`, `style.md` (khi làm UI). Cơ sở kỹ thuật: AI App Engineering Playbook bản mới nhất. Thư mục `docs/future/` là thiết kế V2/V3: **không triển khai** trừ khi được yêu cầu rõ.
 
 ## Luật bắt buộc
 1. Chỉ làm phạm vi V1: kho video, soạn metadata, đăng Facebook/Instagram/Threads/YouTube, lịch, trạng thái. Không thêm CRM, campaign, analytics, multi-business.
