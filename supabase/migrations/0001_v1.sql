@@ -13,13 +13,20 @@ create table videos (
   size_bytes bigint not null check (size_bytes > 0),
   mime_type text not null default 'video/mp4' check (mime_type = 'video/mp4'),
   sha256 text,
-  status text not null default 'uploading' check (status in ('uploading','ready','archived')),
+  -- Kho chính nằm trên máy người dùng (ADR-V1-16); đây là bản sao lên cloud khi chọn để đăng.
+  source_path text check (source_path is null or length(source_path) <= 1024),  -- đường dẫn tương đối trong thư mục kho
+  source_modified_at timestamptz,
+  status text not null default 'uploading' check (status in ('uploading','ready','archived','purged')),
+  storage_deleted_at timestamptz,                                    -- bản cloud đã xóa theo hạn lưu
   note text,
   created_at timestamptz not null default now(),
   created_by uuid not null,
   updated_at timestamptz not null default now()
 );
 create index videos_status_created on videos (status, created_at desc);
+-- Một file trên máy chỉ có một bản cloud đang dùng (chống đẩy trùng).
+create unique index videos_source_once on videos (source_path, size_bytes, source_modified_at)
+  where status in ('uploading','ready') and source_path is not null;
 
 create table platform_accounts (
   id uuid primary key default gen_random_uuid(),
@@ -129,6 +136,7 @@ create table settings (
   timezone text not null default 'Asia/Ho_Chi_Minh',
   publishing_paused boolean not null default false,
   ai_daily_call_limit int not null default 100 check (ai_daily_call_limit >= 0),
+  cloud_retention_days int not null default 7 check (cloud_retention_days between 1 and 90),  -- giữ bản cloud bao lâu sau khi đăng xong
   updated_at timestamptz,
   updated_by uuid
 );

@@ -1,4 +1,4 @@
-import { FACEBOOK, type Platform, THREADS } from "@/server/platforms/limits";
+import { FACEBOOK, type Platform, THREADS } from "@/shared/platforms/limits";
 
 /**
  * Huy hiệu tương thích của một video với từng nền tảng (P-011).

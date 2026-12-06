@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { writeAudit } from "@/server/audit";
 import type { Db } from "@/server/db/pool";
 import { HttpError } from "@/server/http";
-import { type Compat, compatAll } from "@/server/platforms/compat";
+import { type Compat, compatAll } from "@/shared/platforms/compat";
 import type { CreateUploadInput } from "@/server/domain/videos/schema";
 import { thumbnailKey, type VideoStorage, videoKey } from "@/server/storage/video-storage";
 
@@ -20,8 +20,10 @@ type VideoRow = {
   width: number | null;
   height: number | null;
   size_bytes: string; // bigint về dạng chuỗi từ pg
-  status: "uploading" | "ready" | "archived";
+  status: "uploading" | "ready" | "archived" | "purged";
   note: string | null;
+  source_path: string | null;
+  source_modified_at: Date | null;
   created_at: Date;
 };
 
@@ -34,28 +36,57 @@ export type VideoView = {
   sizeBytes: number;
   status: VideoRow["status"];
   note: string | null;
+  sourcePath: string | null;
+  sourceModifiedAt: string | null;
   createdAt: string;
   thumbnailUrl: string | null;
   compat: Compat[];
 };
 
-export async function createUpload(deps: VideoDeps, userId: string, input: CreateUploadInput) {
+export type CreateUploadResult =
+  | { kind: "existing"; video: VideoView }
+  | { kind: "upload"; videoId: string; uploadUrl: string; thumbnailUploadUrl: string | null };
+
+/**
+ * Đưa một file từ kho trên máy lên cloud khi người dùng chọn để đăng (ADR-V1-16).
+ * Cùng file (đường dẫn + dung lượng + thời điểm sửa) đã có bản cloud thì dùng lại, không upload lần nữa;
+ * đang upload dở thì cấp URL mới cho chính bản đó.
+ */
+export async function createUpload(deps: VideoDeps, userId: string, input: CreateUploadInput): Promise<CreateUploadResult> {
   if (input.sizeBytes > deps.maxVideoBytes) {
     const gb = (deps.maxVideoBytes / 1024 ** 3).toFixed(1);
     throw new HttpError(413, "too_large", `Video vượt giới hạn ${gb} GB.`);
   }
-  const id = randomUUID();
-  const key = videoKey(id);
-  await deps.db.query(
-    `insert into videos (id, file_name, storage_path, duration_ms, width, height, size_bytes, mime_type, status, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7, 'video/mp4', 'uploading', $8)`,
-    [id, input.fileName, key, input.durationMs, input.width, input.height, input.sizeBytes, userId],
+  const existing = await deps.db.query<VideoRow>(
+    `select * from videos where source_path = $1 and size_bytes = $2 and source_modified_at = $3
+       and status in ('uploading','ready')`,
+    [input.sourcePath, input.sizeBytes, input.sourceModifiedAt],
   );
+  const found = existing.rows[0];
+  if (found?.status === "ready") return { kind: "existing", video: await toView(deps, found) };
+
+  let id: string;
+  let key: string;
+  if (found) {
+    id = found.id;
+    key = found.storage_path;
+  } else {
+    id = randomUUID();
+    key = videoKey(id);
+    const inserted = await deps.db.query(
+      `insert into videos (id, file_name, storage_path, duration_ms, width, height, size_bytes, mime_type, status,
+                           source_path, source_modified_at, created_by)
+       values ($1, $2, $3, $4, $5, $6, $7, 'video/mp4', 'uploading', $8, $9, $10)
+       on conflict do nothing`,
+      [id, input.fileName, key, input.durationMs, input.width, input.height, input.sizeBytes, input.sourcePath, input.sourceModifiedAt, userId],
+    );
+    if (inserted.rowCount !== 1) {
+      throw new HttpError(409, "upload_in_progress", "File này đang được đưa lên ở một cửa sổ khác. Thử lại sau ít giây.");
+    }
+  }
   const uploadUrl = await deps.storage.presignPut(key, "video/mp4", input.sizeBytes);
-  const thumbnailUploadUrl = input.withThumbnail
-    ? await deps.storage.presignPut(thumbnailKey(id), "image/jpeg")
-    : null;
-  return { videoId: id, uploadUrl, thumbnailUploadUrl };
+  const thumbnailUploadUrl = input.withThumbnail ? await deps.storage.presignPut(thumbnailKey(id), "image/jpeg") : null;
+  return { kind: "upload", videoId: id, uploadUrl, thumbnailUploadUrl };
 }
 
 /**
@@ -152,6 +183,8 @@ async function toView(deps: VideoDeps, r: VideoRow): Promise<VideoView> {
     sizeBytes,
     status: r.status,
     note: r.note,
+    sourcePath: r.source_path,
+    sourceModifiedAt: r.source_modified_at ? r.source_modified_at.toISOString() : null,
     createdAt: r.created_at.toISOString(),
     thumbnailUrl: r.thumbnail_path ? await deps.storage.presignGet(r.thumbnail_path, deps.signedUrlTtlSeconds) : null,
     compat: compatAll({ durationMs: r.duration_ms, width: r.width, height: r.height, sizeBytes }),

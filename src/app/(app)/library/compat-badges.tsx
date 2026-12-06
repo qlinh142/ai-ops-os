@@ -1,4 +1,4 @@
-import type { Compat } from "@/server/platforms/compat";
+import type { Compat } from "@/shared/platforms/compat";
 
 const NAME: Record<Compat["platform"], string> = {
   facebook: "Facebook",

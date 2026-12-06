@@ -2,6 +2,7 @@ import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { completeUpload, createUpload, listVideos, updateVideo, type VideoDeps } from "@/server/domain/videos/service";
+import { createUploadInput } from "@/server/domain/videos/schema";
 import { HttpError } from "@/server/http";
 import { MemoryVideoStorage } from "@/server/storage/memory";
 import { thumbnailKey } from "@/server/storage/video-storage";
@@ -16,7 +17,19 @@ const input = {
   width: 1080,
   height: 1920,
   withThumbnail: true,
+  sourcePath: "khach-hang/review.mp4",
+  sourceModifiedAt: "2026-12-01T03:00:00.000Z",
 };
+
+let seq = 0;
+/** Mỗi lần gọi là một file khác trên máy (đường dẫn khác). */
+const fresh = () => ({ ...input, sourcePath: `thu-muc/video-${++seq}.mp4` });
+
+async function startUpload(deps: VideoDeps, inp = fresh()) {
+  const r = await createUpload(deps, USER_ID, inp);
+  if (r.kind !== "upload") throw new Error("mong đợi upload mới");
+  return r;
+}
 
 describe.skipIf(!TEST_DB_URL)("kho video (P-010, P-011)", () => {
   let p: pg.Pool;
@@ -32,7 +45,7 @@ describe.skipIf(!TEST_DB_URL)("kho video (P-010, P-011)", () => {
   });
 
   it("luồng đầy đủ: tạo upload → upload → xác nhận → hiện trong kho kèm huy hiệu", async () => {
-    const created = await createUpload(deps, USER_ID, input);
+    const created = await startUpload(deps, input);
     expect(created.uploadUrl).toContain("videos/");
     expect(await listVideos(deps)).toHaveLength(0); // chưa xác nhận thì chưa hiện
 
@@ -52,7 +65,7 @@ describe.skipIf(!TEST_DB_URL)("kho video (P-010, P-011)", () => {
   });
 
   it("xác nhận hai lần vẫn chỉ một dòng audit (idempotent)", async () => {
-    const created = await createUpload(deps, USER_ID, input);
+    const created = await startUpload(deps);
     const row = await p.query("select storage_path from videos where id = $1", [created.videoId]);
     storage.put(row.rows[0].storage_path, { sizeBytes: input.sizeBytes, contentType: "video/mp4" });
     await completeUpload(deps, USER_ID, created.videoId, false);
@@ -62,7 +75,7 @@ describe.skipIf(!TEST_DB_URL)("kho video (P-010, P-011)", () => {
   });
 
   it("từ chối xác nhận khi file chưa có hoặc sai dung lượng", async () => {
-    const created = await createUpload(deps, USER_ID, input);
+    const created = await startUpload(deps);
     await expect(completeUpload(deps, USER_ID, created.videoId, false)).rejects.toMatchObject({ code: "not_uploaded" });
     const row = await p.query("select storage_path from videos where id = $1", [created.videoId]);
     storage.put(row.rows[0].storage_path, { sizeBytes: 123, contentType: "video/mp4" });
@@ -70,7 +83,7 @@ describe.skipIf(!TEST_DB_URL)("kho video (P-010, P-011)", () => {
   });
 
   it("bỏ qua ảnh thu nhỏ quá lớn hoặc sai loại, video vẫn ready", async () => {
-    const created = await createUpload(deps, USER_ID, input);
+    const created = await startUpload(deps);
     const row = await p.query("select storage_path from videos where id = $1", [created.videoId]);
     storage.put(row.rows[0].storage_path, { sizeBytes: input.sizeBytes, contentType: "video/mp4" });
     storage.put(thumbnailKey(created.videoId), { sizeBytes: 50 * 1024 * 1024, contentType: "image/jpeg" });
@@ -80,11 +93,43 @@ describe.skipIf(!TEST_DB_URL)("kho video (P-010, P-011)", () => {
   });
 
   it("từ chối video vượt giới hạn dung lượng", async () => {
-    await expect(createUpload({ ...deps, maxVideoBytes: 1000 }, USER_ID, input)).rejects.toBeInstanceOf(HttpError);
+    await expect(createUpload({ ...deps, maxVideoBytes: 1000 }, USER_ID, fresh())).rejects.toBeInstanceOf(HttpError);
+  });
+
+  it("cùng một file trên máy đã lên cloud thì dùng lại, không upload lần nữa (ADR-V1-16)", async () => {
+    const file = fresh();
+    const first = await startUpload(deps, file);
+    const row = await p.query("select storage_path from videos where id = $1", [first.videoId]);
+    storage.put(row.rows[0].storage_path, { sizeBytes: file.sizeBytes, contentType: "video/mp4" });
+    await completeUpload(deps, USER_ID, first.videoId, false);
+
+    const again = await createUpload(deps, USER_ID, file);
+    expect(again.kind).toBe("existing");
+    if (again.kind === "existing") expect(again.video.id).toBe(first.videoId);
+    const n = await p.query("select count(*)::int as n from videos where source_path = $1", [file.sourcePath]);
+    expect(n.rows[0].n).toBe(1);
+  });
+
+  it("upload dở dang thì cấp URL mới cho đúng bản đó", async () => {
+    const file = fresh();
+    const first = await startUpload(deps, file);
+    const second = await startUpload(deps, file);
+    expect(second.videoId).toBe(first.videoId);
+  });
+
+  it("file đã sửa trên máy (thời điểm sửa khác) là bản mới", async () => {
+    const file = fresh();
+    const first = await startUpload(deps, file);
+    const edited = await startUpload(deps, { ...file, sourceModifiedAt: "2026-12-02T03:00:00.000Z" });
+    expect(edited.videoId).not.toBe(first.videoId);
+  });
+
+  it("từ chối đường dẫn có ..", () => {
+    expect(() => createUploadInput.parse({ ...input, sourcePath: "../bi-mat.mp4" })).toThrow();
   });
 
   it("lưu trữ video thì ẩn khỏi kho và ghi audit", async () => {
-    const created = await createUpload(deps, USER_ID, input);
+    const created = await startUpload(deps);
     const row = await p.query("select storage_path from videos where id = $1", [created.videoId]);
     storage.put(row.rows[0].storage_path, { sizeBytes: input.sizeBytes, contentType: "video/mp4" });
     await completeUpload(deps, USER_ID, created.videoId, false);

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { isMp4Name, sourceKey } from "@/app/(app)/library/folder";
 import { createUploadInput } from "@/server/domain/videos/schema";
 import { canTransition, outcomeForError, TARGET_STATUSES, TRANSITIONS } from "@/server/domain/targets/state";
-import { compatAll, facebookCompat, isVertical916, threadsCompat } from "@/server/platforms/compat";
+import { compatAll, facebookCompat, isVertical916, threadsCompat } from "@/shared/platforms/compat";
 import { thumbnailKey, videoKey } from "@/server/storage/video-storage";
 
 const vertical = { width: 1080, height: 1920 };
@@ -67,8 +68,29 @@ describe("state machine post_targets", () => {
   });
 });
 
+describe("thư mục kho trên máy (P-012)", () => {
+  it("chỉ nhận file .mp4, bỏ file ẩn", () => {
+    expect(isMp4Name("Review.MP4")).toBe(true);
+    expect(isMp4Name("clip.mov")).toBe(false);
+    expect(isMp4Name("._clip.mp4")).toBe(false);
+  });
+  it("khóa so khớp với bản cloud chuẩn hóa thời gian", () => {
+    expect(sourceKey("a/b.mp4", 10, "2026-12-01T00:00:00Z")).toBe(sourceKey("a/b.mp4", 10, "2026-12-01T00:00:00.000Z"));
+    expect(sourceKey("a/b.mp4", 10, "2026-12-01T00:00:00Z")).not.toBe(sourceKey("a/b.mp4", 11, "2026-12-01T00:00:00Z"));
+  });
+});
+
 describe("đầu vào upload video (P-010)", () => {
-  const ok = { fileName: "clip.mp4", sizeBytes: 10, mimeType: "video/mp4", durationMs: 1000, width: 1080, height: 1920 };
+  const ok = {
+    fileName: "clip.mp4",
+    sizeBytes: 10,
+    mimeType: "video/mp4",
+    durationMs: 1000,
+    width: 1080,
+    height: 1920,
+    sourcePath: "a/clip.mp4",
+    sourceModifiedAt: "2026-12-01T00:00:00.000Z",
+  };
   it("nhận MP4 hợp lệ, mặc định có ảnh thu nhỏ", () => {
     expect(createUploadInput.parse(ok).withThumbnail).toBe(true);
   });
