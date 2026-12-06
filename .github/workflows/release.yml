@@ -2,8 +2,10 @@ name: Phát hành
 
 # D-108: mỗi lần main có số phiên bản mới (src-tauri/tauri.conf.json), dựng bộ cài Windows đã ký
 # bằng khóa cập nhật rồi đăng lên repo công khai chỉ chứa bộ cài. Repo code vẫn riêng tư.
-# Cần 3 secret: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, RELEASES_TOKEN
-# (token chỉ có quyền ghi Contents trên repo bộ cài). Thiếu secret thì bỏ qua, không lỗi.
+# Cần secret RELEASES_TOKEN (quyền Contents ghi trên repo bộ cài) và 3 secret do tao-khoa-ky.yml tạo:
+# TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, TAURI_UPDATER_PUBKEY. Thiếu thì bỏ qua, không lỗi.
+# Khóa công khai trong tauri.conf.json chỉ là chỗ giữ (khóa bí mật của nó đã hủy); bản phát hành thay bằng
+# TAURI_UPDATER_PUBKEY.
 on:
   push:
     branches: [main]
@@ -29,6 +31,7 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+      UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
     steps:
       - uses: actions/checkout@v4
       - name: Có cần phát hành không
@@ -36,7 +39,7 @@ jobs:
         run: |
           VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$GH_TOKEN" ]; then
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$GH_TOKEN" ] || [ -z "$UPDATER_PUBKEY" ]; then
             echo "::notice::Chưa cài secret khóa ký hoặc RELEASES_TOKEN, bỏ qua phát hành."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -59,7 +62,9 @@ jobs:
         run: cargo test -p ai-ops-core
       - if: steps.need.outputs.go == 'true'
         name: Dựng bộ cài đã ký
-        run: npx tauri build --bundles nsis
+        run: |
+          node -e 'require("fs").writeFileSync("release.conf.json", JSON.stringify({plugins:{updater:{pubkey:process.env.UPDATER_PUBKEY.trim()}}}))'
+          npx tauri build --bundles nsis --config release.conf.json
       - if: steps.need.outputs.go == 'true'
         name: Tạo latest.json và đăng bản phát hành
         env:

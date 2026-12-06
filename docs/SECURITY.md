@@ -29,7 +29,7 @@ Token chỉ xin quyền đăng và quản lý bài: không đổi được mật
 | Hàm đổi mã trên cloud | Bị gọi liên tục hoặc gửi mã tạm lấy trộm | Chỉ đổi mã kèm chuỗi kiểm tra do phần mềm vừa tạo; Meta chỉ trả mã về địa chỉ khai báo trước; giới hạn số lần gọi; không lưu dữ liệu. Kẻ xấu tự gọi cũng chỉ nhận token của chính họ |
 | Khóa bí mật | Tài khoản cloud hoặc Meta Developers bị chiếm | Cất trong kho bí mật của cloud, không nằm trong code; xác thực 2 lớp; ít người giữ quyền quản trị; đổi khóa định kỳ |
 | Token trên máy | Mã độc, mất máy, nhân viên nghỉ | Kho khóa Windows mã hóa theo tài khoản Windows; mật khẩu máy và BitLocker; chỉ xin quyền đăng bài; nút Ngắt kết nối |
-| Bản cập nhật | Bản cập nhật giả chứa mã độc | Ký số mọi bản cập nhật (minisign), phần mềm từ chối bản sai chữ ký. Khóa công khai nằm trong `tauri.conf.json`; khóa bí mật và mật khẩu chỉ ở GitHub Secrets và một bản dự phòng trong trình quản lý mật khẩu của chủ dự án, không nằm trong repo. Mất khóa thì không phát hành cập nhật được nữa (người dùng phải cài lại bằng tay); lộ khóa thì đổi khóa và phát hành bản cài tay |
+| Bản cập nhật | Bản cập nhật giả chứa mã độc | Ký số mọi bản cập nhật (minisign), phần mềm từ chối bản sai chữ ký. Khóa công khai nằm trong `tauri.conf.json`; khóa bí mật và mật khẩu được tạo ngay trên máy GitHub (workflow tao-khoa-ky) và chỉ nằm ở GitHub Secrets, không ai nhìn thấy, không nằm trong repo. Mất khóa thì không phát hành cập nhật được nữa (người dùng phải cài lại bằng tay); lộ khóa thì đổi khóa và phát hành bản cài tay |
 | Nhân viên | Trang đăng nhập Facebook giả | Mở trình duyệt thật tới đúng facebook.com, không tự vẽ khung đăng nhập; hướng dẫn kiểm tra địa chỉ trang |
 
 ## 4. Lộ trình bảo mật theo số người dùng
