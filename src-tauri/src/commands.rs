@@ -3,6 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
+use ai_ops_core::applock::{self, Attempt};
 use ai_ops_core::library::{self, Folder, ScanReport, Video};
 use ai_ops_core::{backup, limits, CoreError};
 use serde::Serialize;
@@ -50,7 +51,7 @@ fn require_unlocked(state: &State<'_, AppState>) -> CmdResult<()> {
         Ok(())
     } else {
         Err(CommandError(
-            "Phần mềm đang khóa. Mở khóa bằng Windows Hello để tiếp tục.".into(),
+            "Phần mềm đang khóa. Nhập mã PIN để tiếp tục.".into(),
         ))
     }
 }
@@ -69,22 +70,132 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     }
 }
 
-#[tauri::command]
-pub fn lock_status(state: State<'_, AppState>) -> bool {
-    state.unlocked.load(Ordering::SeqCst)
+#[derive(Debug, Serialize)]
+pub struct LockStatus {
+    unlocked: bool,
+    pin_set: bool,
+    blocked_until: Option<String>,
 }
 
-/// Hộp thoại Windows Hello chặn luồng nên chạy ngoài luồng giao diện.
 #[tauri::command]
-pub async fn unlock(state: State<'_, AppState>) -> CmdResult<HelloResult> {
+pub fn lock_status(state: State<'_, AppState>) -> CmdResult<LockStatus> {
+    let cfg = applock::config(&*lock(&state)?, time::OffsetDateTime::now_utc())?;
+    Ok(LockStatus {
+        unlocked: state.unlocked.load(Ordering::SeqCst),
+        pin_set: cfg.pin_set,
+        blocked_until: cfg.blocked_until,
+    })
+}
+
+fn pin_input(s: &str) -> CmdResult<()> {
+    if s.len() > 64 {
+        return Err(CommandError("Mã nhập vào quá dài.".into()));
+    }
+    Ok(())
+}
+
+/// Băm Argon2 tốn vài chục mili giây nên chạy ngoài luồng giao diện.
+async fn with_db<T: Send + 'static>(
+    state: &State<'_, AppState>,
+    f: impl FnOnce(&mut ai_ops_core::db::Connection) -> ai_ops_core::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = db.lock().map_err(|_| busy())?;
+        f(&mut conn).map_err(CommandError::from)
+    })
+    .await
+    .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+}
+
+/// Lần đầu dùng: đặt PIN, trả mã khôi phục để người dùng chép lại (chỉ hiện lần này).
+#[tauri::command]
+pub async fn lock_setup(state: State<'_, AppState>, pin: String) -> CmdResult<String> {
+    pin_input(&pin)?;
+    let code = with_db(&state, move |c| applock::setup(c, &pin)).await?;
+    state.unlocked.store(true, Ordering::SeqCst);
+    Ok(code)
+}
+
+#[tauri::command]
+pub async fn unlock_pin(state: State<'_, AppState>, pin: String) -> CmdResult<Attempt<()>> {
+    pin_input(&pin)?;
+    let r = with_db(&state, move |c| {
+        applock::verify_pin(c, &pin, time::OffsetDateTime::now_utc())
+    })
+    .await?;
+    if matches!(r, Attempt::Ok { .. }) {
+        state.unlocked.store(true, Ordering::SeqCst);
+    }
+    Ok(r)
+}
+
+/// Quên PIN: mã khôi phục + PIN mới. Trả mã khôi phục mới.
+#[tauri::command]
+pub async fn unlock_recovery(
+    state: State<'_, AppState>,
+    code: String,
+    new_pin: String,
+) -> CmdResult<Attempt<String>> {
+    pin_input(&code)?;
+    pin_input(&new_pin)?;
+    let r = with_db(&state, move |c| {
+        applock::reset_with_recovery(c, &code, &new_pin, time::OffsetDateTime::now_utc())
+    })
+    .await?;
+    if matches!(r, Attempt::Ok { .. }) {
+        state.unlocked.store(true, Ordering::SeqCst);
+    }
+    Ok(r)
+}
+
+/// Cách mở khóa thêm bằng Windows Hello. Chỉ dùng được khi đã đặt PIN (để luôn có đường dự phòng).
+#[tauri::command]
+pub async fn unlock_hello(state: State<'_, AppState>) -> CmdResult<HelloResult> {
+    if !applock::config(&*lock(&state)?, time::OffsetDateTime::now_utc())?.pin_set {
+        return Err(CommandError("Hãy tạo mã PIN của phần mềm trước.".into()));
+    }
     let result =
         tauri::async_runtime::spawn_blocking(|| hello::verify("Mở khóa Content Publisher"))
             .await
             .map_err(|_| CommandError("Không mở được hộp thoại Windows Hello. Thử lại.".into()))?;
-    if matches!(result, HelloResult::Verified | HelloResult::Unsupported) {
+    if result == HelloResult::Verified {
         state.unlocked.store(true, Ordering::SeqCst);
     }
     Ok(result)
+}
+
+#[tauri::command]
+pub fn lock_now(state: State<'_, AppState>) {
+    state.unlocked.store(false, Ordering::SeqCst);
+}
+
+#[tauri::command]
+pub async fn pin_change(
+    state: State<'_, AppState>,
+    current: String,
+    new_pin: String,
+) -> CmdResult<Attempt<()>> {
+    require_unlocked(&state)?;
+    pin_input(&current)?;
+    pin_input(&new_pin)?;
+    with_db(&state, move |c| {
+        applock::change_pin(c, &current, &new_pin, time::OffsetDateTime::now_utc())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn recovery_regenerate(
+    state: State<'_, AppState>,
+    pin: String,
+) -> CmdResult<Attempt<String>> {
+    require_unlocked(&state)?;
+    pin_input(&pin)?;
+    with_db(&state, move |c| {
+        applock::new_recovery(c, &pin, time::OffsetDateTime::now_utc())
+    })
+    .await
 }
 
 #[tauri::command]

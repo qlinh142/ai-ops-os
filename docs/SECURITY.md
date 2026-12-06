@@ -41,7 +41,7 @@ Bảo mật nâng dần theo lượng người dùng. Mỗi bậc giữ nguyên 
 | Bậc | Khi nào | Thêm gì | Đánh đổi |
 | --- | --- | --- | --- |
 | **Bậc 1 · Nền** | v0.0 nội bộ, dưới khoảng 10 người | Khóa bí mật Meta chỉ ở hàm đổi mã trên cloud, hàm không lưu gì, có chuỗi kiểm tra chống giả mạo và giới hạn số lần gọi · Token cất trong kho khóa Windows · Cập nhật có chữ ký số · Mở trình duyệt thật để đăng nhập · Nút Ngắt kết nối và Tạm dừng đăng · Nhật ký thao tác | Không |
-| **Bậc 2 · Nền+** | Cùng v0.0, làm ngay | Nhân viên chỉ có quyền "nội dung" trên Page (Meta Business) · Mở phần mềm bằng Windows Hello · Cảnh báo bài lạ không do phần mềm đăng · Bắt buộc xác thực 2 lớp cho Meta Business và Google | Gần như không |
+| **Bậc 2 · Nền+** | Cùng v0.0, làm ngay | Nhân viên chỉ có quyền "nội dung" trên Page (Meta Business) · Mở phần mềm bằng mã PIN riêng (băm Argon2id, sai 5 lần phải chờ tăng dần) + mã khôi phục cấp 2, Windows Hello là cách mở thêm · Cảnh báo bài lạ không do phần mềm đăng · Bắt buộc xác thực 2 lớp cho Meta Business và Google | Gần như không |
 | **Bậc 3 · Khách hàng đầu** | v1.0, khoảng 10–100 người dùng ngoài | System User của Meta Business cho Page công ty khách (cấp, thu hồi token tập trung) · Đổi khóa bí mật định kỳ · Giám sát hàm cloud, báo khi gọi bất thường · Quy trình xử lý sự cố bằng văn bản theo 4 mức báo động · Rà soát bảo mật trước khi phát hành | Cần người quản trị Business ở phía khách |
 | **Bậc 4 · Tăng trưởng** | Trên khoảng 100 người dùng hoặc có khách doanh nghiệp | Bật "Require App Secret" (mỗi lần đăng có chữ ký từ khóa bí mật, token bị trộm vô dụng) · Kiểm thử xâm nhập định kỳ bởi bên ngoài · Tự động đổi khóa · Chứng chỉ ký phần mềm loại cao (EV) | Mọi lần đăng phụ thuộc cloud, không còn độc lập hoàn toàn; tốn phí |
 

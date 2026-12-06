@@ -1,4 +1,4 @@
-//! Khóa phần mềm bằng Windows Hello (P-001, ADR-B-03). Lõi không biết gì về việc này; vỏ giữ cờ đã mở khóa
+//! Mở khóa thêm bằng Windows Hello (P-001), bên cạnh PIN của app (P-064). Lõi không biết gì về việc này; vỏ giữ cờ đã mở khóa
 //! và các lệnh nhạy cảm kiểm cờ ở phía Rust, không tin giao diện (nguyên tắc 5).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -9,7 +9,8 @@ pub enum HelloResult {
     Canceled,
     /// Máy chưa bật Windows Hello (chưa đặt PIN, vân tay hoặc khuôn mặt).
     NotConfigured,
-    /// Không phải Windows (chỉ gặp khi dev trên Linux/macOS): cho qua để phát triển.
+    /// Không phải Windows (chỉ gặp khi dev trên Linux/macOS). Không mở khóa; dùng PIN.
+    #[cfg_attr(windows, allow(dead_code))]
     Unsupported,
     Failed,
 }

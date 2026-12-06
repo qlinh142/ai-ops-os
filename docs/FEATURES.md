@@ -8,7 +8,8 @@ Mô hình B (ADR-B-01). Test dạng `core::…` là `cargo test` trong crate `co
 
 | Mã | Hành vi | Tiêu chí đúng | Test | Trạng thái |
 | --- | --- | --- | --- | --- |
-| P-001 | Mở phần mềm bằng Windows Hello (thay đăng nhập email, ADR-B-03) | Không qua Windows Hello thì không vào màn chính; thao tác kết nối tài khoản và đăng hỏi lại | kiểm tay (D2) | Code xong (D2): lõi chặn mọi lệnh dữ liệu khi chưa mở khóa; chờ kiểm tay trên Windows |
+| P-001 | Mở phần mềm bằng Windows Hello (thay đăng nhập email, ADR-B-03). Từ P-064: Hello là cách mở thêm bên cạnh PIN | Không qua PIN hoặc Windows Hello thì không vào màn chính; máy không có Hello vẫn dùng PIN; thao tác kết nối tài khoản và đăng hỏi lại | kiểm tay (D2) | Code xong (D2): lõi chặn mọi lệnh dữ liệu khi chưa mở khóa; chờ kiểm tay trên Windows |
+| P-064 | Mở phần mềm bằng mã PIN riêng của app, quên PIN thì dùng mã khôi phục cấp 2; Windows Hello là cách mở thêm | Lần đầu bắt buộc tạo PIN (6–12 số, chặn số lặp và dãy liên tiếp) và xác nhận đã lưu mã khôi phục; chỉ lưu bản băm Argon2id; sai 5 lần phải chờ 30 giây, mỗi lần sai thêm gấp đôi, tối đa 1 giờ, tắt mở lại app không xóa bộ đếm; mã khôi phục dùng xong hết hiệu lực và app cấp mã mới; đổi PIN và tạo mã khôi phục mới đều cần PIN; nút Khóa trên thanh trên cùng | core::applock (3 test đơn vị, 7 test tích hợp), api.test (attemptText) | Code xong, chờ kiểm tay trên Windows |
 | P-010 | Kho video trong thư mục trên máy | Chọn thư mục một lần; liệt kê MP4 (độ sâu 5, tối đa 3.000); bỏ file ẩn và không phải MP4; một file chỉ một dòng; tìm theo tên | core::library (6 test) | Xong phần code (D1), chạy thử trên Linux; chờ kiểm tay trên Windows |
 | P-011 | Huy hiệu tương thích | Mỗi video hiện hợp/không hợp từng nền tảng kèm lý do (ví dụ Reels > 90 giây) | core::compat (7 test) | Xong (D1) |
 | P-020 | Soạn bài, metadata từng nền tảng | Lưu nháp; bộ đếm ký tự đúng cách đếm của từng nền tảng | e2e/compose.spec | Kế hoạch |
