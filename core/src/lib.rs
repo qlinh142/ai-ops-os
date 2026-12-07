@@ -1,6 +1,7 @@
 //! Lõi nghiệp vụ Content Publisher v0.0 (ADR-B-01).
 //! Crate này không phụ thuộc Tauri để test được bằng `cargo test` trên mọi máy.
 
+pub mod accounts;
 pub mod applock;
 pub mod audit;
 pub mod backup;
@@ -12,6 +13,9 @@ pub mod excel;
 
 pub mod library;
 pub mod limits;
+pub mod platforms;
+pub mod queue;
+pub mod scheduler;
 pub mod targets;
 pub mod update_file;
 pub mod update_guard;
