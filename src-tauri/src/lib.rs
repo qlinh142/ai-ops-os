@@ -29,6 +29,8 @@ pub struct AppState {
     pub unlocked: AtomicBool,
     /// Kho bí mật (Windows Credential Manager). Không lệnh nào trả giá trị trong đó.
     pub secrets: Arc<dyn ai_ops_core::platforms::SecretStore>,
+    /// Page Facebook vừa đăng nhập, chờ người dùng chọn. Chứa token Page: chỉ trong bộ nhớ, không gửi lên giao diện.
+    pub pending_pages: Mutex<Vec<ai_ops_core::platforms::meta::PageChoice>>,
 }
 
 impl AppState {
@@ -160,6 +162,7 @@ pub fn run() {
                 data_dir: dir,
                 unlocked: AtomicBool::new(false),
                 secrets,
+                pending_pages: Mutex::new(Vec::new()),
             });
             build_tray(&handle)?;
             // Windows tự mở lúc khởi động máy thì chạy ẩn ở khay; người dùng tự mở thì hiện cửa sổ.
@@ -209,6 +212,9 @@ pub fn run() {
             queue_cmds::accounts_list,
             queue_cmds::account_connect_youtube,
             queue_cmds::account_disconnect,
+            queue_cmds::account_connect_meta,
+            queue_cmds::account_choose_page,
+            queue_cmds::account_connect_threads,
             queue_cmds::queue_list,
             queue_cmds::queue_schedule,
             queue_cmds::queue_cancel,

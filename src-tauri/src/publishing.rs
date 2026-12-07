@@ -1,4 +1,4 @@
-//! Chạy scheduler trên luồng nền và luồng đăng nhập YouTube (loopback). Nghiệp vụ ở `ai_ops_core`.
+//! Chạy scheduler trên luồng nền và các luồng đăng nhập (loopback). Nghiệp vụ ở `ai_ops_core`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use ai_ops_core::compat::Platform;
 use ai_ops_core::db::Connection;
+use ai_ops_core::platforms::meta::{self, Facebook, Instagram, PageChoice, StoredToken, Threads};
+use ai_ops_core::platforms::meta_login::{self, Delivered, MetaApp};
 use ai_ops_core::platforms::youtube::{self, ClientApp, YouTube};
 use ai_ops_core::platforms::{Publisher, SecretStore};
 use ai_ops_core::{accounts, scheduler};
@@ -18,6 +20,23 @@ pub fn google_app() -> Option<ClientApp> {
     (!id.is_empty() && !secret.is_empty()).then(|| ClientApp {
         id: id.into(),
         secret: secret.into(),
+    })
+}
+
+/// Cấu hình Meta gắn lúc dựng (GitHub Secrets META_APP_ID, META_LOGIN_CONFIG_ID, THREADS_APP_ID, EXCHANGE_URL).
+/// Không có App Secret: nó chỉ nằm ở hàm đổi mã trên cloud.
+pub fn meta_app() -> Option<MetaApp> {
+    let get =
+        |v: Option<&'static str>| v.map(str::trim).filter(|x| !x.is_empty()).map(String::from);
+    let exchange_url = get(option_env!("CP_EXCHANGE_URL"))?;
+    if !exchange_url.starts_with("https://") {
+        return None;
+    }
+    Some(MetaApp {
+        app_id: get(option_env!("CP_META_APP_ID"))?,
+        login_config_id: get(option_env!("CP_META_LOGIN_CONFIG_ID"))?,
+        threads_app_id: get(option_env!("CP_THREADS_APP_ID"))?,
+        exchange_url,
     })
 }
 
@@ -37,8 +56,23 @@ pub fn spawn_scheduler(db: Arc<Mutex<Connection>>, store: Arc<dyn SecretStore>) 
                 store: store.clone(),
             }) as Arc<dyn Publisher>
         });
+        let fb: Arc<dyn Publisher> = Arc::new(Facebook {
+            store: store.clone(),
+        });
+        let ig: Arc<dyn Publisher> = Arc::new(Instagram {
+            store: store.clone(),
+        });
+        let th: Option<Arc<dyn Publisher>> = meta_app().map(|m| {
+            Arc::new(Threads {
+                store: store.clone(),
+                exchange_url: m.exchange_url,
+            }) as Arc<dyn Publisher>
+        });
         let pick = move |platform: &str| match platform {
             "youtube" => yt.clone(),
+            "facebook" => Some(fb.clone()),
+            "instagram" => Some(ig.clone()),
+            "threads" => th.clone(),
             _ => None,
         };
         loop {
@@ -57,8 +91,11 @@ pub fn spawn_scheduler(db: Arc<Mutex<Connection>>, store: Arc<dyn SecretStore>) 
     });
 }
 
-const PAGE_OK: &str = "<!doctype html><meta charset=utf-8><title>Content Publisher</title><body style=\"font-family:sans-serif;padding:40px\"><h2>Đã kết nối YouTube</h2><p>Bạn có thể đóng trang này và quay lại Content Publisher.</p>";
-const PAGE_FAIL: &str = "<!doctype html><meta charset=utf-8><title>Content Publisher</title><body style=\"font-family:sans-serif;padding:40px\"><h2>Chưa kết nối được</h2><p>Quay lại Content Publisher để thử lại.</p>";
+fn page(title: &str, text: &str) -> String {
+    format!(
+        "<!doctype html><meta charset=utf-8><title>Content Publisher</title><body style=\"font-family:sans-serif;padding:40px\"><h2>{title}</h2><p>{text}</p>"
+    )
+}
 
 fn query_param(query: &str, name: &str) -> Option<String> {
     query.split('&').find_map(|kv| {
@@ -94,28 +131,21 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Kết nối YouTube: mở trang đăng nhập Google trên trình duyệt, chờ Google chuyển về cổng loopback
-/// (tối đa 5 phút), đổi mã lấy token, cất token vào kho bí mật, lưu tài khoản. Chạy trên luồng chặn.
-pub fn connect_youtube(
-    db: &Mutex<Connection>,
-    store: &dyn SecretStore,
-) -> Result<accounts::Account, String> {
-    let app =
-        google_app().ok_or("Bản này chưa gắn mã ứng dụng Google. Cài bản phát hành mới nhất.")?;
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .map_err(|e| format!("Không mở được cổng đăng nhập: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let redirect = format!("http://127.0.0.1:{port}/");
-    let (verifier, challenge) = youtube::pkce();
-    let state = youtube::new_state();
-    open::that_detached(youtube::auth_url(&app, &redirect, &challenge, &state))
-        .map_err(|_| "Không mở được trình duyệt.".to_string())?;
-
+/// Mở trang đăng nhập rồi chờ trình duyệt quay về `http://127.0.0.1:<cổng><path>?…` (tối đa 5 phút).
+/// `handle(query)` trả (kết quả, tiêu đề trang, lời nhắn trang). Yêu cầu khác đường dẫn (favicon…) bị bỏ qua.
+fn wait_callback<T>(
+    listener: TcpListener,
+    path: &str,
+    auth_url: &str,
+    mut handle: impl FnMut(&str) -> (Result<T, String>, &'static str, &'static str),
+) -> Result<T, String> {
+    open::that_detached(auth_url).map_err(|_| "Không mở được trình duyệt.".to_string())?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(300);
-    let code = loop {
+    let prefix = format!("{path}?");
+    loop {
         if Instant::now() > deadline {
-            return Err("Hết 5 phút chờ đăng nhập. Bấm Kết nối YouTube để thử lại.".into());
+            return Err("Hết 5 phút chờ đăng nhập. Bấm Kết nối để thử lại.".into());
         }
         let (mut stream, _) = match listener.accept() {
             Ok(s) => s,
@@ -129,57 +159,250 @@ pub fn connect_youtube(
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let mut line = String::new();
         let _ = BufReader::new(&stream).read_line(&mut line);
-        // "GET /?state=..&code=.. HTTP/1.1"; yêu cầu khác (favicon...) thì bỏ qua.
-        let path = line.split_whitespace().nth(1).unwrap_or("");
-        let Some(query) = path.strip_prefix("/?") else {
+        let target = line.split_whitespace().nth(1).unwrap_or("");
+        let Some(query) = target.strip_prefix(&prefix) else {
             let _ = stream.write_all(
                 b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
             );
             continue;
         };
-        let ok = query_param(query, "state").as_deref() == Some(state.as_str());
-        let code = query_param(query, "code").filter(|_| ok);
-        let page = if code.is_some() { PAGE_OK } else { PAGE_FAIL };
+        let (result, title, text) = handle(query);
+        let html = page(title, text);
         let _ = stream.write_all(
             format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
-                page.len()
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+                html.len()
             )
             .as_bytes(),
         );
-        if !ok {
-            return Err("Phiên đăng nhập không khớp. Bấm Kết nối YouTube để thử lại.".into());
-        }
-        match code {
-            Some(c) => break c,
-            None => return Err("Bạn đã hủy hoặc chưa cho phép quyền YouTube.".into()),
-        }
-    };
+        return result;
+    }
+}
 
-    let agent = youtube::agent(None);
-    let tokens =
-        youtube::exchange_code(&agent, &app, &code, &verifier, &redirect).map_err(|e| e.message)?;
-    let (channel_id, channel_name) =
-        youtube::my_channel(&agent, &tokens.access_token).map_err(|e| e.message)?;
-    let key = format!("content-publisher/youtube/{channel_id}");
-    let json = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
-    store.set(&key, &json).map_err(|e| e.to_string())?;
+const OK_TITLE: &str = "Đã kết nối";
+const OK_TEXT: &str = "Bạn có thể đóng trang này và quay lại Content Publisher.";
+const FAIL_TITLE: &str = "Chưa kết nối được";
+const FAIL_TEXT: &str = "Quay lại Content Publisher để xem lý do và thử lại.";
+
+fn bind() -> Result<(TcpListener, u16), String> {
+    let l = TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("Không mở được cổng đăng nhập: {e}"))?;
+    let port = l.local_addr().map_err(|e| e.to_string())?.port();
+    Ok((l, port))
+}
+
+struct NewAccount<'a> {
+    platform: Platform,
+    external_id: &'a str,
+    name: &'a str,
+    secret_json: &'a str,
+    scopes: &'a [String],
+    expires_at: Option<&'a str>,
+}
+
+fn save_account(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+    a: NewAccount<'_>,
+) -> Result<accounts::Account, String> {
+    let key = format!(
+        "content-publisher/{}/{}",
+        a.platform.as_str(),
+        a.external_id
+    );
+    store.set(&key, a.secret_json).map_err(|e| e.to_string())?;
     let conn = db
         .lock()
         .map_err(|_| "Cơ sở dữ liệu bị khóa.".to_string())?;
     accounts::upsert(
         &conn,
-        Platform::Youtube,
-        &channel_id,
-        &channel_name,
+        a.platform,
+        a.external_id,
+        a.name,
         &key,
-        &youtube::SCOPES
-            .split(' ')
-            .map(String::from)
-            .collect::<Vec<_>>(),
-        None,
+        a.scopes,
+        a.expires_at,
     )
     .map_err(|e| e.to_string())
+}
+
+/// Kết nối YouTube: PKCE + loopback, đổi mã ngay trên máy (Google cho phép với app loại Desktop).
+pub fn connect_youtube(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+) -> Result<accounts::Account, String> {
+    let app =
+        google_app().ok_or("Bản này chưa gắn mã ứng dụng Google. Cài bản phát hành mới nhất.")?;
+    let (listener, port) = bind()?;
+    let redirect = format!("http://127.0.0.1:{port}/");
+    let (verifier, challenge) = youtube::pkce();
+    let state = youtube::new_state();
+    let url = youtube::auth_url(&app, &redirect, &challenge, &state);
+    let code = wait_callback(listener, "/", &url, |q| {
+        if query_param(q, "state").as_deref() != Some(state.as_str()) {
+            return (
+                Err("Phiên đăng nhập không khớp. Bấm Kết nối YouTube để thử lại.".into()),
+                FAIL_TITLE,
+                FAIL_TEXT,
+            );
+        }
+        match query_param(q, "code") {
+            Some(c) => (Ok(c), OK_TITLE, OK_TEXT),
+            None => (
+                Err("Bạn đã hủy hoặc chưa cho phép quyền YouTube.".into()),
+                FAIL_TITLE,
+                FAIL_TEXT,
+            ),
+        }
+    })?;
+    let agent = youtube::agent(None);
+    let tokens =
+        youtube::exchange_code(&agent, &app, &code, &verifier, &redirect).map_err(|e| e.message)?;
+    let (channel_id, channel_name) =
+        youtube::my_channel(&agent, &tokens.access_token).map_err(|e| e.message)?;
+    let json = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
+    let scopes: Vec<String> = youtube::SCOPES.split(' ').map(String::from).collect();
+    save_account(
+        db,
+        store,
+        NewAccount {
+            platform: Platform::Youtube,
+            external_id: &channel_id,
+            name: &channel_name,
+            secret_json: &json,
+            scopes: &scopes,
+            expires_at: None,
+        },
+    )
+}
+
+/// Đăng nhập Meta qua hàm đổi mã; trả token đã giải mã (chỉ trong bộ nhớ).
+fn meta_round_trip(threads: bool) -> Result<Delivered, String> {
+    let app = meta_app().ok_or("Bản này chưa gắn cấu hình Meta. Cài bản phát hành mới nhất.")?;
+    let (listener, port) = bind()?;
+    let pending = meta_login::begin(port);
+    let url = if threads {
+        meta_login::threads_auth_url(&app, &pending)
+    } else {
+        meta_login::facebook_auth_url(&app, &pending)
+    };
+    let delivered = wait_callback(listener, "/cb", &url, |q| match query_param(q, "d") {
+        None => (
+            Err("Không nhận được kết quả đăng nhập.".into()),
+            FAIL_TITLE,
+            FAIL_TEXT,
+        ),
+        Some(d) => match meta_login::open(&pending, &d) {
+            Ok(Delivered::Error { message, .. }) => (Err(message), FAIL_TITLE, FAIL_TEXT),
+            Ok(x) => (Ok(x), OK_TITLE, OK_TEXT),
+            Err(_) => (
+                Err("Kết quả đăng nhập không hợp lệ. Thử lại.".into()),
+                FAIL_TITLE,
+                FAIL_TEXT,
+            ),
+        },
+    })?;
+    Ok(delivered)
+}
+
+/// Facebook + Instagram: đăng nhập, trả danh sách Page (kèm Instagram gắn với Page) để người dùng chọn.
+/// Token Page giữ trong bộ nhớ của vỏ, không gửi lên giao diện.
+pub fn connect_meta() -> Result<Vec<PageChoice>, String> {
+    match meta_round_trip(false)? {
+        Delivered::Meta { user_token, .. } => {
+            let pages = meta::pages(&user_token).map_err(|e| e.message)?;
+            if pages.is_empty() {
+                return Err(
+                    "Tài khoản Facebook này không quản lý Page nào, hoặc chưa cho phép quyền Page."
+                        .into(),
+                );
+            }
+            Ok(pages)
+        }
+        _ => Err("Kết quả đăng nhập không đúng loại.".into()),
+    }
+}
+
+/// Lưu Page đã chọn (và Instagram gắn với Page nếu có).
+pub fn save_page(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+    p: &PageChoice,
+) -> Result<Vec<accounts::Account>, String> {
+    let json = serde_json::to_string(&StoredToken {
+        token: p.page_token.clone(),
+        expires_at: None,
+    })
+    .map_err(|e| e.to_string())?;
+    let mut out = vec![save_account(
+        db,
+        store,
+        NewAccount {
+            platform: Platform::Facebook,
+            external_id: &p.page_id,
+            name: &p.page_name,
+            secret_json: &json,
+            scopes: &[],
+            expires_at: None,
+        },
+    )?];
+    if let Some(ig) = &p.instagram_id {
+        let name = p
+            .instagram_username
+            .clone()
+            .map(|u| format!("@{u}"))
+            .unwrap_or_else(|| "Instagram".into());
+        out.push(save_account(
+            db,
+            store,
+            NewAccount {
+                platform: Platform::Instagram,
+                external_id: ig,
+                name: &name,
+                secret_json: &json,
+                scopes: &[],
+                expires_at: None,
+            },
+        )?);
+    }
+    Ok(out)
+}
+
+pub fn connect_threads(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+) -> Result<accounts::Account, String> {
+    match meta_round_trip(true)? {
+        Delivered::Threads {
+            token, expires_in, ..
+        } => {
+            let (id, username) = meta::threads_me(&token).map_err(|e| e.message)?;
+            let now = time::OffsetDateTime::now_utc();
+            let exp = now + time::Duration::seconds(expires_in.max(0));
+            let json = serde_json::to_string(&StoredToken {
+                token,
+                expires_at: Some(exp.unix_timestamp()),
+            })
+            .map_err(|e| e.to_string())?;
+            let scopes: Vec<String> = meta_login::THREADS_SCOPES
+                .split(',')
+                .map(String::from)
+                .collect();
+            save_account(
+                db,
+                store,
+                NewAccount {
+                    platform: Platform::Threads,
+                    external_id: &id,
+                    name: &format!("@{username}"),
+                    secret_json: &json,
+                    scopes: &scopes,
+                    expires_at: Some(&ai_ops_core::clock::to_iso(exp)),
+                },
+            )
+        }
+        _ => Err("Kết quả đăng nhập không đúng loại.".into()),
+    }
 }
 
 #[cfg(test)]

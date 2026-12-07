@@ -61,6 +61,12 @@ Mô hình B thay một phần các ADR-V1 bên dưới. ADR-V1 nào bị thay th
 - **Meta:** app tạo bằng Facebook thật của chủ dự án, thuộc Business Portfolio của công ty; thêm một quản trị viên dự phòng. Tài khoản đăng bài (Page, Instagram chuyên nghiệp, Threads) thuộc Business Portfolio, được thêm vai trò Tester khi app chưa qua App Review.
 - **v1.0:** chuyển chủ sở hữu sang email tên miền công ty (Google Workspace) để xác minh app; tách project thử và thật.
 
+### ADR-B-12 · Đăng Facebook/Instagram/Threads (0.0.5, 07/12/2026)
+- **Facebook + Instagram:** một lần đăng nhập Facebook Login for Business (cấu hình `config_id`); hàm đổi mã trả token người dùng dài hạn, phần mềm lấy token Page (không hết hạn) rồi bỏ token người dùng. Instagram dùng token Page của Page gắn với nó. Video tải thẳng từ máy qua rupload.facebook.com, không cần kho cloud.
+- **Threads:** đăng nhập riêng (Threads Login), token 60 ngày tự gia hạn không cần App Secret. Threads chỉ nhận video có địa chỉ công khai, nên hàm cấp địa chỉ ký tạm trên kho Firebase Storage cùng project (ghi 1 giờ, đọc 3 giờ, xóa sau 1 ngày). Đúng ADR-B-05.
+- **Triển khai hàm:** chạy script trong Google Cloud Shell (đã đăng nhập sẵn), App Secret gõ vào Secret Manager qua lời nhắc; không tạo khóa tài khoản dịch vụ, không để App Secret ở GitHub.
+- **Phát hành:** thiếu cấu hình Meta thì bản vẫn phát hành, chỉ tắt nút kết nối Meta.
+
 ### ADR-B-09 · Giới hạn nền tảng ở một file JSON dùng chung
 - **Lựa chọn:** `shared/platform-limits.json` giữ mọi giá trị trong bảng ADR-V1-08 kèm nguồn và ngày kiểm; lõi Rust nhúng file lúc build. Giao diện không giữ bản luật riêng, hỏi lõi để kiểm (nguyên tắc 3).
 

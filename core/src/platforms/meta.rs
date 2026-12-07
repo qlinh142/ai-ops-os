@@ -1,0 +1,706 @@
+//! Facebook Page (Reels và video), Instagram (Reels) và Threads (video) qua Graph API.
+//! Nguồn (kiểm 07/12/2026):
+//! - Reels Page: https://developers.facebook.com/docs/video-api/guides/reels-publishing
+//! - Instagram tải file từ máy: https://developers.facebook.com/docs/instagram-platform/content-publishing/resumable-uploads
+//! - Threads: https://developers.facebook.com/docs/threads/posts (video phải có địa chỉ công khai)
+//!
+//! Mốc đăng (`mark_publish_requested`) luôn ghi ngay trước lời gọi tạo bài công khai: `upload_phase=finish`
+//! (Reels), lệnh tải video Page, `media_publish` (Instagram), `threads_publish` (Threads).
+
+use std::fs::File;
+use std::io::{Cursor, Read};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rand_core::{OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use ureq::Agent;
+
+use super::meta_login::GRAPH_VERSION;
+use super::youtube::agent;
+use super::{Job, Progress, PublishError, Published, Publisher, SecretStore, Step};
+
+const GRAPH: &str = "https://graph.facebook.com";
+const GRAPH_VIDEO: &str = "https://graph-video.facebook.com";
+const RUPLOAD: &str = "https://rupload.facebook.com";
+const THREADS: &str = "https://graph.threads.net/v1.0";
+/// Chờ nền tảng xử lý video tối đa 15 phút, hỏi lại mỗi 5 giây.
+const PROCESS_WAIT: Duration = Duration::from_secs(15 * 60);
+const POLL_EVERY: Duration = Duration::from_secs(5);
+
+/// Token lưu trong kho bí mật cho Page/Instagram (token Page không hết hạn) và Threads (60 ngày).
+#[derive(Clone, Serialize, Deserialize)]
+pub struct StoredToken {
+    pub token: String,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+impl std::fmt::Debug for StoredToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StoredToken(đã che)")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphError {
+    pub status: u16,
+    pub code: i64,
+    pub message: String,
+    pub transient: bool,
+}
+
+/// Đọc lỗi Graph: {"error":{"message","code","error_subcode","is_transient"}}. Không chứa token.
+pub fn graph_error(status: u16, body: &str) -> GraphError {
+    let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let e = &v["error"];
+    let code = e["code"].as_i64().unwrap_or(0);
+    let message = e["error_user_msg"]
+        .as_str()
+        .or_else(|| e["message"].as_str())
+        .unwrap_or("Meta báo lỗi")
+        .to_string();
+    // 1, 2: lỗi tạm; 4, 17, 32, 613: vượt giới hạn gọi; 5xx: máy chủ.
+    let transient = status >= 500
+        || e["is_transient"].as_bool() == Some(true)
+        || matches!(code, 1 | 2 | 4 | 17 | 32 | 613);
+    GraphError {
+        status,
+        code,
+        message,
+        transient,
+    }
+}
+
+/// Lỗi trước mốc đăng: tạm thời thì thử lại được, còn lại là bị từ chối (chưa có bài).
+pub fn before(e: GraphError) -> PublishError {
+    if e.code == 190 {
+        return PublishError::rejected(
+            "auth_expired",
+            "Quyền đăng đã hết hạn hoặc bị thu hồi. Vào Tài khoản và kết nối lại.",
+        );
+    }
+    let code = format!("meta_{}", e.code);
+    if e.transient {
+        PublishError::transient(&code, &e.message)
+    } else {
+        PublishError::rejected(&code, &e.message)
+    }
+}
+
+/// Lỗi sau mốc đăng: chỉ lỗi tham số (100) hoặc quyền (10, 200) là chắc chắn chưa đăng; còn lại cần xem lại.
+pub fn after(e: GraphError) -> PublishError {
+    let code = format!("meta_{}", e.code);
+    if e.status == 400 && matches!(e.code, 100 | 10 | 200) {
+        PublishError::rejected(&code, &e.message)
+    } else {
+        PublishError::unknown(&code, &format!("{} (HTTP {})", e.message, e.status))
+    }
+}
+
+fn net(e: ureq::Error) -> GraphError {
+    GraphError {
+        status: 0,
+        code: 0,
+        message: format!("Không gọi được Meta: {e}"),
+        transient: true,
+    }
+}
+
+fn read(mut resp: ureq::http::Response<ureq::Body>) -> Result<serde_json::Value, GraphError> {
+    let status = resp.status().as_u16();
+    let body = resp.body_mut().read_to_string().unwrap_or_default();
+    if (200..300).contains(&status) {
+        Ok(serde_json::from_str(&body).unwrap_or_default())
+    } else {
+        Err(graph_error(status, &body))
+    }
+}
+
+fn post_form(a: &Agent, url: &str, form: &[(&str, &str)]) -> Result<serde_json::Value, GraphError> {
+    read(a.post(url).send_form(form.iter().copied()).map_err(net)?)
+}
+
+fn get(a: &Agent, url: &str, token: &str) -> Result<serde_json::Value, GraphError> {
+    read(
+        a.get(url)
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .map_err(net)?,
+    )
+}
+
+fn s(v: &serde_json::Value, k: &str) -> String {
+    v[k].as_str()
+        .map(String::from)
+        .unwrap_or_else(|| v[k].as_i64().map(|n| n.to_string()).unwrap_or_default())
+}
+
+fn open_file(job: &Job) -> Result<File, PublishError> {
+    let f = File::open(&job.video_path).map_err(|_| {
+        PublishError::rejected("file_missing", "Không mở được file video trên máy.")
+    })?;
+    if f.metadata().map(|m| m.len()).unwrap_or(0) != job.video_size {
+        return Err(PublishError::rejected(
+            "file_changed",
+            "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi đặt lịch lại.",
+        ));
+    }
+    Ok(f)
+}
+
+fn upload_agent(size: u64) -> Agent {
+    agent(Some(Duration::from_secs((size / 50_000).max(600))))
+}
+
+/// Tải file lên rupload.facebook.com (dùng chung cho Reels Page và Instagram).
+fn rupload(url: &str, token: &str, job: &Job) -> Result<(), PublishError> {
+    let file = open_file(job)?;
+    let resp = upload_agent(job.video_size)
+        .post(url)
+        .header("Authorization", &format!("OAuth {token}"))
+        .header("offset", "0")
+        .header("file_size", &job.video_size.to_string())
+        .header("Content-Type", "application/octet-stream")
+        .send(ureq::SendBody::from_owned_reader(file))
+        .map_err(|e| before(net(e)))?;
+    read(resp).map(|_| ()).map_err(before)
+}
+
+/// Địa chỉ tải lên do Meta trả về; chỉ nhận địa chỉ rupload.facebook.com, không có thì dùng mặc định.
+fn upload_target(v: &serde_json::Value, field: &str, fallback: &str) -> String {
+    v[field]
+        .as_str()
+        .filter(|u| u.starts_with("https://rupload.facebook.com/"))
+        .map(String::from)
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn local(e: crate::CoreError) -> PublishError {
+    PublishError::unknown("local_db", &e.to_string())
+}
+
+fn load(store: &Arc<dyn SecretStore>, key: &str) -> Result<StoredToken, PublishError> {
+    let raw = store
+        .get(key)
+        .map_err(|e| PublishError::rejected("secret_store", &e.to_string()))?
+        .ok_or_else(|| {
+            PublishError::rejected(
+                "auth_missing",
+                "Chưa có quyền đăng trên máy này, hãy kết nối lại.",
+            )
+        })?;
+    serde_json::from_str(&raw).map_err(|_| {
+        PublishError::rejected(
+            "auth_missing",
+            "Quyền đăng lưu trên máy bị hỏng, hãy kết nối lại.",
+        )
+    })
+}
+
+/// Chờ nền tảng xử lý xong. `check` trả Ok(true) khi xong, Ok(false) khi chưa, Err khi lỗi.
+fn wait_ready(mut check: impl FnMut() -> Result<bool, PublishError>) -> Result<(), PublishError> {
+    let start = Instant::now();
+    loop {
+        if check()? {
+            return Ok(());
+        }
+        if start.elapsed() > PROCESS_WAIT {
+            return Err(PublishError::rejected(
+                "processing_timeout",
+                "Nền tảng xử lý video quá 15 phút. Thử đăng lại sau.",
+            ));
+        }
+        std::thread::sleep(POLL_EVERY);
+    }
+}
+
+// ---------- Facebook Page ----------
+
+pub struct Facebook {
+    pub store: Arc<dyn SecretStore>,
+}
+
+impl Facebook {
+    fn reel(
+        &self,
+        job: &Job,
+        token: &str,
+        p: &mut dyn Progress,
+    ) -> Result<Published, PublishError> {
+        let a = agent(None);
+        let page = &job.account_external_id;
+        let url = format!("{GRAPH}/{GRAPH_VERSION}/{page}/video_reels");
+        let start = post_form(
+            &a,
+            &url,
+            &[("upload_phase", "start"), ("access_token", token)],
+        )
+        .map_err(before)?;
+        let video_id = s(&start, "video_id");
+        if video_id.is_empty() {
+            return Err(PublishError::transient(
+                "no_video_id",
+                "Facebook không trả mã video",
+            ));
+        }
+        p.step(Step::Started, Some(&video_id), None)
+            .map_err(local)?;
+        let up = upload_target(
+            &start,
+            "upload_url",
+            &format!("{RUPLOAD}/video-upload/{GRAPH_VERSION}/{video_id}"),
+        );
+        rupload(&up, token, job)?;
+        p.step(Step::Uploaded, None, None).map_err(local)?;
+        p.mark_publish_requested().map_err(local)?;
+        post_form(
+            &a,
+            &url,
+            &[
+                ("upload_phase", "finish"),
+                ("video_id", &video_id),
+                ("video_state", "PUBLISHED"),
+                ("description", &job.caption),
+                ("access_token", token),
+            ],
+        )
+        .map_err(after)?;
+        Ok(Published {
+            external_url: Some(format!("https://www.facebook.com/reel/{video_id}")),
+            external_post_id: video_id,
+        })
+    }
+
+    /// Video Page (không đủ điều kiện Reels): một yêu cầu multipart tới graph-video, tạo và đăng luôn.
+    fn video(
+        &self,
+        job: &Job,
+        token: &str,
+        p: &mut dyn Progress,
+    ) -> Result<Published, PublishError> {
+        let file = open_file(job)?;
+        let mut b = [0u8; 12];
+        OsRng.fill_bytes(&mut b);
+        let boundary = format!(
+            "cp{}",
+            b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+        );
+        let mut head = String::new();
+        for (k, v) in [
+            ("access_token", token),
+            ("description", job.caption.as_str()),
+            ("published", "true"),
+        ] {
+            head.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+            ));
+        }
+        head.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"source\"; filename=\"video.mp4\"\r\nContent-Type: video/mp4\r\n\r\n"
+        ));
+        let tail = format!("\r\n--{boundary}--\r\n");
+        let len = head.len() as u64 + job.video_size + tail.len() as u64;
+        let body = Cursor::new(head.into_bytes())
+            .chain(file)
+            .chain(Cursor::new(tail.into_bytes()));
+        p.mark_publish_requested().map_err(local)?;
+        let resp = upload_agent(job.video_size)
+            .post(&format!(
+                "{GRAPH_VIDEO}/{GRAPH_VERSION}/{}/videos",
+                job.account_external_id
+            ))
+            .header(
+                "Content-Type",
+                &format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header("Content-Length", &len.to_string())
+            .send(ureq::SendBody::from_owned_reader(body))
+            .map_err(|e| {
+                PublishError::unknown(
+                    "network_during_upload",
+                    &format!("Mất kết nối khi đang tải video lên: {e}"),
+                )
+            })?;
+        let v = read(resp).map_err(after)?;
+        let id = s(&v, "id");
+        if id.is_empty() {
+            return Err(PublishError::unknown(
+                "no_post_id",
+                "Facebook nhận video nhưng không trả mã bài.",
+            ));
+        }
+        Ok(Published {
+            external_url: Some(format!("https://www.facebook.com/{id}")),
+            external_post_id: id,
+        })
+    }
+}
+
+impl Publisher for Facebook {
+    fn publish(&self, job: &Job, p: &mut dyn Progress) -> Result<Published, PublishError> {
+        let t = load(&self.store, &job.credential_key)?;
+        if job.format == "reel" {
+            self.reel(job, &t.token, p)
+        } else {
+            self.video(job, &t.token, p)
+        }
+    }
+}
+
+// ---------- Instagram (Reels) ----------
+
+pub struct Instagram {
+    pub store: Arc<dyn SecretStore>,
+}
+
+impl Publisher for Instagram {
+    fn publish(&self, job: &Job, p: &mut dyn Progress) -> Result<Published, PublishError> {
+        let token = load(&self.store, &job.credential_key)?.token;
+        let a = agent(None);
+        let ig = &job.account_external_id;
+        let c = post_form(
+            &a,
+            &format!("{GRAPH}/{GRAPH_VERSION}/{ig}/media?upload_type=resumable"),
+            &[
+                ("media_type", "REELS"),
+                ("caption", &job.caption),
+                ("share_to_feed", "true"),
+                ("access_token", &token),
+            ],
+        )
+        .map_err(before)?;
+        let container = s(&c, "id");
+        if container.is_empty() {
+            return Err(PublishError::transient(
+                "no_container",
+                "Instagram không trả mã container",
+            ));
+        }
+        p.step(Step::Started, None, Some(&container))
+            .map_err(local)?;
+        let up = upload_target(
+            &c,
+            "uri",
+            &format!("{RUPLOAD}/ig-api-upload/{GRAPH_VERSION}/{container}"),
+        );
+        rupload(&up, &token, job)?;
+        p.step(Step::Uploaded, None, None).map_err(local)?;
+        wait_ready(|| {
+            let v = get(
+                &a,
+                &format!("{GRAPH}/{GRAPH_VERSION}/{container}?fields=status_code,status"),
+                &token,
+            )
+            .map_err(before)?;
+            match v["status_code"].as_str().unwrap_or("") {
+                "FINISHED" => Ok(true),
+                "ERROR" | "EXPIRED" => Err(PublishError::rejected(
+                    "ig_processing",
+                    &format!(
+                        "Instagram không xử lý được video: {}",
+                        v["status"].as_str().unwrap_or("không rõ lý do")
+                    ),
+                )),
+                _ => Ok(false),
+            }
+        })?;
+        p.step(Step::Ready, None, None).map_err(local)?;
+        p.mark_publish_requested().map_err(local)?;
+        let v = post_form(
+            &a,
+            &format!("{GRAPH}/{GRAPH_VERSION}/{ig}/media_publish"),
+            &[("creation_id", &container), ("access_token", &token)],
+        )
+        .map_err(after)?;
+        let id = s(&v, "id");
+        if id.is_empty() {
+            return Err(PublishError::unknown(
+                "no_post_id",
+                "Instagram không trả mã bài.",
+            ));
+        }
+        let url = get(
+            &a,
+            &format!("{GRAPH}/{GRAPH_VERSION}/{id}?fields=permalink"),
+            &token,
+        )
+        .ok()
+        .and_then(|v| v["permalink"].as_str().map(String::from));
+        Ok(Published {
+            external_post_id: id,
+            external_url: url,
+        })
+    }
+}
+
+// ---------- Threads (video) ----------
+
+/// Threads chỉ nhận video qua địa chỉ công khai: xin hàm cloud một cặp địa chỉ ký tạm (tải lên và đọc),
+/// tải file lên kho cloud, đưa địa chỉ đọc cho Threads. Kho xóa file sau 1 ngày (ADR-B-05).
+pub struct Threads {
+    pub store: Arc<dyn SecretStore>,
+    pub exchange_url: String,
+}
+
+const REFRESH_BEFORE: i64 = 7 * 24 * 3600;
+
+impl Threads {
+    fn token(&self, a: &Agent, key: &str) -> Result<String, PublishError> {
+        let t = load(&self.store, key)?;
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        match t.expires_at {
+            Some(exp) if exp < now => Err(PublishError::rejected(
+                "auth_expired",
+                "Quyền Threads đã hết hạn. Vào Tài khoản và kết nối lại Threads.",
+            )),
+            Some(exp) if exp - now < REFRESH_BEFORE => {
+                // Gia hạn token dài hạn: không cần App Secret.
+                let url = format!(
+                    "https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token&access_token={}",
+                    super::youtube::enc(&t.token)
+                );
+                let v = a
+                    .get(&url)
+                    .call()
+                    .map_err(net)
+                    .and_then(read)
+                    .map_err(before)?;
+                let fresh = StoredToken {
+                    token: s(&v, "access_token"),
+                    expires_at: Some(now + v["expires_in"].as_i64().unwrap_or(0)),
+                };
+                if fresh.token.is_empty() {
+                    return Ok(t.token);
+                }
+                let json = serde_json::to_string(&fresh).expect("token luôn ra JSON");
+                self.store
+                    .set(key, &json)
+                    .map_err(|e| PublishError::transient("secret_store", &e.to_string()))?;
+                Ok(fresh.token)
+            }
+            _ => Ok(t.token),
+        }
+    }
+
+    fn public_copy(&self, a: &Agent, token: &str, job: &Job) -> Result<String, PublishError> {
+        let url = format!("{}/threads-upload", self.exchange_url.trim_end_matches('/'));
+        let mut resp = a
+            .post(&url)
+            .header("Authorization", &format!("Bearer {token}"))
+            .send_json(serde_json::json!({ "size": job.video_size }))
+            .map_err(|e| {
+                PublishError::transient("network", &format!("Không gọi được hàm cloud: {e}"))
+            })?;
+        let status = resp.status().as_u16();
+        let body = resp.body_mut().read_to_string().unwrap_or_default();
+        if status != 200 {
+            let msg = format!("Hàm cloud từ chối cấp chỗ tải video (HTTP {status}).");
+            return Err(if status >= 500 {
+                PublishError::transient("cloud", &msg)
+            } else {
+                PublishError::rejected("cloud", &msg)
+            });
+        }
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+        let (put, get_url) = (s(&v, "upload_url"), s(&v, "video_url"));
+        if !put.starts_with("https://") || !get_url.starts_with("https://") {
+            return Err(PublishError::transient(
+                "cloud",
+                "Hàm cloud trả địa chỉ không hợp lệ.",
+            ));
+        }
+        let file = open_file(job)?;
+        let resp = upload_agent(job.video_size)
+            .put(&put)
+            .header("Content-Type", "video/mp4")
+            .send(ureq::SendBody::from_owned_reader(file))
+            .map_err(|e| {
+                PublishError::transient(
+                    "network",
+                    &format!("Mất kết nối khi tải video lên kho tạm: {e}"),
+                )
+            })?;
+        if !resp.status().is_success() {
+            return Err(PublishError::transient(
+                "cloud_upload",
+                &format!("Kho tạm báo lỗi HTTP {}", resp.status().as_u16()),
+            ));
+        }
+        Ok(get_url)
+    }
+}
+
+impl Publisher for Threads {
+    fn publish(&self, job: &Job, p: &mut dyn Progress) -> Result<Published, PublishError> {
+        let a = agent(None);
+        let token = self.token(&a, &job.credential_key)?;
+        let video_url = self.public_copy(&a, &token, job)?;
+        p.step(Step::Uploaded, None, None).map_err(local)?;
+        let uid = &job.account_external_id;
+        let c = post_form(
+            &a,
+            &format!("{THREADS}/{uid}/threads"),
+            &[
+                ("media_type", "VIDEO"),
+                ("video_url", &video_url),
+                ("text", &job.caption),
+                ("access_token", &token),
+            ],
+        )
+        .map_err(before)?;
+        let container = s(&c, "id");
+        if container.is_empty() {
+            return Err(PublishError::transient(
+                "no_container",
+                "Threads không trả mã container",
+            ));
+        }
+        p.step(Step::Started, None, Some(&container))
+            .map_err(local)?;
+        wait_ready(|| {
+            let v = get(
+                &a,
+                &format!("{THREADS}/{container}?fields=status,error_message"),
+                &token,
+            )
+            .map_err(before)?;
+            match v["status"].as_str().unwrap_or("") {
+                "FINISHED" => Ok(true),
+                "ERROR" | "EXPIRED" => Err(PublishError::rejected(
+                    "threads_processing",
+                    &format!(
+                        "Threads không xử lý được video: {}",
+                        v["error_message"].as_str().unwrap_or("không rõ lý do")
+                    ),
+                )),
+                _ => Ok(false),
+            }
+        })?;
+        p.step(Step::Ready, None, None).map_err(local)?;
+        p.mark_publish_requested().map_err(local)?;
+        let v = post_form(
+            &a,
+            &format!("{THREADS}/{uid}/threads_publish"),
+            &[("creation_id", &container), ("access_token", &token)],
+        )
+        .map_err(after)?;
+        let id = s(&v, "id");
+        if id.is_empty() {
+            return Err(PublishError::unknown(
+                "no_post_id",
+                "Threads không trả mã bài.",
+            ));
+        }
+        let url = get(&a, &format!("{THREADS}/{id}?fields=permalink"), &token)
+            .ok()
+            .and_then(|v| v["permalink"].as_str().map(String::from));
+        Ok(Published {
+            external_post_id: id,
+            external_url: url,
+        })
+    }
+}
+
+// ---------- Lấy danh sách Page / hồ sơ sau khi đăng nhập ----------
+
+#[derive(Clone, Serialize)]
+pub struct PageChoice {
+    pub page_id: String,
+    pub page_name: String,
+    #[serde(skip)]
+    pub page_token: String,
+    pub instagram_id: Option<String>,
+    pub instagram_username: Option<String>,
+}
+
+impl std::fmt::Debug for PageChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PageChoice({}, token đã che)", self.page_id)
+    }
+}
+
+/// Các Page người dùng quản lý (token Page lấy từ token người dùng dài hạn nên không hết hạn).
+pub fn pages(user_token: &str) -> Result<Vec<PageChoice>, PublishError> {
+    let a = agent(None);
+    let v = get(
+        &a,
+        &format!("{GRAPH}/{GRAPH_VERSION}/me/accounts?fields=id,name,access_token,instagram_business_account{{id,username}}&limit=100"),
+        user_token,
+    )
+    .map_err(before)?;
+    Ok(v["data"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    let token = p["access_token"].as_str()?.to_string();
+                    Some(PageChoice {
+                        page_id: s(p, "id"),
+                        page_name: s(p, "name"),
+                        page_token: token,
+                        instagram_id: p["instagram_business_account"]["id"]
+                            .as_str()
+                            .map(String::from),
+                        instagram_username: p["instagram_business_account"]["username"]
+                            .as_str()
+                            .map(String::from),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// Tên hiển thị của hồ sơ Threads.
+pub fn threads_me(token: &str) -> Result<(String, String), PublishError> {
+    let v = get(
+        &agent(None),
+        &format!("{THREADS}/me?fields=id,username"),
+        token,
+    )
+    .map_err(before)?;
+    Ok((s(&v, "id"), s(&v, "username")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graph_errors() {
+        let e = graph_error(400, r#"{"error":{"message":"Invalid","code":100}}"#);
+        assert!(!e.transient);
+        assert!(before(e.clone()).definitive);
+        assert!(after(e).definitive);
+        let e = graph_error(400, r#"{"error":{"message":"Rate","code":4}}"#);
+        assert!(before(e.clone()).transient);
+        assert!(
+            !after(e.clone()).definitive && !after(e).transient,
+            "sau mốc: cần xem lại"
+        );
+        let e = graph_error(401, r#"{"error":{"message":"Expired","code":190}}"#);
+        assert_eq!(before(e).code, "auth_expired");
+        assert!(graph_error(502, "rác").transient);
+        assert!(graph_error(400, r#"{"error":{"code":9007,"is_transient":true}}"#).transient);
+    }
+
+    #[test]
+    fn tokens_never_in_debug() {
+        let t = StoredToken {
+            token: "EAAsecret".into(),
+            expires_at: None,
+        };
+        assert!(!format!("{t:?}").contains("EAAsecret"));
+        let p = PageChoice {
+            page_id: "1".into(),
+            page_name: "P".into(),
+            page_token: "EAAsecret".into(),
+            instagram_id: None,
+            instagram_username: None,
+        };
+        assert!(!format!("{p:?}").contains("EAAsecret"));
+        assert!(!serde_json::to_string(&p).unwrap().contains("EAAsecret"));
+    }
+}

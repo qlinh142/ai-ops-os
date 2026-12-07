@@ -1,0 +1,9 @@
+# Cấu hình gitleaks: dùng toàn bộ luật mặc định, chỉ bỏ qua file khóa phụ thuộc.
+# Cargo.lock chỉ chứa tên gói và checksum công khai; tên gói "crypto_secretbox"
+# làm luật generic-api-key báo nhầm. Không thêm đường dẫn nào khác vào đây.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "File khóa phụ thuộc (tên gói, checksum công khai)"
+paths = ['''(^|/)Cargo\.lock$''']

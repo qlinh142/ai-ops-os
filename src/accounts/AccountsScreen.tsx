@@ -1,19 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { PLATFORMS, PLATFORM_NAME, api, errorText, shortTime, type AccountsView, type Platform } from "../lib/api";
+import { PLATFORMS, PLATFORM_NAME, api, errorText, shortTime, type AccountsView, type PageView, type Platform } from "../lib/api";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; view: AccountsView };
 
-const LATER: Partial<Record<Platform, string>> = {
-  facebook: "Có ở bản 0.0.5",
-  instagram: "Có ở bản 0.0.5",
-  threads: "Có ở bản 0.0.5",
+const HINT: Record<Platform, string> = {
+  facebook: "Đăng nhập Facebook rồi chọn Page. Instagram chuyên nghiệp gắn với Page được kết nối cùng lúc.",
+  instagram: "Kết nối qua nút Kết nối Facebook: chọn Page có gắn tài khoản Instagram chuyên nghiệp.",
+  threads: "Đăng nhập Threads trên trang của Threads.",
+  youtube: "Đăng nhập Google, chọn tài khoản có kênh YouTube.",
+};
+
+const WAITING: Record<"youtube" | "meta" | "threads", string> = {
+  youtube: "Đã mở trang đăng nhập Google trên trình duyệt. Chọn tài khoản có kênh YouTube và bấm Cho phép (nếu thấy cảnh báo “Google chưa xác minh ứng dụng”, bấm Nâng cao rồi Tiếp tục).",
+  meta: "Đã mở trang đăng nhập Facebook trên trình duyệt. Đăng nhập, chọn Page (và Instagram) muốn cho phép rồi bấm Lưu.",
+  threads: "Đã mở trang đăng nhập Threads trên trình duyệt. Đăng nhập và bấm Cho phép.",
 };
 
 /** P-040 Tài khoản: kết nối mỗi nền tảng một tài khoản. Đăng nhập trên trang chính thức, phần mềm không hỏi mật khẩu. */
 export function AccountsScreen() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"youtube" | "meta" | "threads" | null>(null);
+  const [pages, setPages] = useState<PageView[] | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
 
@@ -29,17 +37,38 @@ export function AccountsScreen() {
     void reload();
   }, [reload]);
 
-  async function connectYoutube() {
-    setBusy(true);
+  async function connect(kind: "youtube" | "meta" | "threads") {
+    setBusy(kind);
     setMessage(null);
+    setPages(null);
     try {
-      const acc = await api.connectYoutube();
-      setMessage({ ok: true, text: `Đã kết nối kênh ${acc.display_name}.` });
+      if (kind === "youtube") {
+        const acc = await api.connectYoutube();
+        setMessage({ ok: true, text: `Đã kết nối kênh ${acc.display_name}.` });
+      } else if (kind === "threads") {
+        const acc = await api.connectThreads();
+        setMessage({ ok: true, text: `Đã kết nối Threads ${acc.display_name}.` });
+      } else {
+        const list = await api.connectMeta();
+        if (list.length === 1 && list[0]) await choose(list[0].page_id);
+        else setPages(list);
+      }
       await reload();
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  async function choose(pageId: string) {
+    setPages(null);
+    try {
+      const saved = await api.choosePage(pageId);
+      setMessage({ ok: true, text: `Đã kết nối ${saved.map((a) => a.display_name).join(" và ")}.` });
+      await reload();
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) });
     }
   }
 
@@ -68,15 +97,37 @@ export function AccountsScreen() {
     );
   }
 
-  const { accounts, youtube_ready } = load.view;
+  const { accounts, youtube_ready, meta_ready } = load.view;
+  const ready: Record<Platform, boolean> = { youtube: youtube_ready, facebook: meta_ready, instagram: meta_ready, threads: meta_ready };
+  const action: Record<Platform, { kind: "youtube" | "meta" | "threads"; label: string } | null> = {
+    youtube: { kind: "youtube", label: "Kết nối YouTube" },
+    facebook: { kind: "meta", label: "Kết nối Facebook" },
+    instagram: null,
+    threads: { kind: "threads", label: "Kết nối Threads" },
+  };
   return (
     <section>
       <h1 className="text-2xl font-bold">Tài khoản</h1>
       <p className="mt-1 text-mute">Mỗi nền tảng kết nối một tài khoản. Bạn đăng nhập trên trang của nền tảng, phần mềm không bao giờ hỏi mật khẩu.</p>
       {busy && (
         <p role="status" className="mt-3 rounded-lg bg-brand-soft p-3 text-sm">
-          Đã mở trang đăng nhập Google trên trình duyệt. Chọn tài khoản có kênh YouTube và bấm Cho phép (nếu thấy cảnh báo “Google chưa xác minh ứng dụng”, bấm Nâng cao rồi Tiếp tục). Phần mềm chờ tối đa 5 phút.
+          {WAITING[busy]} Phần mềm chờ tối đa 5 phút.
         </p>
+      )}
+      {pages && (
+        <div className="mt-3 rounded-card border border-brand bg-surface p-4">
+          <p className="font-semibold">Chọn Page để đăng bài</p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {pages.map((p) => (
+              <li key={p.page_id}>
+                <button className="min-h-11 w-full rounded-lg border border-line px-3 text-left hover:border-brand" onClick={() => void choose(p.page_id)}>
+                  <span className="font-semibold">{p.page_name}</span>
+                  <span className="ml-2 text-sm text-mute">{p.instagram_username ? `kèm Instagram @${p.instagram_username}` : "chưa gắn Instagram"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {message && (
         <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-lg p-3 text-sm ${message.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
@@ -116,16 +167,20 @@ export function AccountsScreen() {
                     </button>
                   )}
                 </>
-              ) : p === "youtube" ? (
-                youtube_ready ? (
-                  <button className="mt-3 min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-60" disabled={busy} onClick={() => void connectYoutube()}>
-                    {busy ? "Đang chờ đăng nhập…" : "Kết nối YouTube"}
-                  </button>
-                ) : (
-                  <p className="mt-2 text-sm text-mute">Bản này chưa gắn mã ứng dụng Google. Cài bản phát hành mới nhất để kết nối.</p>
-                )
               ) : (
-                <p className="mt-2 text-sm text-mute">{LATER[p]}</p>
+                <>
+                  <p className="mt-2 text-sm text-mute">{HINT[p]}</p>
+                  {(() => {
+                    const act = action[p];
+                    if (!act) return null;
+                    if (!ready[p]) return <p className="mt-2 text-sm text-mute">Bản này chưa gắn cấu hình kết nối. Cài bản phát hành mới nhất.</p>;
+                    return (
+                      <button className="mt-3 min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-60" disabled={busy !== null} onClick={() => void connect(act.kind)}>
+                        {busy === act.kind ? "Đang chờ đăng nhập…" : act.label}
+                      </button>
+                    );
+                  })()}
+                </>
               )}
             </li>
           );
