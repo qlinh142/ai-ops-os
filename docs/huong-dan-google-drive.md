@@ -1,6 +1,6 @@
 # Hướng dẫn: caption và video từ Google Drive (bản 0.0.7)
 
-Bạn để **video hoàn chỉnh** và **file caption** trong một thư mục Google Drive. Phần mềm tự tìm file caption, tải video về máy và tạo bài nháp ở màn **Soạn bài**. Bạn chỉ dán đúng **1 link thư mục**. Không cần tải video bằng tay, không cần Google Drive for desktop.
+Bạn để **video hoàn chỉnh** trong một thư mục Google Drive và ghi caption trong một **file caption** (Excel `.xlsx` hoặc Google Sheet). Trong phần mềm, bạn dán **link file caption** (đổi được khi cần) và **link thư mục video** (dán một lần, cố định). Phần mềm đọc caption, tải video về máy và tạo bài nháp ở màn **Soạn bài**. Không cần tải video bằng tay, không cần Google Drive for desktop.
 
 ![Quy trình video từ quay đến đăng](hinh/drive/1-quy-trinh.png)
 
@@ -14,8 +14,8 @@ Phần A làm **một lần**. Phần B là việc **hằng ngày**.
 
 ![Thư mục Drive](hinh/drive/2-cau-truc-thu-muc.png)
 
-- Tạo một thư mục, ví dụ `Nàng thử & thích – Video đăng`.
-- Để vào đó **file caption** (file Excel `.xlsx` hoặc Google Sheet) và **các video hoàn chỉnh** (`.mp4`). Video để trong thư mục con cũng được (tối đa 4 tầng).
+- Tạo một thư mục, ví dụ `Nàng thử & thích – Video đăng`, để **các video hoàn chỉnh** (`.mp4`) vào đó. Video để trong thư mục con cũng được (tối đa 4 tầng).
+- File caption (Excel `.xlsx` hoặc Google Sheet) để ở đâu trên Drive cũng được, miễn là đã chia sẻ công khai. Để ngay trong thư mục video là tiện nhất: file mới cũng tự công khai theo.
 - Thêm editor với quyền **Người chỉnh sửa** để họ up video.
 
 ### A2. File caption: các cột
@@ -30,7 +30,7 @@ Phần A làm **một lần**. Phần B là việc **hằng ngày**.
 
 Dòng tiêu đề nằm trong 10 dòng đầu. Tên cột có dấu hay không dấu, hoa hay thường đều được; cột khác (Ghi chú…) được bỏ qua.
 
-Trong thư mục có nhiều file caption thì phần mềm dùng file **sửa gần nhất**, ưu tiên file ở ngoài cùng, và báo tên file đã dùng.
+Nếu bạn để trống ô link file caption, phần mềm tự tìm file caption **sửa gần nhất** trong thư mục video (ưu tiên file ở ngoài cùng) và báo tên file đã dùng.
 
 ### A3. Chia sẻ công khai thư mục
 
@@ -41,6 +41,8 @@ Chỉ làm **một lần ở thư mục này**. File và thư mục con up sau t
 1. Chuột phải vào thư mục, chọn **Chia sẻ**.
 2. Ở **Quyền truy cập chung**, chọn **Bất kỳ ai có đường liên kết**, vai trò **Người xem**. Không chọn "Người chỉnh sửa".
 3. Bấm **Sao chép đường liên kết**.
+
+Lấy link file caption: mở file caption trên Drive rồi chép địa chỉ trên thanh trình duyệt, hoặc chuột phải file → **Chia sẻ → Sao chép đường liên kết**. File caption để ngoài thư mục video thì chia sẻ công khai file đó theo cách trên.
 
 > **Lưu ý:** ai có link thư mục đều xem được video **chưa đăng**. Chỉ gửi link cho người trong team và đừng dán ở nơi công khai. Video cần giữ kín tới giờ đăng thì để ngoài thư mục này.
 
@@ -61,8 +63,9 @@ Mở phần mềm, vào **Soạn bài**, tìm khung **Caption và video từ Goo
 ![Khung Google Drive lúc chưa thiết lập](hinh/drive/4-phan-mem-chua-cai.png)
 
 1. Dán khóa API vào ô **Khóa API Google**, bấm **Lưu khóa**. Khóa được cất trong Windows Credential Manager và không hiện lại.
-2. Dán link thư mục vào **Link thư mục Drive**, bấm **Lưu link**.
-3. Ô **Link file caption riêng** để trống. Chỉ dùng khi file caption là Google Sheet nằm ngoài thư mục.
+2. Dán link file caption vào **Link file caption**. Khi sang file caption mới (ví dụ tháng sau), chỉ cần dán link mới vào ô này.
+3. Dán link thư mục vào **Link thư mục video**. Ô này dán một lần, không cần đổi.
+4. Bấm **Lưu link**.
 
 ![Khung Google Drive đã điền](hinh/drive/5-phan-mem-da-dien.png)
 
@@ -70,7 +73,7 @@ Mở phần mềm, vào **Soạn bài**, tìm khung **Caption và video từ Goo
 
 ## B. Hằng ngày
 
-1. Ghi caption vào file; editor up video vào thư mục với **tên đúng như cột Tên video**.
+1. Ghi caption vào file caption; editor up video vào thư mục video với **tên đúng như cột Tên video**.
 2. Trong phần mềm, bấm **Đồng bộ ngay**. Phần mềm đọc file caption, tải video còn thiếu về `Videos\Content Publisher - Drive` trên máy, rồi tạo hoặc cập nhật bài nháp.
 
 ![Đang tải video](hinh/drive/6-dang-tai.png)

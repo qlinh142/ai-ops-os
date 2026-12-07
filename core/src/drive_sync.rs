@@ -118,12 +118,13 @@ pub fn set_source(conn: &Connection, sheet_link: &str, folder_link: &str) -> Res
             ))
         })
     };
-    let sheet = parse(sheet_link, "file kịch bản")?;
+    let sheet = parse(sheet_link, "file caption")?;
     let folder = parse(folder_link, "thư mục video")?;
     if let Some(l) = Some(sheet_link.trim()).filter(|l| !l.is_empty()) {
-        if !l.contains("docs.google.com/spreadsheets/") {
+        if !l.contains("docs.google.com/spreadsheets/") && !l.contains("/file/d/") {
             return Err(CoreError::Invalid(
-                "link file kịch bản phải là link Google Sheets".into(),
+                "link file caption phải là link Google Sheet hoặc link file .xlsx trên Drive"
+                    .into(),
             ));
         }
     }
@@ -217,7 +218,15 @@ fn read_captions(
     tmp_dir: &Path,
 ) -> Result<(String, Vec<Grid>)> {
     if let Some(id) = sheet_id {
-        return Ok(("Google Sheet".into(), tabs_to_grids(api.read_sheet(id)?)));
+        // Link file caption dán riêng: có thể là Google Sheet hoặc file .xlsx trên Drive.
+        let file = api.file_info(id)?;
+        if !gdrive::is_caption_file(&file) {
+            return Err(CoreError::Invalid(format!(
+                "\"{}\" không phải Google Sheet hay file .xlsx",
+                file.name
+            )));
+        }
+        return read_caption_file(api, &file, tmp_dir);
     }
     let mut files: Vec<&(String, DriveFile)> = listing
         .iter()
@@ -235,6 +244,14 @@ fn read_captions(
             "không thấy file caption (Google Sheet hoặc .xlsx) trong thư mục Drive".into(),
         )
     })?;
+    read_caption_file(api, file, tmp_dir)
+}
+
+fn read_caption_file(
+    api: &dyn DriveApi,
+    file: &DriveFile,
+    tmp_dir: &Path,
+) -> Result<(String, Vec<Grid>)> {
     if file.mime_type == gdrive::SHEET_MIME {
         return Ok((file.name.clone(), tabs_to_grids(api.read_sheet(&file.id)?)));
     }

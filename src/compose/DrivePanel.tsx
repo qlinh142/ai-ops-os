@@ -144,14 +144,14 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
           )}
 
           <label className="grid gap-1">
-            <span className="font-semibold">Link thư mục Drive</span>
-            <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
-            <span className="text-mute">Thư mục chứa video hoàn chỉnh và file caption (Google Sheet hoặc .xlsx). Phần mềm tự tìm file caption mới nhất và ghép video theo cột Tên video.</span>
+            <span className="font-semibold">Link file caption</span>
+            <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="Link Google Sheet hoặc file .xlsx trên Drive" />
+            <span className="text-mute">Đổi khi cần (ví dụ file caption tháng mới). Để trống thì phần mềm tự tìm file caption mới nhất trong thư mục video.</span>
           </label>
           <label className="grid gap-1">
-            <span className="font-semibold">Link file caption riêng (không bắt buộc)</span>
-            <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
-            <span className="text-mute">Chỉ cần khi file caption là Google Sheet nằm ngoài thư mục trên.</span>
+            <span className="font-semibold">Link thư mục video</span>
+            <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
+            <span className="text-mute">Thư mục chứa video hoàn chỉnh, dán một lần. Phần mềm ghép video theo cột Tên video trong file caption.</span>
           </label>
           {linksChanged && (
             <p>

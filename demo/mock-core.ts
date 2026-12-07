@@ -213,7 +213,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "drive_set_source": {
         const s = String(args.sheetLink).trim();
         const f = String(args.folderLink).trim();
-        if (s && !s.includes("docs.google.com/spreadsheets/")) throw "Dữ liệu không hợp lệ: link file kịch bản phải là link Google Sheets.";
+        if (s && !s.includes("docs.google.com/spreadsheets/") && !s.includes("/file/d/")) throw "Dữ liệu không hợp lệ: link file caption phải là link Google Sheet hoặc file .xlsx trên Drive.";
         driveSheet = s ? idOf(s) : null;
         driveFolder = f ? idOf(f) : null;
         return null;

@@ -33,14 +33,14 @@ h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}.sub{color:var(--mute);mar
 
 <section id="quy-trinh">
 <h1>Quy trình video: từ quay đến đăng</h1>
-<p class="sub">Một thư mục Drive chứa video hoàn chỉnh và file caption. Phần mềm chỉ đọc, không sửa gì trên Drive.</p>
+<p class="sub">Dán link file caption (đổi khi cần) và link thư mục video (cố định). Phần mềm chỉ đọc, không sửa gì trên Drive.</p>
 <div class="legend"><span><b style="background:var(--youb)"></b>Bạn làm</span><span><b style="background:var(--edb)"></b>Editor làm</span><span><b style="background:var(--sysb)"></b>Phần mềm tự làm</span></div>
 <div class="row">
- <div class="card you"><div class="n">1<span class="who">Bạn</span></div><h3>Ghi caption vào file</h3><ul><li>File Excel hoặc Google Sheet trong thư mục</li><li>Mỗi video một dòng: Tên video, Caption, Hashtag, Title</li></ul></div>
+ <div class="card you"><div class="n">1<span class="who">Bạn</span></div><h3>Ghi caption vào file</h3><ul><li>File Excel hoặc Google Sheet trên Drive</li><li>Mỗi video một dòng: Tên video, Caption, Hashtag, Title</li></ul></div>
  <div class="arr">→</div>
- <div class="card ed"><div class="n">2<span class="who">Editor</span></div><h3>Up video hoàn chỉnh</h3><ul><li>Vào cùng thư mục (hoặc thư mục con)</li><li>Tên file trùng cột <b>Tên video</b></li></ul></div>
+ <div class="card ed"><div class="n">2<span class="who">Editor</span></div><h3>Up video hoàn chỉnh</h3><ul><li>Vào thư mục video (hoặc thư mục con)</li><li>Tên file trùng cột <b>Tên video</b></li></ul></div>
  <div class="arr">→</div>
- <div class="card sys"><div class="n">3<span class="who">Phần mềm</span></div><h3>Đồng bộ</h3><ul><li>Tìm file caption mới nhất</li><li>Tải video còn thiếu về máy</li><li>Nối hashtag vào caption, tạo bài nháp</li></ul></div>
+ <div class="card sys"><div class="n">3<span class="who">Phần mềm</span></div><h3>Đồng bộ</h3><ul><li>Đọc file caption theo link</li><li>Tải video còn thiếu về máy</li><li>Nối hashtag vào caption, tạo bài nháp</li></ul></div>
  <div class="arr">→</div>
  <div class="card you"><div class="n">4<span class="who">Bạn</span></div><h3>Duyệt và đăng</h3><ul><li>Sửa chỗ báo đỏ (Threads 500 ký tự, Instagram 5 hashtag)</li><li>Đưa vào Hàng đợi</li></ul></div>
 </div>
@@ -48,17 +48,17 @@ h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}.sub{color:var(--mute);mar
 
 <section id="thu-muc">
 <h1>Thư mục Drive</h1>
-<p class="sub">Chia sẻ công khai <b>một lần ở thư mục này</b>: file và thư mục con up sau tự công khai theo. Dán đúng 1 link thư mục vào phần mềm.</p>
+<p class="sub">Chia sẻ công khai <b>một lần ở thư mục này</b>: file và thư mục con up sau tự công khai theo. Dán link thư mục này một lần vào phần mềm.</p>
 <div class="tree">
 <div class="f">📁 Nàng thử &amp; thích – Video đăng <span class="tag t-sys">chia sẻ: Bất kỳ ai có liên kết · Người xem</span></div>
-<div class="i1">📊 caption.xlsx <span class="m">(hoặc Google Sheet) · cột: Tên video, Caption, Hashtag, Title</span> <span class="tag t-ok">phần mềm tự tìm</span></div>
+<div class="i1">📊 caption.xlsx <span class="m">(hoặc Google Sheet) · cột: Tên video, Caption, Hashtag, Title</span> <span class="tag t-ok">dán link vào phần mềm, đổi khi cần</span></div>
 <div class="i1">🎬 Ruza.mp4</div>
 <div class="i1">🎬 Daruma Shabu Shabu.mp4</div>
 <div class="i1 f">📁 Tháng 12 <span class="m">thư mục con cũng được đọc</span></div>
 <div class="i2">🎬 Matrix Event.mp4</div>
 <div class="i2">🎬 Serum matrix.mp4</div>
 </div>
-<div class="note">Ai có link thư mục đều xem được video <b>chưa đăng</b>. Chỉ gửi link cho người trong team, đừng dán ở nơi công khai. Nhiều file caption thì phần mềm dùng file sửa gần nhất (ưu tiên file ở thư mục ngoài cùng). Nếu có thư mục con tên "Edit", phần mềm chỉ lấy video trong "Edit".</div>
+<div class="note">Ai có link thư mục đều xem được video <b>chưa đăng</b>. Chỉ gửi link cho người trong team, đừng dán ở nơi công khai. Ô link file caption để trống thì phần mềm tự dùng file caption sửa gần nhất trong thư mục. Nếu có thư mục con tên "Edit", phần mềm chỉ lấy video trong "Edit".</div>
 </section>
 
 <section id="chia-se">
@@ -75,7 +75,7 @@ h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}.sub{color:var(--mute);mar
    <div class="small">Không chọn "Người chỉnh sửa".</div></div></div>
  <div class="step"><div class="n">BƯỚC 3</div><h3>Sao chép đường liên kết</h3>
   <div class="mock"><span class="btn hl">🔗 Sao chép đường liên kết</span>&nbsp;<span class="btn">Xong</span>
-   <div class="small">Dán link vào ô "Link thư mục Drive" của phần mềm.</div></div></div>
+   <div class="small">Link thư mục dán vào ô "Link thư mục video"; link file caption dán vào ô "Link file caption".</div></div></div>
 </div>
 </section>
 </body></html>

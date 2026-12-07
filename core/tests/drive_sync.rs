@@ -90,6 +90,11 @@ impl DriveApi for FakeGoogle {
     }
     fn file_info(&self, id: &str) -> Result<DriveFile> {
         match id {
+            "1SheetSheetSheetSheetSheet00" => Ok(file(
+                id,
+                "Kịch bản chung",
+                "application/vnd.google-apps.spreadsheet",
+            )),
             ID_RUZA => Ok(file(id, "Ruza.mp4", "video/mp4")),
             ID_PDF => Ok(file(id, "brief.pdf", "application/pdf")),
             _ => Err(CoreError::Invalid("Không mở được link (mã 404)".into())),
@@ -302,4 +307,59 @@ fn one_folder_with_videos_and_excel() {
         .find(|d| d.caption.starts_with("Matrix"))
         .unwrap();
     assert_eq!(matrix.caption, "Matrix event\n\n#matrix");
+}
+
+/// Dán link file caption .xlsx riêng (đổi được) cùng link thư mục video cố định.
+#[test]
+fn caption_link_to_xlsx_on_drive() {
+    struct XlsxLink;
+    impl DriveApi for XlsxLink {
+        fn read_sheet(&self, _: &str) -> Result<Vec<Tab>> {
+            panic!("file .xlsx không đọc qua Sheets API")
+        }
+        fn file_info(&self, id: &str) -> Result<DriveFile> {
+            assert_eq!(id, "1XlsxXlsxXlsxXlsxXlsx000");
+            Ok(file(
+                id,
+                "caption thang 12.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ))
+        }
+        fn list_files(&self, _: &str) -> Result<Vec<(String, DriveFile)>> {
+            Ok(vec![(
+                String::new(),
+                file(ID_RUZA, "Ruza.mp4", "video/mp4"),
+            )])
+        }
+        fn download(&self, f: &DriveFile, dest: &Path, _: &mut dyn FnMut(u64, u64)) -> Result<()> {
+            std::fs::copy(if f.name.ends_with(".xlsx") { XLSX } else { MP4 }, dest)?;
+            Ok(())
+        }
+    }
+    let conn = common::mem();
+    // Mở .xlsx trên Drive bằng trình duyệt cho ra link docs.google.com/spreadsheets/d/<mã>/edit?rtpof=true
+    drive_sync::set_source(
+        &conn,
+        "https://docs.google.com/spreadsheets/d/1XlsxXlsxXlsxXlsxXlsx000/edit?usp=sharing&ouid=1&rtpof=true&sd=true",
+        "https://drive.google.com/drive/folders/1FolderFolderFolderFolder00",
+    )
+    .unwrap();
+    assert!(drive_sync::set_source(
+        &conn,
+        "https://drive.google.com/file/d/1XlsxXlsxXlsxXlsxXlsx000/view",
+        ""
+    )
+    .is_ok());
+    drive_sync::set_source(
+        &conn,
+        "https://drive.google.com/file/d/1XlsxXlsxXlsxXlsxXlsx000/view?usp=sharing",
+        "https://drive.google.com/drive/folders/1FolderFolderFolderFolder00",
+    )
+    .unwrap();
+    let db = Mutex::new(conn);
+    let dir = tempfile::tempdir().unwrap();
+    let r = drive_sync::sync(&db, &XlsxLink, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(r.import.file_name, "caption thang 12.xlsx");
+    assert_eq!(r.downloaded, vec!["Ruza.mp4".to_string()]);
+    assert_eq!(r.import.created, 1);
 }
