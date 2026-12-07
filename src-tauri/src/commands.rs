@@ -19,7 +19,7 @@ use crate::hello::{self, HelloResult};
 use crate::AppState;
 
 #[derive(Debug, Serialize)]
-pub struct CommandError(String);
+pub struct CommandError(pub(crate) String);
 
 impl From<CoreError> for CommandError {
     fn from(e: CoreError) -> Self {
@@ -38,20 +38,20 @@ impl From<CoreError> for CommandError {
     }
 }
 
-type CmdResult<T> = Result<T, CommandError>;
+pub(crate) type CmdResult<T> = Result<T, CommandError>;
 
 fn busy() -> CommandError {
     CommandError("Cơ sở dữ liệu bị khóa do lỗi trước đó. Hãy khởi động lại phần mềm.".into())
 }
 
-fn lock<'a>(
+pub(crate) fn lock<'a>(
     state: &'a State<'_, AppState>,
 ) -> CmdResult<std::sync::MutexGuard<'a, ai_ops_core::db::Connection>> {
     state.db.lock().map_err(|_| busy())
 }
 
 /// Lệnh nào đọc hoặc đổi dữ liệu đều phải qua đây: chưa mở khóa bằng Windows Hello thì từ chối.
-fn require_unlocked(state: &State<'_, AppState>) -> CmdResult<()> {
+pub(crate) fn require_unlocked(state: &State<'_, AppState>) -> CmdResult<()> {
     if state.unlocked.load(Ordering::SeqCst) {
         Ok(())
     } else {
@@ -100,7 +100,7 @@ fn pin_input(s: &str) -> CmdResult<()> {
 }
 
 /// Băm Argon2 tốn vài chục mili giây nên chạy ngoài luồng giao diện.
-async fn with_db<T: Send + 'static>(
+pub(crate) async fn with_db<T: Send + 'static>(
     state: &State<'_, AppState>,
     f: impl FnOnce(&mut ai_ops_core::db::Connection) -> ai_ops_core::Result<T> + Send + 'static,
 ) -> CmdResult<T> {
@@ -310,7 +310,7 @@ pub fn autostart_set(
     Ok(al.is_enabled().unwrap_or(enabled))
 }
 
-fn uuid_like(s: &str) -> bool {
+pub(crate) fn uuid_like(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
@@ -481,7 +481,7 @@ pub struct DraftCheck {
     suggested_title: Option<String>,
 }
 
-fn id_ok(id: &str) -> CmdResult<()> {
+pub(crate) fn id_ok(id: &str) -> CmdResult<()> {
     if uuid_like(id) {
         Ok(())
     } else {

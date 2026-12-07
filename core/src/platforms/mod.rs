@@ -2,6 +2,7 @@
 //! Adapter không đụng DB và không đổi trạng thái: nó báo tiến độ qua `Progress`, scheduler ghi DB.
 
 pub mod fake;
+pub mod youtube;
 
 use serde::Serialize;
 
@@ -99,4 +100,12 @@ pub trait Progress {
 
 pub trait Publisher: Send + Sync {
     fn publish(&self, job: &Job, progress: &mut dyn Progress) -> Result<Published, PublishError>;
+}
+
+/// Kho bí mật của máy (Windows Credential Manager, do vỏ cài). Lõi không biết nơi lưu thật.
+/// Giá trị là token: không log, không trả qua lệnh Tauri, không ghi DB (CLAUDE.md luật 6).
+pub trait SecretStore: Send + Sync {
+    fn get(&self, key: &str) -> crate::Result<Option<String>>;
+    fn set(&self, key: &str, value: &str) -> crate::Result<()>;
+    fn delete(&self, key: &str) -> crate::Result<()>;
 }

@@ -21,6 +21,8 @@ base64 = "0.22"
 semver = "1"
 calamine = { version = "0.39", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+ureq = { version = "3.6.0", default-features = false, features = ["json", "native-tls"] }
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"

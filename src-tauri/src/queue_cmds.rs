@@ -1,0 +1,176 @@
+//! Lệnh Tauri cho Hàng đợi và Tài khoản. Kiểm đầu vào rồi gọi lõi; không trả token (TEST-PLAN P0 mục 8).
+
+use ai_ops_core::accounts::{self, Account};
+use ai_ops_core::queue::{self, Item};
+use serde::Serialize;
+use tauri::State;
+
+use crate::commands::{id_ok, lock, require_unlocked, with_db, CmdResult, CommandError};
+use crate::AppState;
+
+fn now() -> time::OffsetDateTime {
+    time::OffsetDateTime::now_utc()
+}
+
+fn time_ok(at: &Option<String>) -> CmdResult<()> {
+    match at {
+        Some(a) if a.len() > 40 => Err(CommandError("Giờ đăng không hợp lệ.".into())),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Serialize)]
+pub struct AccountsView {
+    accounts: Vec<Account>,
+    /// Bản dựng có mã ứng dụng Google chưa (không có thì nút Kết nối YouTube tắt).
+    youtube_ready: bool,
+}
+
+#[tauri::command]
+pub fn accounts_list(state: State<'_, AppState>) -> CmdResult<AccountsView> {
+    require_unlocked(&state)?;
+    let conn = lock(&state)?;
+    Ok(AccountsView {
+        accounts: accounts::list(&conn)?,
+        youtube_ready: crate::publishing::google_app().is_some(),
+    })
+}
+
+/// Mở trình duyệt đăng nhập Google; trả tài khoản khi xong (chờ tối đa 5 phút).
+#[tauri::command]
+pub async fn account_connect_youtube(state: State<'_, AppState>) -> CmdResult<Account> {
+    require_unlocked(&state)?;
+    let db = state.db.clone();
+    let secrets = state.secrets.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::publishing::connect_youtube(&db, secrets.as_ref())
+    })
+    .await
+    .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+    .map_err(CommandError)
+}
+
+#[tauri::command]
+pub fn account_disconnect(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&id)?;
+    let key = {
+        let conn = lock(&state)?;
+        accounts::disable(&conn, &id)?
+    };
+    state.secrets.delete(&key)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn queue_list(state: State<'_, AppState>) -> CmdResult<Vec<Item>> {
+    require_unlocked(&state)?;
+    let conn = lock(&state)?;
+    Ok(queue::list(&conn, now())?)
+}
+
+#[tauri::command]
+pub async fn queue_schedule(
+    state: State<'_, AppState>,
+    post_id: String,
+    at: Option<String>,
+    youtube_privacy: Option<String>,
+) -> CmdResult<usize> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    time_ok(&at)?;
+    with_db(&state, move |c| {
+        queue::schedule(
+            c,
+            &post_id,
+            at.as_deref(),
+            youtube_privacy.as_deref(),
+            now(),
+        )
+        .map(|v| v.len())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn queue_cancel(state: State<'_, AppState>, post_id: String) -> CmdResult<usize> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    with_db(&state, move |c| queue::cancel(c, &post_id)).await
+}
+
+#[tauri::command]
+pub async fn queue_reschedule(
+    state: State<'_, AppState>,
+    target_id: String,
+    at: String,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&target_id)?;
+    time_ok(&Some(at.clone()))?;
+    with_db(&state, move |c| {
+        queue::reschedule(c, &target_id, &at, now())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn queue_retry(
+    state: State<'_, AppState>,
+    target_id: String,
+    at: Option<String>,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&target_id)?;
+    time_ok(&at)?;
+    with_db(&state, move |c| {
+        queue::retry(c, &target_id, at.as_deref(), now())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn queue_review_published(
+    state: State<'_, AppState>,
+    target_id: String,
+    url: String,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&target_id)?;
+    if url.len() > 500 {
+        return Err(CommandError("Địa chỉ bài quá dài.".into()));
+    }
+    with_db(&state, move |c| {
+        queue::review_published(c, &target_id, &url)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn queue_review_not_published(
+    state: State<'_, AppState>,
+    target_id: String,
+    at: Option<String>,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&target_id)?;
+    time_ok(&at)?;
+    with_db(&state, move |c| {
+        queue::review_not_published(c, &target_id, at.as_deref(), now())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn queue_paused(state: State<'_, AppState>) -> CmdResult<bool> {
+    require_unlocked(&state)?;
+    let conn = lock(&state)?;
+    Ok(queue::paused(&conn)?)
+}
+
+#[tauri::command]
+pub fn queue_set_paused(state: State<'_, AppState>, paused: bool) -> CmdResult<bool> {
+    require_unlocked(&state)?;
+    let conn = lock(&state)?;
+    Ok(queue::set_paused(&conn, paused)?)
+}
