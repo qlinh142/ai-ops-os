@@ -109,6 +109,23 @@ fn spawn_daily_backup(db: Arc<Mutex<Connection>>, dir: PathBuf) {
     });
 }
 
+/// P-014: file Excel caption đã chọn có đổi thì nhập lại (kiểm lúc mở và mỗi 10 phút).
+fn spawn_excel_watch(db: Arc<Mutex<Connection>>) {
+    std::thread::spawn(move || loop {
+        if let Ok(mut conn) = db.lock() {
+            match ai_ops_core::excel::auto_import(&mut conn) {
+                Ok(Some(r)) => eprintln!(
+                    "đã nhập lại Excel caption: {} mới, {} cập nhật",
+                    r.created, r.updated
+                ),
+                Ok(None) => {}
+                Err(e) => eprintln!("nhập Excel caption thất bại: {e}"),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(600));
+    });
+}
+
 pub fn run() {
     tauri::Builder::default()
         // Một phiên duy nhất (D-103): mở lần hai thì đưa cửa sổ cũ lên, không chạy thêm scheduler.
@@ -130,6 +147,7 @@ pub fn run() {
             let handle = app.handle().clone();
             init_autostart(&handle, &db);
             spawn_daily_backup(db.clone(), dir.join("backups"));
+            spawn_excel_watch(db.clone());
             app.manage(AppState {
                 db,
                 data_dir: dir,
@@ -169,6 +187,15 @@ pub fn run() {
             commands::autostart_status,
             commands::autostart_set,
             commands::update_scan,
+            commands::compose_check,
+            commands::compose_list,
+            commands::compose_create,
+            commands::compose_update,
+            commands::compose_delete,
+            commands::excel_source,
+            commands::excel_choose,
+            commands::excel_reimport,
+            commands::excel_save_template,
             commands::update_check_file,
             commands::update_install,
         ])

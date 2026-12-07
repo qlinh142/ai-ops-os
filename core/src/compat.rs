@@ -5,13 +5,53 @@ use serde::Serialize;
 
 use crate::limits;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Platform {
     Facebook,
     Instagram,
     Threads,
     Youtube,
+}
+
+impl Platform {
+    pub const ALL: [Platform; 4] = [
+        Platform::Facebook,
+        Platform::Instagram,
+        Platform::Threads,
+        Platform::Youtube,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Platform::Facebook => "facebook",
+            Platform::Instagram => "instagram",
+            Platform::Threads => "threads",
+            Platform::Youtube => "youtube",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Platform::Facebook => "Facebook",
+            Platform::Instagram => "Instagram",
+            Platform::Threads => "Threads",
+            Platform::Youtube => "YouTube",
+        }
+    }
+
+    /// Nhận tên nền tảng người dùng gõ (Excel): không phân biệt hoa thường, chấp nhận vài cách viết tắt.
+    pub fn parse_loose(s: &str) -> Option<Platform> {
+        match s.trim().to_lowercase().as_str() {
+            "facebook" | "fb" | "face" => Some(Platform::Facebook),
+            "instagram" | "ig" | "insta" => Some(Platform::Instagram),
+            "threads" | "thread" => Some(Platform::Threads),
+            "youtube" | "yt" | "youtube shorts" | "shorts" => Some(Platform::Youtube),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

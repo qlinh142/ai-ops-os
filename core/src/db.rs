@@ -18,6 +18,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0003_app_lock",
         include_str!("../migrations/0003_app_lock.sql"),
     ),
+    (
+        "0004_compose",
+        include_str!("../migrations/0004_compose.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

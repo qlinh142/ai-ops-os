@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { attemptText, backupLabel, updateBlockText } from "./api";
+import { attemptText, backupLabel, isoToLocalInput, localInputToIso, updateBlockText } from "./api";
 
 describe("backupLabel", () => {
   it("đổi giờ UTC trong tên file sang giờ Việt Nam", () => {
@@ -32,5 +32,14 @@ describe("updateBlockText", () => {
   it("chặn khi đang đăng hoặc sắp đăng", () => {
     expect(updateBlockText({ kind: "publishing", count: 2 })).toContain("2 bài đang đăng");
     expect(updateBlockText({ kind: "scheduled_soon", count: 1 })).toContain("15 phút");
+  });
+});
+
+describe("giờ Việt Nam ↔ UTC", () => {
+  it("đổi qua lại", () => {
+    expect(localInputToIso("2026-12-07T08:30")).toBe("2026-12-07T01:30:00Z");
+    expect(isoToLocalInput("2026-12-07T01:30:00Z")).toBe("2026-12-07T08:30");
+    expect(localInputToIso("")).toBeNull();
+    expect(isoToLocalInput(null)).toBe("");
   });
 });

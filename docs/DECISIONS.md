@@ -45,8 +45,9 @@ Mô hình B thay một phần các ADR-V1 bên dưới. ADR-V1 nào bị thay th
 ### ADR-B-07 · Lịch do phần mềm giữ, lịch phía nền tảng để dành
 - **Lựa chọn:** v0.0 giữ ADR-V1-04 (phần mềm tự đăng đúng giờ cả 4 nền tảng). Giao lịch cho Facebook/YouTube giữ (để đăng được khi máy tắt) là tùy chọn sau, khi thấy cần.
 
-### ADR-B-08 · Khóa bí mật Meta ở hàm đổi mã không lưu trạng thái (giả định, chờ chốt câu hỏi 8)
+### ADR-B-08 · Khóa bí mật Meta ở hàm đổi mã không lưu trạng thái (chốt 07/12: Firebase trước, chuyển được)
 - **Lựa chọn:** hàm cloud nhỏ giữ App Secret, chỉ đổi mã lấy token dài hạn, mã hóa token bằng khóa công khai tạm do phần mềm sinh cho lần đăng nhập đó rồi trả về qua loopback. Không lưu token, không có DB. Chi tiết `ARCHITECTURE.md` mục 5, rủi ro và cách phòng ở `SECURITY.md`.
+- **Chốt 07/12/2026:** chủ dự án chọn "Hàm đổi mã trên cloud", chạy trước trên Firebase Functions (gói Blaze, phải gắn thẻ, đặt cảnh báo ngân sách thấp), sau có thể chuyển sang nơi khác như Cloudflare Workers (gói miễn phí không cần thẻ). Code hàm viết dạng dùng chung được cho cả hai. Chuyển nơi chạy = đưa code lên nơi mới, chép App Secret vào secret ở đó, sửa redirect URI trong Meta App, phát hành bản phần mềm có địa chỉ hàm mới; token đã cấp nằm trên máy người dùng nên không phải kết nối lại. App Secret chỉ nằm trong secret của hàm, không vào repo, bộ cài hay máy người dùng.
 - **Phương án thay thế:** mỗi người tự tạo Meta App (không cần cloud, khó dùng).
 - **Cần kiểm khi làm:** Meta chấp nhận redirect URI là địa chỉ HTTPS của hàm; Threads dùng cùng cơ chế với endpoint riêng.
 
