@@ -51,6 +51,11 @@ Mô hình B thay một phần các ADR-V1 bên dưới. ADR-V1 nào bị thay th
 - **Phương án thay thế:** mỗi người tự tạo Meta App (không cần cloud, khó dùng).
 - **Cần kiểm khi làm:** Meta chấp nhận redirect URI là địa chỉ HTTPS của hàm; Threads dùng cùng cơ chế với endpoint riêng.
 
+### ADR-B-10 · Kết nối YouTube trước, gộp với Hàng đợi trong 0.0.4 (07/12/2026)
+- **Lựa chọn:** Hàng đợi cần tài khoản đã kết nối mới đặt lịch được, nên 0.0.4 gồm Hàng đợi + YouTube; Facebook/Instagram/Threads (cần hàm đổi mã) sang 0.0.5. Gọi HTTP bằng `ureq` 3 (chặn, nhẹ) với TLS của Windows (schannel, dùng kho chứng chỉ của máy, chạy được sau proxy công ty); không thêm runtime async. Kho bí mật qua crate `keyring` (Windows Credential Manager). Mở trình duyệt bằng crate `open` từ phía Rust, không mở thêm quyền trong capabilities.
+- **Phát hành:** workflow Phát hành bỏ qua nếu thiếu secret `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, để không ra bản không kết nối được YouTube.
+- **Hạn chế còn lại:** chưa tiếp tục phiên tải lên dở sau khi mất mạng (đang chuyển `needs_review`); YouTube giới hạn `videos.insert` 100 lần/ngày theo mặc định, tính riêng với 10.000 đơn vị cho các lệnh khác ([Quota calculator](https://developers.google.com/youtube/v3/determine_quota_cost), kiểm 07/12/2026), đủ dùng cho một kênh.
+
 ### ADR-B-09 · Giới hạn nền tảng ở một file JSON dùng chung
 - **Lựa chọn:** `shared/platform-limits.json` giữ mọi giá trị trong bảng ADR-V1-08 kèm nguồn và ngày kiểm; lõi Rust nhúng file lúc build. Giao diện không giữ bản luật riêng, hỏi lõi để kiểm (nguyên tắc 3).
 

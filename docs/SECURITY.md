@@ -30,6 +30,7 @@ Token chỉ xin quyền đăng và quản lý bài: không đổi được mật
 | Khóa bí mật | Tài khoản cloud hoặc Meta Developers bị chiếm | Cất trong kho bí mật của cloud, không nằm trong code; xác thực 2 lớp; ít người giữ quyền quản trị; đổi khóa định kỳ |
 | Token trên máy | Mã độc, mất máy, nhân viên nghỉ | Kho khóa Windows mã hóa theo tài khoản Windows; mật khẩu máy và BitLocker; chỉ xin quyền đăng bài; nút Ngắt kết nối |
 | Bản cập nhật | Bản cập nhật giả chứa mã độc | Ký số mọi bản cập nhật (minisign), phần mềm từ chối gói sai chữ ký, không ghi phiên bản trong phần đã ký, hoặc cũ hơn bản đang chạy (chặn hạ cấp). Khóa công khai gắn vào phần mềm lúc dựng bản phát hành; khóa bí mật và mật khẩu được tạo ngay trên máy GitHub (workflow tao-khoa-ky) và chỉ nằm ở GitHub Secrets, không ai nhìn thấy, không nằm trong repo. Mất khóa thì không phát hành cập nhật được nữa (người dùng phải cài lại bằng tay); lộ khóa thì đổi khóa và phát hành bản cài tay |
+| Đăng nhập Google (YouTube) | Lấy trộm mã tạm qua cổng loopback | PKCE S256 + `state` ngẫu nhiên mỗi lần; cổng chỉ nghe 127.0.0.1, đóng sau một lần chuyển về hoặc 5 phút; mã ứng dụng Google (Client ID/secret loại Desktop app) chỉ đến từ GitHub Secrets lúc dựng, không nằm trong repo; secret không bao giờ nằm trong địa chỉ mở trình duyệt |
 | Nhân viên | Trang đăng nhập Facebook giả | Mở trình duyệt thật tới đúng facebook.com, không tự vẽ khung đăng nhập; hướng dẫn kiểm tra địa chỉ trang |
 
 ## 4. Lộ trình bảo mật theo số người dùng

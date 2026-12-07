@@ -4,21 +4,17 @@ import { api, type AppInfo, type LockStatus } from "./lib/api";
 import { LibraryScreen } from "./library/LibraryScreen";
 import { ComposeScreen } from "./compose/ComposeScreen";
 import { LockScreen } from "./lock/LockScreen";
-import { AccountsProto } from "./prototype/AccountsProto";
-import { QueueProto } from "./prototype/QueueProto";
-import { PrototypeProvider } from "./prototype/store";
+import { AccountsScreen } from "./accounts/AccountsScreen";
+import { QueueScreen } from "./queue/QueueScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import { UpdateBanner } from "./update/Update";
-
-/** Bản mẫu 2 màn chưa làm (Hàng đợi, Tài khoản) chỉ bật trong bản demo trình duyệt. */
-const PROTOTYPE = import.meta.env.VITE_PROTOTYPE === "1";
 
 type Screen = "library" | "compose" | "queue" | "accounts" | "settings";
 const NAV: { label: string; screen: Screen; ready: boolean }[] = [
   { label: "Kho video", screen: "library", ready: true },
   { label: "Soạn bài", screen: "compose", ready: true },
-  { label: "Hàng đợi", screen: "queue", ready: PROTOTYPE },
-  { label: "Tài khoản", screen: "accounts", ready: PROTOTYPE },
+  { label: "Hàng đợi", screen: "queue", ready: true },
+  { label: "Tài khoản", screen: "accounts", ready: true },
   { label: "Cài đặt", screen: "settings", ready: true },
 ];
 
@@ -50,13 +46,13 @@ export function App() {
   const body = {
     library: <LibraryScreen />,
     compose: <ComposeScreen onOpenLibrary={() => setScreen("library")} />,
-    queue: <QueueProto />,
-    accounts: <AccountsProto />,
+    queue: <QueueScreen onOpenCompose={() => setScreen("compose")} />,
+    accounts: <AccountsScreen />,
     settings: <SettingsScreen version={info?.version ?? null} />,
   }[screen];
 
   return (
-    <PrototypeProvider>
+    <>
       <div className="min-h-screen">
         <header className="border-b border-line bg-surface">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
@@ -92,6 +88,6 @@ export function App() {
         <UpdateBanner />
         <main className="mx-auto max-w-6xl px-4 py-6">{body}</main>
       </div>
-    </PrototypeProvider>
+    </>
   );
 }

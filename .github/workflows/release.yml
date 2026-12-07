@@ -28,6 +28,9 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       CP_UPDATE_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+      # Mã ứng dụng Google (Desktop app) để kết nối YouTube; gắn vào bộ cài lúc dựng, không nằm trong repo.
+      CP_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      CP_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +41,10 @@ jobs:
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$CP_UPDATE_PUBKEY" ]; then
             echo "::notice::Chưa có khóa ký (chạy workflow Tạo khóa ký cập nhật), bỏ qua phát hành."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -z "$CP_GOOGLE_CLIENT_ID" ] || [ -z "$CP_GOOGLE_CLIENT_SECRET" ]; then
+            echo "::notice::Chưa có secret GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, bỏ qua phát hành. Thêm secret rồi chạy lại workflow này."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if gh release view "v$VER" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -61,6 +68,8 @@ jobs:
         name: Dựng bộ cài (gắn khóa công khai kiểm cập nhật)
         run: |
           export CP_UPDATE_PUBKEY="$(printf '%s' "$CP_UPDATE_PUBKEY" | tr -d '\r\n ')"
+          export CP_GOOGLE_CLIENT_ID="$(printf '%s' "$CP_GOOGLE_CLIENT_ID" | tr -d '\r\n ')"
+          export CP_GOOGLE_CLIENT_SECRET="$(printf '%s' "$CP_GOOGLE_CLIENT_SECRET" | tr -d '\r\n ')"
           npx tauri build --bundles nsis
       - if: steps.need.outputs.go == 'true'
         name: Ký, đóng gói và tạo bản phát hành
