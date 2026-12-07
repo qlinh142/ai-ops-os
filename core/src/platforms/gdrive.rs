@@ -52,7 +52,7 @@ fn valid_id(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Lấy mã file từ link Drive hoặc Docs. Nhận các dạng thường gặp:
+/// Lấy mã file hoặc thư mục từ link Drive hoặc Docs. Nhận các dạng thường gặp:
 /// `.../file/d/<id>/view`, `.../spreadsheets/d/<id>/edit`, `...open?id=<id>`, `...uc?id=<id>&export=download`.
 /// Chỉ nhận tên miền của Google; link khác trả `None`.
 pub fn file_id(link: &str) -> Option<String> {
@@ -70,7 +70,7 @@ pub fn file_id(link: &str) -> Option<String> {
     }
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    if let Some(i) = segs.iter().position(|s| *s == "d") {
+    if let Some(i) = segs.iter().position(|s| *s == "d" || *s == "folders") {
         if let Some(id) = segs.get(i + 1) {
             return valid_id(id).then(|| id.to_string());
         }
@@ -227,6 +227,92 @@ pub fn download(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileList {
+    #[serde(default)]
+    files: Vec<DriveFile>,
+    #[serde(default)]
+    next_page_token: Option<String>,
+}
+
+const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
+/// Giới hạn để một thư mục lớn không làm treo app.
+const MAX_LISTED_FILES: usize = 5_000;
+const MAX_FOLDER_DEPTH: usize = 4;
+
+/// Video `.mp4` trong thư mục công khai và các thư mục con (tối đa 4 tầng, 5.000 file).
+/// Trả kèm đường dẫn thư mục con (vd. "Matrix/Edit") để người dùng nhận ra video.
+pub fn list_videos(api_key: &str, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
+    if !valid_id(folder_id) {
+        return Err(CoreError::Invalid("link thư mục Drive không hợp lệ".into()));
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![(folder_id.to_string(), String::new(), 0usize)];
+    let mut seen = std::collections::HashSet::new();
+    let mut listed = 0usize;
+    while let Some((id, path, depth)) = stack.pop() {
+        if !seen.insert(id.clone()) {
+            continue; // lối tắt vòng lặp
+        }
+        let mut page: Option<String> = None;
+        loop {
+            let q = format!("'{id}' in parents and trashed = false");
+            let mut req = agent(READ_TIMEOUT)
+                .get(DRIVE_FILES)
+                .query("q", &q)
+                .query("fields", "nextPageToken,files(id,name,mimeType,size)")
+                .query("pageSize", "1000")
+                .query("supportsAllDrives", "true")
+                .query("includeItemsFromAllDrives", "true")
+                .query("key", api_key);
+            if let Some(t) = &page {
+                req = req.query("pageToken", t);
+            }
+            let mut resp = req
+                .call()
+                .map_err(|_| CoreError::Invalid("không kết nối được Google Drive".into()))?;
+            let status = resp.status().as_u16();
+            let body = resp
+                .body_mut()
+                .with_config()
+                .limit(32 * 1024 * 1024)
+                .read_to_string()
+                .unwrap_or_default();
+            if status != 200 {
+                return Err(google_error(status, &body));
+            }
+            let list: FileList = serde_json::from_str(&body)
+                .map_err(|_| CoreError::Invalid("Google Drive trả dữ liệu lạ".into()))?;
+            for f in list.files {
+                listed += 1;
+                if listed > MAX_LISTED_FILES {
+                    return Err(CoreError::Invalid(
+                        "thư mục Drive có quá 5.000 file; chọn thư mục nhỏ hơn".into(),
+                    ));
+                }
+                if f.mime_type == FOLDER_MIME {
+                    if depth < MAX_FOLDER_DEPTH && valid_id(&f.id) {
+                        let sub = if path.is_empty() {
+                            f.name.clone()
+                        } else {
+                            format!("{path}/{}", f.name)
+                        };
+                        stack.push((f.id, sub, depth + 1));
+                    }
+                } else if crate::library::is_mp4_name(&f.name) && valid_id(&f.id) {
+                    out.push((path.clone(), f));
+                }
+            }
+            match list.next_page_token {
+                Some(t) => page = Some(t),
+                None => break,
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Một ô của Sheet: chữ hiển thị và link (nếu ô có link, chip file Drive, hoặc chữ chính là link).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cell {
@@ -360,6 +446,8 @@ mod tests {
             format!("https://drive.google.com/uc?id={id}&export=download"),
             format!("https://docs.google.com/spreadsheets/d/{id}/edit?usp=drivesdk"),
             format!("  https://drive.google.com/file/d/{id}  "),
+            format!("https://drive.google.com/drive/folders/{id}?usp=sharing"),
+            format!("https://drive.google.com/drive/u/0/folders/{id}"),
         ] {
             assert_eq!(file_id(&l).as_deref(), Some(id), "{l}");
         }
