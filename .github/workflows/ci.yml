@@ -25,6 +25,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Hàm đổi mã (cloud/functions)
+        run: npm --prefix cloud/functions ci && npm --prefix cloud/functions test && npm --prefix cloud/functions run build
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace

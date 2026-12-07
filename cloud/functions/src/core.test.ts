@@ -1,0 +1,38 @@
+import nacl from "tweetnacl";
+import { describe, expect, it } from "vitest";
+
+import { b64urlDecode, b64urlEncode, parseState, sealedRedirect } from "./core";
+
+function state(p: unknown, k: Uint8Array, n = "abcdefghijklmnopqrstuv") {
+  return Buffer.from(JSON.stringify({ p, k: b64urlEncode(k), n })).toString("base64url");
+}
+
+describe("parseState", () => {
+  const kp = nacl.box.keyPair();
+  it("nhận state đúng", () => {
+    expect(parseState(state(51234, kp.publicKey))?.port).toBe(51234);
+  });
+  it("từ chối cổng hệ thống, khóa sai độ dài, rác", () => {
+    expect(parseState(state(80, kp.publicKey))).toBeNull();
+    expect(parseState(state("51234", kp.publicKey))).toBeNull();
+    expect(parseState(state(51234, new Uint8Array(31)))).toBeNull();
+    expect(parseState("rác")).toBeNull();
+    expect(parseState(undefined)).toBeNull();
+  });
+});
+
+describe("sealedRedirect", () => {
+  it("chỉ chuyển về loopback và chỉ chủ khóa mở được", () => {
+    const kp = nacl.box.keyPair();
+    const st = parseState(state(40001, kp.publicKey));
+    if (!st) throw new Error("state hỏng");
+    const url = new URL(sealedRedirect(st, { kind: "meta", user_token: "EAAB" }));
+    expect(url.origin).toBe("http://127.0.0.1:40001");
+    expect(url.search).not.toContain("EAAB");
+    const raw = b64urlDecode(url.searchParams.get("d") ?? "");
+    const plain = nacl.box.open(raw.slice(56), raw.slice(32, 56), raw.slice(0, 32), kp.secretKey);
+    expect(plain).not.toBeNull();
+    expect(JSON.parse(new TextDecoder().decode(plain ?? new Uint8Array()))).toEqual({ kind: "meta", user_token: "EAAB", n: "abcdefghijklmnopqrstuv" });
+    expect(nacl.box.open(raw.slice(56), raw.slice(32, 56), raw.slice(0, 32), nacl.box.keyPair().secretKey)).toBeNull();
+  });
+});

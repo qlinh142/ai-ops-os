@@ -208,6 +208,23 @@ mod tests {
         assert!(open(&p, "rac").is_err());
     }
 
+    /// Vector tạo bằng tweetnacl (thư viện hàm cloud dùng): bảo đảm hai bên tương thích.
+    #[test]
+    fn decrypts_tweetnacl_vector() {
+        let p = Pending {
+            secret: SecretKey::from_bytes([7u8; 32]),
+            nonce: "vector-nonce-0001".into(),
+            state: String::new(),
+        };
+        let d = "V9tLNZ8jrl4Ubk4lEgVnBHIlBjSMFQwUdT0Mkz0E1CEDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwOUcK24rAq-WFsDe2oPb9gpBWoSb4H1YmrKR2fm6xQXqoydQXE8MSLIrcZwT0o3x2go1UZQ9pHTofHJLkeAdYlPc_3Eiq4UkOwOciJFSMkRHvzi4D-T7eBiElBIECNbGMHa7Y7unmJpBCIvWA81Nxk";
+        match open(&p, d).unwrap() {
+            Delivered::Threads { user_id, token, expires_in, .. } => {
+                assert_eq!((user_id.as_str(), token.as_str(), expires_in), ("123", "THtok", 5183944));
+            }
+            _ => panic!("sai loại"),
+        }
+    }
+
     #[test]
     fn state_carries_port_and_key_only() {
         let p = begin(40001);
