@@ -363,3 +363,26 @@ fn caption_link_to_xlsx_on_drive() {
     assert_eq!(r.downloaded, vec!["Ruza.mp4".to_string()]);
     assert_eq!(r.import.created, 1);
 }
+
+/// Chỉ dán link file caption (mọi dòng có link video), không có link thư mục.
+#[test]
+fn caption_link_only() {
+    let conn = common::mem();
+    drive_sync::set_source(
+        &conn,
+        "https://docs.google.com/spreadsheets/d/1SheetSheetSheetSheetSheet00/edit",
+        "",
+    )
+    .unwrap();
+    let db = Mutex::new(conn);
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(
+        *api.listed.borrow(),
+        0,
+        "không có thư mục thì không liệt kê"
+    );
+    assert_eq!(r.downloaded, vec!["Ruza.mp4".to_string()], "tải theo link");
+    assert_eq!(r.import.created, 1, "{r:?}");
+}

@@ -64,7 +64,7 @@ Mở phần mềm, vào **Soạn bài**, tìm khung **Caption và video từ Goo
 
 1. Dán khóa API vào ô **Khóa API Google**, bấm **Lưu khóa**. Khóa được cất trong Windows Credential Manager và không hiện lại.
 2. Dán link file caption vào **Link file caption**. Khi sang file caption mới (ví dụ tháng sau), chỉ cần dán link mới vào ô này.
-3. Dán link thư mục vào **Link thư mục video**. Ô này dán một lần, không cần đổi.
+3. Dán link thư mục vào **Link thư mục video**. Ô này dán một lần, không cần đổi. **Nếu mọi dòng trong file caption đều có link video thì để trống ô này cũng được**: chỉ cần link file caption.
 4. Bấm **Lưu link**.
 
 ![Khung Google Drive đã điền](hinh/drive/5-phan-mem-da-dien.png)

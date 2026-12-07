@@ -149,9 +149,9 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
             <span className="text-mute">Đổi khi cần (ví dụ file caption tháng mới). Để trống thì phần mềm tự tìm file caption mới nhất trong thư mục video.</span>
           </label>
           <label className="grid gap-1">
-            <span className="font-semibold">Link thư mục video</span>
+            <span className="font-semibold">Link thư mục video (không bắt buộc)</span>
             <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
-            <span className="text-mute">Thư mục chứa video hoàn chỉnh, dán một lần. Phần mềm ghép video theo cột Tên video trong file caption.</span>
+            <span className="text-mute">Chỉ cần khi có dòng không có link video: phần mềm tìm video theo cột Tên video trong thư mục này. Dán một lần.</span>
           </label>
           {linksChanged && (
             <p>
