@@ -4,7 +4,7 @@ members = ["core", "src-tauri"]
 
 [workspace.package]
 edition = "2021"
-version = "0.0.5"
+version = "0.0.6"
 license = "UNLICENSED"
 
 [workspace.dependencies]
