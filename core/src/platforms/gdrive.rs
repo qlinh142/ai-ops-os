@@ -1,0 +1,410 @@
+//! Google Drive và Google Sheets, chỉ đọc file đã chia sẻ công khai ("bất kỳ ai có liên kết"),
+//! bằng khóa API (không OAuth, không xin quyền đọc Drive của người dùng).
+//! Nguồn (kiểm 07/12/2026):
+//! - https://developers.google.com/workspace/drive/api/reference/rest/v3/files/get (alt=media, key)
+//! - https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/get
+//! - https://developers.google.com/workspace/guides/create-credentials#api-key
+//!
+//! Khóa API nằm trong kho bí mật của máy (CLAUDE.md luật 6), không ghi log, không trả về giao diện.
+//! Mọi URL gửi đi đều dựng từ mã file đã kiểm (chỉ chữ, số, `-`, `_`), không ghép chuỗi người dùng gõ.
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::Deserialize;
+
+use crate::{CoreError, Result};
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::Agent;
+
+/// Tên mục trong kho bí mật của máy.
+pub const API_KEY_SECRET: &str = "google-api-key";
+const DRIVE_FILES: &str = "https://www.googleapis.com/drive/v3/files";
+const SHEETS: &str = "https://sheets.googleapis.com/v4/spreadsheets";
+/// Video lớn nhất chấp nhận tải (giới hạn cao nhất trong các nền tảng là YouTube; Meta thấp hơn nhiều).
+pub const MAX_VIDEO_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Tổng thời gian tối đa cho một lần tải video.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+const READ_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Kết nối HTTPS bằng kho chứng chỉ của Windows. `body_timeout` là tổng thời gian nhận thân phản hồi.
+fn agent(body_timeout: Duration) -> Agent {
+    Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .http_status_as_error(false)
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(120)))
+        .timeout_recv_body(Some(body_timeout))
+        .build()
+        .into()
+}
+
+fn valid_id(s: &str) -> bool {
+    (10..=200).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Lấy mã file từ link Drive hoặc Docs. Nhận các dạng thường gặp:
+/// `.../file/d/<id>/view`, `.../spreadsheets/d/<id>/edit`, `...open?id=<id>`, `...uc?id=<id>&export=download`.
+/// Chỉ nhận tên miền của Google; link khác trả `None`.
+pub fn file_id(link: &str) -> Option<String> {
+    let link = link.trim();
+    let rest = link
+        .strip_prefix("https://")
+        .or_else(|| link.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_ascii_lowercase();
+    if !matches!(
+        host.as_str(),
+        "drive.google.com" | "docs.google.com" | "drive.usercontent.google.com"
+    ) {
+        return None;
+    }
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    if let Some(i) = segs.iter().position(|s| *s == "d") {
+        if let Some(id) = segs.get(i + 1) {
+            return valid_id(id).then(|| id.to_string());
+        }
+    }
+    query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == "id")
+        .map(|(_, v)| v.split('#').next().unwrap_or(v))
+        .filter(|v| valid_id(v))
+        .map(str::to_string)
+}
+
+/// Lỗi từ Google, đã đổi sang câu người dùng hiểu. Không chứa khóa API.
+fn google_error(status: u16, body: &str) -> CoreError {
+    let reason = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| {
+            v["error"]["errors"][0]["reason"]
+                .as_str()
+                .or(v["error"]["status"].as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    let msg = match (status, reason.as_str()) {
+        (404, _) => "Không mở được link: file không tồn tại hoặc chưa để \"Bất kỳ ai có liên kết\".",
+        (403, r) if r.contains("PERMISSION") || r == "forbidden" => {
+            "Không mở được link: file chưa chia sẻ công khai."
+        }
+        (403, r) if r.contains("keyInvalid") || r.contains("API_KEY") || r.contains("accessNotConfigured") => {
+            "Khóa API Google không dùng được (sai khóa, hoặc chưa bật Drive API/Sheets API cho khóa)."
+        }
+        (400, r) if r.contains("keyInvalid") || r.contains("INVALID_ARGUMENT") => {
+            "Khóa API Google không hợp lệ."
+        }
+        (403, r) if r.contains("downloadQuotaExceeded") => {
+            "Google tạm chặn tải file này vì bị tải quá nhiều. Thử lại sau vài giờ."
+        }
+        (429, _) | (403, _) => "Google đang giới hạn số lần gọi. Thử lại sau ít phút.",
+        _ => "Google báo lỗi khi đọc file.",
+    };
+    CoreError::Invalid(format!("{msg} (mã {status})"))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveFile {
+    pub id: String,
+    pub name: String,
+    pub mime_type: String,
+    /// Drive trả số dạng chuỗi.
+    #[serde(default)]
+    pub size: Option<String>,
+}
+
+impl DriveFile {
+    pub fn size_bytes(&self) -> Option<u64> {
+        self.size.as_deref().and_then(|s| s.parse().ok())
+    }
+}
+
+/// Tên, loại và dung lượng của file công khai.
+pub fn file_info(api_key: &str, id: &str) -> Result<DriveFile> {
+    if !valid_id(id) {
+        return Err(CoreError::Invalid("mã file Drive không hợp lệ".into()));
+    }
+    let url = format!("{DRIVE_FILES}/{id}");
+    let mut resp = agent(READ_TIMEOUT)
+        .get(&url)
+        .query("fields", "id,name,mimeType,size")
+        .query("supportsAllDrives", "true")
+        .query("key", api_key)
+        .call()
+        .map_err(|_| CoreError::Invalid("không kết nối được Google Drive".into()))?;
+    let status = resp.status().as_u16();
+    let body = resp.body_mut().read_to_string().unwrap_or_default();
+    if status != 200 {
+        return Err(google_error(status, &body));
+    }
+    serde_json::from_str(&body)
+        .map_err(|_| CoreError::Invalid("Google Drive trả dữ liệu lạ".into()))
+}
+
+/// Tải file công khai về `dest`. Ghi vào file tạm `<dest>.tai` rồi đổi tên khi đủ byte, nên không bao giờ
+/// để lại video dở dang mang tên thật. `on_progress(đã_tải, tổng)` được gọi theo từng khối.
+pub fn download(
+    api_key: &str,
+    file: &DriveFile,
+    dest: &Path,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<()> {
+    let total = file.size_bytes().ok_or_else(|| {
+        CoreError::Invalid("file trên Drive không có dung lượng (không phải video?)".into())
+    })?;
+    if total > MAX_VIDEO_BYTES {
+        return Err(CoreError::Invalid("video lớn hơn 4 GB, không tải".into()));
+    }
+    let url = format!("{DRIVE_FILES}/{}", file.id);
+    let mut resp = agent(DOWNLOAD_TIMEOUT)
+        .get(&url)
+        .query("alt", "media")
+        .query("supportsAllDrives", "true")
+        .query("acknowledgeAbuse", "false")
+        .query("key", api_key)
+        .call()
+        .map_err(|_| CoreError::Invalid("không kết nối được Google Drive".into()))?;
+    let status = resp.status().as_u16();
+    if status != 200 {
+        let body = resp.body_mut().read_to_string().unwrap_or_default();
+        return Err(google_error(status, &body));
+    }
+    let tmp: PathBuf = {
+        let mut s = dest.as_os_str().to_owned();
+        s.push(".tai");
+        s.into()
+    };
+    let result = (|| -> Result<()> {
+        let mut out = File::create(&tmp)?;
+        let mut reader = resp
+            .body_mut()
+            .with_config()
+            .limit(MAX_VIDEO_BYTES + 1)
+            .reader();
+        let mut buf = vec![0u8; 1 << 20];
+        let mut got: u64 = 0;
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|_| CoreError::Invalid("mất kết nối khi tải video".into()))?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])?;
+            got += n as u64;
+            on_progress(got, total);
+        }
+        out.sync_all()?;
+        if got != total {
+            return Err(CoreError::Invalid(format!(
+                "tải thiếu: được {got} trên {total} byte"
+            )));
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            std::fs::rename(&tmp, dest)?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
+/// Một ô của Sheet: chữ hiển thị và link (nếu ô có link, chip file Drive, hoặc chữ chính là link).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cell {
+    pub text: String,
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Tab {
+    pub title: String,
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Deserialize)]
+struct SheetResp {
+    #[serde(default)]
+    sheets: Vec<SheetJson>,
+}
+#[derive(Deserialize)]
+struct SheetJson {
+    properties: Props,
+    #[serde(default)]
+    data: Vec<GridData>,
+}
+#[derive(Deserialize)]
+struct Props {
+    title: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GridData {
+    #[serde(default)]
+    row_data: Vec<RowJson>,
+}
+#[derive(Deserialize)]
+struct RowJson {
+    #[serde(default)]
+    values: Vec<CellJson>,
+}
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct CellJson {
+    #[serde(default)]
+    formatted_value: Option<String>,
+    #[serde(default)]
+    hyperlink: Option<String>,
+    #[serde(default)]
+    chip_runs: Vec<serde_json::Value>,
+    #[serde(default)]
+    text_format_runs: Vec<serde_json::Value>,
+}
+
+impl CellJson {
+    fn into_cell(self) -> Cell {
+        let text = self.formatted_value.unwrap_or_default().trim().to_string();
+        let chip = self.chip_runs.iter().find_map(|c| {
+            c["chip"]["richLinkProperties"]["uri"]
+                .as_str()
+                .map(str::to_string)
+        });
+        let run = self
+            .text_format_runs
+            .iter()
+            .find_map(|r| r["format"]["link"]["uri"].as_str().map(str::to_string));
+        let plain = text.starts_with("http").then(|| text.clone());
+        Cell {
+            link: self.hyperlink.or(chip).or(run).or(plain),
+            text,
+        }
+    }
+}
+
+const SHEET_FIELDS: &str = "sheets(properties(title),data(rowData(values(formattedValue,hyperlink,chipRuns,textFormatRuns))))";
+
+/// Đọc mọi tab của Sheet công khai, kèm link trong ô.
+pub fn read_sheet(api_key: &str, sheet_id: &str) -> Result<Vec<Tab>> {
+    if !valid_id(sheet_id) {
+        return Err(CoreError::Invalid("link Google Sheet không hợp lệ".into()));
+    }
+    let url = format!("{SHEETS}/{sheet_id}");
+    let mut resp = agent(READ_TIMEOUT)
+        .get(&url)
+        .query("includeGridData", "true")
+        .query("fields", SHEET_FIELDS)
+        .query("key", api_key)
+        .call()
+        .map_err(|_| CoreError::Invalid("không kết nối được Google Sheets".into()))?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024 * 1024)
+        .read_to_string()
+        .map_err(|_| CoreError::Invalid("file kịch bản quá lớn".into()))?;
+    if status != 200 {
+        return Err(google_error(status, &body));
+    }
+    parse_sheet(&body)
+}
+
+/// Tách riêng để test không cần mạng.
+pub fn parse_sheet(body: &str) -> Result<Vec<Tab>> {
+    let resp: SheetResp = serde_json::from_str(body)
+        .map_err(|_| CoreError::Invalid("Google Sheets trả dữ liệu lạ".into()))?;
+    Ok(resp
+        .sheets
+        .into_iter()
+        .map(|s| Tab {
+            title: s.properties.title,
+            rows: s
+                .data
+                .into_iter()
+                .flat_map(|g| g.row_data)
+                .map(|r| r.values.into_iter().map(CellJson::into_cell).collect())
+                .collect(),
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_to_ids() {
+        let id = "1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7";
+        for l in [
+            format!("https://drive.google.com/file/d/{id}/view"),
+            format!("https://drive.google.com/file/d/{id}/view?usp=drive_link"),
+            format!("https://drive.google.com/open?id={id}"),
+            format!("https://drive.google.com/uc?id={id}&export=download"),
+            format!("https://docs.google.com/spreadsheets/d/{id}/edit?usp=drivesdk"),
+            format!("  https://drive.google.com/file/d/{id}  "),
+        ] {
+            assert_eq!(file_id(&l).as_deref(), Some(id), "{l}");
+        }
+        for bad in [
+            "https://evil.example/file/d/1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7/view",
+            "https://drive.google.com.evil.example/file/d/1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7",
+            "https://drive.google.com/file/d/abc/view",
+            "https://drive.google.com/file/d/../../x/view",
+            "https://drive.google.com/drive/folders/",
+            "Ruza.mp4",
+            "",
+        ] {
+            assert_eq!(file_id(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn sheet_cells_keep_links() {
+        let body = r#"{"sheets":[{"properties":{"title":"Check in RUZA"},"data":[{"rowData":[
+          {"values":[{"formattedValue":"Caption"},{"formattedValue":"Link"}]},
+          {"values":[{"formattedValue":"Xin chào\n#a"},{"formattedValue":"Ruza.mp4","hyperlink":"https://drive.google.com/file/d/1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7/view"}]},
+          {"values":[{},{"formattedValue":"https://drive.google.com/file/d/1AybDEAIKTTxxACOSSAzri0cIMjESLyIs/view"}]},
+          {"values":[{"formattedValue":"x","chipRuns":[{"chip":{"richLinkProperties":{"uri":"https://drive.google.com/file/d/1IgiSpIPHDDvJmIDZAjuUi388SnDfQNZn/view"}}}]}]}
+        ]}]}]}"#;
+        let tabs = parse_sheet(body).unwrap();
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].title, "Check in RUZA");
+        let r = &tabs[0].rows;
+        assert_eq!(r[1][0].text, "Xin chào\n#a");
+        assert_eq!(r[1][0].link, None);
+        assert!(r[1][1].link.as_deref().unwrap().contains("1ZV2x"));
+        assert!(r[2][1].link.as_deref().unwrap().contains("1AybDEAIK"));
+        assert!(r[3][0].link.as_deref().unwrap().contains("1IgiS"));
+        assert!(parse_sheet("not json").is_err());
+    }
+
+    #[test]
+    fn errors_are_plain_and_keyless() {
+        let e = google_error(404, "{}").to_string();
+        assert!(e.contains("Bất kỳ ai có liên kết"));
+        let e = google_error(
+            400,
+            r#"{"error":{"status":"INVALID_ARGUMENT","errors":[{"reason":"keyInvalid"}]}}"#,
+        )
+        .to_string();
+        assert!(e.contains("Khóa API"));
+    }
+}
