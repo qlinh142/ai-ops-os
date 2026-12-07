@@ -2,6 +2,8 @@
 //! Adapter không đụng DB và không đổi trạng thái: nó báo tiến độ qua `Progress`, scheduler ghi DB.
 
 pub mod fake;
+pub mod meta;
+pub mod meta_login;
 pub mod youtube;
 
 use serde::Serialize;

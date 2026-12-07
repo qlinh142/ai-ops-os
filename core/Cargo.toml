@@ -23,6 +23,7 @@ calamine = { version = "0.39", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 ureq = { version = "3.6.0", default-features = false, features = ["json", "native-tls"] }
 sha2 = "0.10"
+crypto_box = { version = "0.9", features = ["std"] }
 
 [dev-dependencies]
 tempfile = "3"
