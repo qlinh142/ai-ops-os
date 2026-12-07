@@ -22,6 +22,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0004_compose",
         include_str!("../migrations/0004_compose.sql"),
     ),
+    ("0005_drive", include_str!("../migrations/0005_drive.sql")),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

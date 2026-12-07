@@ -1,0 +1,202 @@
+//! Đồng bộ từ Google Drive công khai với Google giả: không gọi mạng, không đụng tài khoản thật.
+mod common;
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::sync::Mutex;
+
+use ai_ops_core::compose;
+use ai_ops_core::drive_sync::{self, DriveApi};
+use ai_ops_core::platforms::gdrive::{Cell, DriveFile, Tab};
+use ai_ops_core::{CoreError, Result};
+
+const MP4: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/doc-2s-540x960.mp4"
+);
+const ID_RUZA: &str = "1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7";
+const ID_EDIT: &str = "1EditEditEditEditEditEdit00";
+const ID_SOURCE: &str = "1SourceSourceSourceSource00";
+const ID_GONE: &str = "1GoneGoneGoneGoneGoneGone00";
+const ID_PDF: &str = "1PdfPdfPdfPdfPdfPdfPdfPdf00";
+
+fn c(text: &str) -> Cell {
+    Cell {
+        text: text.into(),
+        link: text.starts_with("http").then(|| text.to_string()),
+    }
+}
+
+fn file(id: &str, name: &str, mime: &str) -> DriveFile {
+    DriveFile {
+        id: id.into(),
+        name: name.into(),
+        mime_type: mime.into(),
+        size: Some(std::fs::metadata(MP4).unwrap().len().to_string()),
+    }
+}
+
+#[derive(Default)]
+struct FakeGoogle {
+    downloads: RefCell<Vec<String>>,
+    listed: RefCell<usize>,
+}
+
+impl DriveApi for FakeGoogle {
+    fn read_sheet(&self, sheet_id: &str) -> Result<Vec<Tab>> {
+        assert_eq!(sheet_id, "1SheetSheetSheetSheetSheet00");
+        Ok(vec![
+            Tab {
+                title: "Check in RUZA".into(),
+                rows: vec![vec![c("Kịch bản: cảnh 1 ...")], vec![c("Caption nháp")]],
+            },
+            Tab {
+                title: "Đã đăng TikTok".into(),
+                rows: vec![
+                    vec![
+                        c("Caption"),
+                        c("Link Drive video"),
+                        c("Tên tab (kịch bản)"),
+                        c("Tên file video"),
+                    ],
+                    vec![
+                        c("Shopping cùng RUZA #a"),
+                        c(&format!("https://drive.google.com/file/d/{ID_RUZA}/view")),
+                        c("Check in RUZA"),
+                        c("Ruza.mp4"),
+                    ],
+                    vec![c("Matrix event"), c(""), c("Matrix"), c("Matrix Event")],
+                    vec![
+                        c("Video đã xóa"),
+                        c(&format!("https://drive.google.com/file/d/{ID_GONE}/view")),
+                        c(""),
+                        c(""),
+                    ],
+                    vec![
+                        c("Nhầm file pdf"),
+                        c(&format!("https://drive.google.com/file/d/{ID_PDF}/view")),
+                        c(""),
+                        c("brief.pdf"),
+                    ],
+                ],
+            },
+        ])
+    }
+    fn file_info(&self, id: &str) -> Result<DriveFile> {
+        match id {
+            ID_RUZA => Ok(file(id, "Ruza.mp4", "video/mp4")),
+            ID_PDF => Ok(file(id, "brief.pdf", "application/pdf")),
+            _ => Err(CoreError::Invalid("Không mở được link (mã 404)".into())),
+        }
+    }
+    fn list_videos(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
+        assert_eq!(folder_id, "1FolderFolderFolderFolder00");
+        *self.listed.borrow_mut() += 1;
+        Ok(vec![
+            (
+                "Matrix/Source".into(),
+                file(ID_SOURCE, "Matrix Event.mp4", "video/mp4"),
+            ),
+            (
+                "Matrix/Edit".into(),
+                file(ID_EDIT, "matrix event.MP4", "video/mp4"),
+            ),
+        ])
+    }
+    fn download(
+        &self,
+        f: &DriveFile,
+        dest: &Path,
+        on_progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<()> {
+        self.downloads.borrow_mut().push(f.id.clone());
+        std::fs::copy(MP4, dest)?;
+        let n = f.size_bytes().unwrap();
+        on_progress(n, n);
+        Ok(())
+    }
+}
+
+#[test]
+fn sync_downloads_by_link_and_by_name_then_imports() {
+    let conn = common::mem();
+    let src = drive_sync::set_source(
+        &conn,
+        "https://docs.google.com/spreadsheets/d/1SheetSheetSheetSheetSheet00/edit?usp=drivesdk",
+        "https://drive.google.com/drive/folders/1FolderFolderFolderFolder00?usp=sharing",
+    )
+    .unwrap();
+    assert!(src.sheet_id.is_some() && src.folder_id.is_some());
+    let db = Mutex::new(conn);
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    let mut steps = Vec::new();
+
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |p| steps.push(p.stage)).unwrap();
+    assert_eq!(
+        *api.downloads.borrow(),
+        vec![ID_RUZA.to_string(), ID_EDIT.to_string()]
+    );
+    assert_eq!(r.downloaded.len(), 2, "{r:?}");
+    assert_eq!(r.download_errors.len(), 2, "{r:?}");
+    assert!(r.download_errors.iter().any(|e| e.contains("404")));
+    assert!(r
+        .download_errors
+        .iter()
+        .any(|e| e.contains("không phải video")));
+    assert_eq!(r.import.created, 2, "{r:?}");
+    assert!(steps.contains(&"tai_video"));
+    assert!(dir.path().join(format!("Ruza [{ID_RUZA}].mp4")).exists());
+    assert!(
+        dir.path()
+            .join(format!("matrix event [{ID_EDIT}].mp4"))
+            .exists(),
+        "chọn bản trong thư mục Edit, không lấy Source"
+    );
+
+    let drafts = compose::list(&db.lock().unwrap()).unwrap();
+    let ruza = drafts
+        .iter()
+        .find(|d| d.caption.starts_with("Shopping"))
+        .unwrap();
+    assert!(ruza.video_file_name.contains(ID_RUZA));
+    assert!(drafts.iter().any(|d| d.caption == "Matrix event"));
+
+    // Lần sau: video đã có trong kho thì không tải lại, nhập lại không đổi gì.
+    let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(api.downloads.borrow().len(), 2);
+    assert!(r2.downloaded.is_empty());
+    assert_eq!(
+        (r2.import.created, r2.import.updated, r2.import.unchanged),
+        (0, 0, 2)
+    );
+    assert!(drive_sync::source(&db.lock().unwrap())
+        .unwrap()
+        .last_report
+        .is_some());
+}
+
+#[test]
+fn source_links_are_checked() {
+    let conn = common::mem();
+    assert!(drive_sync::set_source(
+        &conn,
+        "https://evil.example/spreadsheets/d/1SheetSheetSheetSheetSheet00",
+        ""
+    )
+    .is_err());
+    assert!(
+        drive_sync::set_source(
+            &conn,
+            "https://drive.google.com/drive/folders/1FolderFolderFolderFolder00",
+            ""
+        )
+        .is_err(),
+        "link thư mục không được dùng làm file kịch bản"
+    );
+    let s = drive_sync::set_source(&conn, "", "").unwrap();
+    assert!(s.sheet_id.is_none() && s.folder_id.is_none());
+    let db = Mutex::new(conn);
+    let dir = tempfile::tempdir().unwrap();
+    assert!(drive_sync::sync(&db, &FakeGoogle::default(), dir.path(), &mut |_| {}).is_err());
+}

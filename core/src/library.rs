@@ -318,8 +318,80 @@ pub fn get_video(conn: &Connection, id: &str) -> Result<Video> {
     .ok_or_else(|| CoreError::NotFound("video".into()))
 }
 
+/// Tên file video tải từ Drive: `<tên gốc> [<mã Drive>].mp4`. Mã nằm trong tên để ghép lại theo link
+/// mà không cần thêm cột DB.
+pub fn drive_file_name(original: &str, drive_id: &str) -> String {
+    let stem = original
+        .rsplit_once('.')
+        .filter(|(_, ext)| ext.eq_ignore_ascii_case("mp4"))
+        .map(|(s, _)| s)
+        .unwrap_or(original);
+    let clean: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_control()
+                || matches!(
+                    c,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '[' | ']'
+                )
+            {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean: String = clean
+        .trim()
+        .trim_end_matches('.')
+        .chars()
+        .take(120)
+        .collect();
+    let clean = if clean.is_empty() {
+        "video".to_string()
+    } else {
+        clean
+    };
+    format!("{clean} [{drive_id}].mp4")
+}
+
+/// Tên hiển thị không đuôi, bỏ phần ` [<mã Drive>]` nếu có.
+pub fn display_stem(file_name: &str) -> String {
+    let stem = file_name
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(file_name);
+    match stem.rsplit_once(" [") {
+        Some((base, rest)) if rest.ends_with(']') => base.to_string(),
+        _ => stem.to_string(),
+    }
+}
+
+fn like_escape(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+/// Video tải từ Drive theo mã file.
+pub fn find_by_drive_id(conn: &Connection, drive_id: &str) -> Result<Option<Video>> {
+    if drive_id.is_empty() {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {VIDEO_COLS} FROM videos WHERE status = 'ready' AND file_name LIKE ?1 ESCAPE '\\'
+                 ORDER BY source_modified_at DESC LIMIT 1"
+            ),
+            [format!("% [{}].mp4", like_escape(drive_id))],
+            video_from_row,
+        )
+        .optional()?)
+}
+
 /// Tìm video sẵn sàng theo tên file, không phân biệt hoa thường, có hoặc không có đuôi `.mp4`.
-/// Trùng tên ở nhiều thư mục thì lấy file sửa gần nhất.
+/// Video tải từ Drive (`<tên> [<mã>].mp4`) cũng khớp theo tên gốc. Trùng tên thì lấy file sửa gần nhất.
 pub fn find_by_name(conn: &Connection, name: &str) -> Result<Option<Video>> {
     let n = name.trim();
     if n.is_empty() {
@@ -330,13 +402,15 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Option<Video>> {
     } else {
         format!("{n}.mp4")
     };
+    let stem = &with_ext[..with_ext.len() - 4];
     Ok(conn
         .query_row(
             &format!(
-                "SELECT {VIDEO_COLS} FROM videos WHERE status = 'ready' AND file_name = ?1 COLLATE NOCASE
-                 ORDER BY source_modified_at DESC LIMIT 1"
+                "SELECT {VIDEO_COLS} FROM videos WHERE status = 'ready'
+                   AND (file_name = ?1 COLLATE NOCASE OR file_name LIKE ?2 ESCAPE '\\')
+                 ORDER BY file_name = ?1 COLLATE NOCASE DESC, source_modified_at DESC LIMIT 1"
             ),
-            [with_ext],
+            [with_ext.clone(), format!("{} [%].mp4", like_escape(stem))],
             video_from_row,
         )
         .optional()?)
@@ -345,6 +419,18 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Option<Video>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drive_names() {
+        let n = drive_file_name("Matrix: Event/12.09.MP4", "1AbC_d-EfGhIjK");
+        assert_eq!(n, "Matrix_ Event_12.09 [1AbC_d-EfGhIjK].mp4");
+        assert_eq!(display_stem(&n), "Matrix_ Event_12.09");
+        assert_eq!(display_stem("Ruza.mp4"), "Ruza");
+        assert_eq!(
+            drive_file_name("...", "1AbC_d-EfGhIjK"),
+            "video [1AbC_d-EfGhIjK].mp4"
+        );
+    }
 
     #[test]
     fn mp4_names() {
