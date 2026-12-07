@@ -243,3 +243,49 @@ fn template_file_is_valid() {
     assert_eq!(r.created, 1);
     assert_eq!(r.missing_videos.len(), 2);
 }
+
+/// Định dạng file caption thật của chủ dự án (07/12): cột "Caption", "Tên file video" và các cột phụ
+/// (Link Drive, Tên tab, Ghi chú) bị bỏ qua. Dữ liệu trong fixture là dữ liệu giả.
+#[test]
+fn real_caption_file_format() {
+    let fx = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/excel/dinh-dang-that.xlsx"
+    );
+    let mut conn = common::mem();
+    video(&conn, "Clip A.mp4", 30_000);
+    video(&conn, "Clip C.mp4", 30_000);
+
+    let r = excel::import(&mut conn, Path::new(fx)).unwrap();
+    assert_eq!(r.rows, 4, "{r:?}");
+    assert_eq!(r.created, 2, "{r:?}");
+    assert!(r.missing_videos.is_empty(), "{r:?}");
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.row == 3 && n.message.contains("đã có ở dòng 2")),
+        "{r:?}"
+    );
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.row == 4 && n.message.contains("Chưa có caption")));
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.row == 5 && n.message.contains("Thiếu tên video")));
+
+    let drafts = compose::list(&conn).unwrap();
+    let a = drafts
+        .iter()
+        .find(|d| d.video_file_name == "Clip A.mp4")
+        .unwrap();
+    assert!(
+        a.caption.starts_with("Caption A"),
+        "dòng trùng sau không ghi đè dòng đầu"
+    );
+
+    // Nhập lại: không đổi gì, không lật qua lại giữa hai dòng trùng.
+    let r2 = excel::import(&mut conn, Path::new(fx)).unwrap();
+    assert_eq!((r2.created, r2.updated, r2.unchanged), (0, 0, 2));
+}

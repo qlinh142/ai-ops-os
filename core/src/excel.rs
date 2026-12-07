@@ -5,6 +5,7 @@
 //! Một video chỉ có một bài nháp "từ Excel": nhập lại thì cập nhật bài đó, không tạo trùng.
 //! Bài đã đặt lịch hoặc đã đăng không bị Excel ghi đè.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use calamine::{open_workbook_auto, Data, Reader};
@@ -228,6 +229,8 @@ pub fn import(conn: &mut Connection, path: &Path) -> Result<ImportReport> {
         ..Default::default()
     };
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // Mỗi video chỉ một nháp từ Excel: dòng sau trùng video thì báo và bỏ qua, không ghi đè dòng trước.
+    let mut first_row: HashMap<String, usize> = HashMap::new();
     for (i, r) in rows.iter().enumerate().skip(header_idx + 1).take(MAX_ROWS) {
         let excel_row = i + 1;
         let get = |c: Option<usize>| c.and_then(|c| r.get(c)).unwrap_or(&Data::Empty);
@@ -250,6 +253,21 @@ pub fn import(conn: &mut Connection, path: &Path) -> Result<ImportReport> {
             }
             continue;
         };
+        if let Some(first) = first_row.get(&video.id) {
+            note(
+                &mut report,
+                excel_row,
+                format!(
+                    "Video \"{}\" đã có ở dòng {first}, bỏ qua dòng này (mỗi video một bài).",
+                    video.file_name
+                ),
+            );
+            continue;
+        }
+        first_row.insert(video.id.clone(), excel_row);
+        if caption.is_empty() {
+            note(&mut report, excel_row, "Chưa có caption.".into());
+        }
 
         let (mut platforms, bad) = parse_platforms(&cell_text(get(c_platforms)));
         if !bad.is_empty() {
