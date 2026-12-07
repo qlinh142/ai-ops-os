@@ -4,6 +4,8 @@
 use std::sync::atomic::Ordering;
 
 use ai_ops_core::applock::{self, Attempt};
+use ai_ops_core::compose::{self, Draft, DraftInput};
+use ai_ops_core::excel;
 use ai_ops_core::library::{self, Folder, ScanReport, Video};
 use ai_ops_core::update_file;
 use ai_ops_core::update_guard::{self, Verdict};
@@ -466,4 +468,122 @@ pub async fn update_install(
         })?;
     app.exit(0);
     Ok(())
+}
+
+// ---- Soạn bài (P-020) và nhập caption từ Excel (P-014) ----
+// Giao diện chỉ gửi dữ liệu; kiểm luật nền tảng và lưu đều ở lõi (compose.rs, excel.rs).
+
+#[derive(Debug, Serialize)]
+pub struct DraftCheck {
+    counts: compose::Counts,
+    issues: Vec<compose::Issue>,
+    /// Tiêu đề YouTube sẽ dùng nếu ô tiêu đề để trống (dòng đầu caption).
+    suggested_title: Option<String>,
+}
+
+fn id_ok(id: &str) -> CmdResult<()> {
+    if uuid_like(id) {
+        Ok(())
+    } else {
+        Err(CommandError("Mã bài không hợp lệ.".into()))
+    }
+}
+
+/// Kiểm thử khi đang gõ (không lưu), để bộ đếm và cảnh báo theo đúng luật ở lõi.
+#[tauri::command]
+pub fn compose_check(state: State<'_, AppState>, input: DraftInput) -> CmdResult<DraftCheck> {
+    require_unlocked(&state)?;
+    if input.caption.len() > compose::CAPTION_INPUT_MAX * 4 {
+        return Err(CommandError("Caption quá dài.".into()));
+    }
+    let conn = lock(&state)?;
+    let video = library::get_video(&conn, &input.video_id).ok();
+    Ok(DraftCheck {
+        counts: compose::counts(&input.caption),
+        suggested_title: compose::suggest_title(&input.caption),
+        issues: compose::validate(
+            &input.caption,
+            input.youtube_title.as_deref(),
+            &input.platforms,
+            video.as_ref(),
+        ),
+    })
+}
+
+#[tauri::command]
+pub fn compose_list(state: State<'_, AppState>) -> CmdResult<Vec<Draft>> {
+    require_unlocked(&state)?;
+    Ok(compose::list(&*lock(&state)?)?)
+}
+
+#[tauri::command]
+pub fn compose_create(state: State<'_, AppState>, input: DraftInput) -> CmdResult<Draft> {
+    require_unlocked(&state)?;
+    Ok(compose::create(&*lock(&state)?, &input, "manual")?)
+}
+
+#[tauri::command]
+pub fn compose_update(
+    state: State<'_, AppState>,
+    id: String,
+    input: DraftInput,
+) -> CmdResult<Draft> {
+    require_unlocked(&state)?;
+    id_ok(&id)?;
+    Ok(compose::update(&*lock(&state)?, &id, &input)?)
+}
+
+#[tauri::command]
+pub fn compose_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&id)?;
+    Ok(compose::delete(&mut *lock(&state)?, &id)?)
+}
+
+#[tauri::command]
+pub fn excel_source(state: State<'_, AppState>) -> CmdResult<excel::ExcelSource> {
+    require_unlocked(&state)?;
+    Ok(excel::source(&*lock(&state)?)?)
+}
+
+/// Người dùng chọn file Excel caption: nhớ đường dẫn và nhập ngay.
+#[tauri::command]
+pub async fn excel_choose(
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<excel::ImportReport> {
+    require_unlocked(&state)?;
+    if path.len() > 1024 {
+        return Err(CommandError("Đường dẫn quá dài.".into()));
+    }
+    with_db(&state, move |c| {
+        excel::set_and_import(c, std::path::Path::new(&path))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn excel_reimport(state: State<'_, AppState>) -> CmdResult<excel::ImportReport> {
+    require_unlocked(&state)?;
+    with_db(&state, excel::reimport).await
+}
+
+const TEMPLATE: &[u8] = include_bytes!("../../shared/mau-caption.xlsx");
+
+/// Lưu file Excel mẫu vào thư mục Tải về (không ghi đè file đã có). Trả đường dẫn.
+#[tauri::command]
+pub fn excel_save_template(app: tauri::AppHandle) -> CmdResult<String> {
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| CommandError("Không tìm thấy thư mục Tải về của Windows.".into()))?;
+    let mut path = dir.join("Mau-caption-Content-Publisher.xlsx");
+    let mut n = 2;
+    while path.exists() && n < 100 {
+        path = dir.join(format!("Mau-caption-Content-Publisher ({n}).xlsx"));
+        n += 1;
+    }
+    std::fs::write(&path, TEMPLATE)
+        .map_err(|e| CommandError(format!("Không lưu được file mẫu ({e}).")))?;
+    Ok(path.to_string_lossy().into_owned())
 }

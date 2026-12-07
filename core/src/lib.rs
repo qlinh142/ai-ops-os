@@ -6,7 +6,9 @@ pub mod audit;
 pub mod backup;
 pub mod clock;
 pub mod compat;
+pub mod compose;
 pub mod db;
+pub mod excel;
 
 pub mod library;
 pub mod limits;

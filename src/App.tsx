@@ -2,21 +2,21 @@ import { useEffect, useState } from "react";
 
 import { api, type AppInfo, type LockStatus } from "./lib/api";
 import { LibraryScreen } from "./library/LibraryScreen";
+import { ComposeScreen } from "./compose/ComposeScreen";
 import { LockScreen } from "./lock/LockScreen";
 import { AccountsProto } from "./prototype/AccountsProto";
-import { ComposeProto } from "./prototype/ComposeProto";
 import { QueueProto } from "./prototype/QueueProto";
 import { PrototypeProvider } from "./prototype/store";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import { UpdateBanner } from "./update/Update";
 
-/** Bản mẫu 3 màn chưa làm (Soạn bài, Hàng đợi, Tài khoản) chỉ bật trong bản demo trình duyệt. */
+/** Bản mẫu 2 màn chưa làm (Hàng đợi, Tài khoản) chỉ bật trong bản demo trình duyệt. */
 const PROTOTYPE = import.meta.env.VITE_PROTOTYPE === "1";
 
 type Screen = "library" | "compose" | "queue" | "accounts" | "settings";
 const NAV: { label: string; screen: Screen; ready: boolean }[] = [
   { label: "Kho video", screen: "library", ready: true },
-  { label: "Soạn bài", screen: "compose", ready: PROTOTYPE },
+  { label: "Soạn bài", screen: "compose", ready: true },
   { label: "Hàng đợi", screen: "queue", ready: PROTOTYPE },
   { label: "Tài khoản", screen: "accounts", ready: PROTOTYPE },
   { label: "Cài đặt", screen: "settings", ready: true },
@@ -49,7 +49,7 @@ export function App() {
 
   const body = {
     library: <LibraryScreen />,
-    compose: <ComposeProto onDone={() => setScreen("queue")} />,
+    compose: <ComposeScreen onOpenLibrary={() => setScreen("library")} />,
     queue: <QueueProto />,
     accounts: <AccountsProto />,
     settings: <SettingsScreen version={info?.version ?? null} />,

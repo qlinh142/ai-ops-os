@@ -60,6 +60,56 @@ const backups = [
   { name: "data-20261204-010000.db", size_bytes: 172_032 },
 ];
 
+type Draft = {
+  id: string; video_id: string; video_file_name: string; caption: string; youtube_title: string | null;
+  platforms: string[]; planned_at: string | null; source: "manual" | "excel"; updated_at: string;
+  counts: { chars: number; hashtags: number; links: number }; issues: { platform: string | null; level: string; message: string }[];
+};
+type DraftInput = Pick<Draft, "video_id" | "caption" | "youtube_title" | "platforms" | "planned_at">;
+let drafts: Draft[] = [];
+let excelPath: string | null = null;
+let excelReport: unknown = null;
+
+/** Bản demo chỉ kiểm vài luật chính; bản thật kiểm ở lõi Rust theo shared/platform-limits.json. */
+function check(i: DraftInput) {
+  const chars = [...i.caption].length;
+  const hashtags = (i.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length;
+  const links = (i.caption.match(/https?:\/\/\S+/g) ?? []).length;
+  const issues: Draft["issues"] = [];
+  if (!i.caption.trim()) issues.push({ platform: null, level: "error", message: "Chưa có caption." });
+  if (i.platforms.length === 0) issues.push({ platform: null, level: "error", message: "Chưa chọn nền tảng nào." });
+  if (i.platforms.includes("instagram") && hashtags > 30) issues.push({ platform: "instagram", level: "error", message: `Có ${hashtags} hashtag, Instagram nhận tối đa 30.` });
+  if (i.platforms.includes("threads") && chars > 500) issues.push({ platform: "threads", level: "error", message: `Dài ${chars} ký tự, Threads nhận tối đa 500.` });
+  if (i.platforms.includes("youtube") && !i.youtube_title?.trim() && !i.caption.trim()) issues.push({ platform: "youtube", level: "error", message: "YouTube cần tiêu đề." });
+  const first = i.caption.split("\n").find((l) => l.trim())?.trim().slice(0, 100) ?? null;
+  return { counts: { chars, hashtags, links }, issues, suggested_title: first };
+}
+
+function saveDraft(id: string, i: DraftInput, source: Draft["source"]): Draft {
+  const video = videos.find((x) => x.id === i.video_id);
+  if (!video) throw "Không tìm thấy video.";
+  const { suggested_title, ...checked } = check(i);
+  const d: Draft = { ...i, youtube_title: i.youtube_title?.trim() || (i.platforms.includes("youtube") ? suggested_title : null), id, video_file_name: video.file_name, source, updated_at: new Date().toISOString(), ...checked };
+  drafts = [d, ...drafts.filter((x) => x.id !== id)];
+  return d;
+}
+
+function demoImport(path: string) {
+  excelPath = path;
+  let created = 0;
+  const pick = videos.slice(0, 3);
+  for (const vid of pick) {
+    if (drafts.some((d) => d.video_id === vid.id && d.source === "excel")) continue;
+    saveDraft(crypto.randomUUID(), { video_id: vid.id, caption: `${vid.file_name.replace(/\.mp4$/, "")} 🎄 #noel #review`, youtube_title: vid.file_name.replace(/\.mp4$/, ""), platforms: ["facebook", "instagram", "youtube"], planned_at: null }, "excel");
+    created += 1;
+  }
+  excelReport = {
+    file_name: path.split("\\").pop(), imported_at: new Date().toISOString(), rows: pick.length + 1, created, updated: 0,
+    unchanged: pick.length - created, missing_videos: ["Video chưa quay.mp4"], notes: [],
+  };
+  return excelReport;
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -109,6 +159,15 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "backup_restore": throw "Bản demo không khôi phục dữ liệu thật.";
       case "autostart_status": return autostart;
       case "autostart_set": autostart = Boolean(args.enabled); return autostart;
+      case "compose_check": return check(args.input as DraftInput);
+      case "compose_list": return drafts;
+      case "compose_create": return saveDraft(crypto.randomUUID(), args.input as DraftInput, "manual");
+      case "compose_update": return saveDraft(String(args.id), args.input as DraftInput, drafts.find((d) => d.id === args.id)?.source ?? "manual");
+      case "compose_delete": drafts = drafts.filter((d) => d.id !== args.id); return null;
+      case "excel_source": return { path: excelPath, last_report: excelReport };
+      case "excel_choose": if (videos.length === 0) throw "Kho video đang trống, thêm thư mục video trước."; return demoImport(String(args.path));
+      case "excel_reimport": if (!excelPath) throw "Chưa chọn file Excel."; return demoImport(excelPath);
+      case "excel_save_template": return "C:\\Users\\ban\\Downloads\\Mau-caption-Content-Publisher.xlsx";
       default: throw `Lệnh ${cmd} chưa có trong bản demo.`;
     }
   })();

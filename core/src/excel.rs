@@ -1,0 +1,454 @@
+//! Nhập caption từ file Excel (P-014). Người dùng cập nhật file hằng ngày; phần mềm nhớ đường dẫn,
+//! thấy file đổi (mtime) thì nhập lại. Mỗi dòng: tên video, caption (dùng chung mọi nền tảng),
+//! tùy chọn tiêu đề YouTube, nền tảng, giờ đăng. Tên cột linh hoạt (có dấu hay không, hoa thường).
+//!
+//! Một video chỉ có một bài nháp "từ Excel": nhập lại thì cập nhật bài đó, không tạo trùng.
+//! Bài đã đặt lịch hoặc đã đăng không bị Excel ghi đè.
+
+use std::path::Path;
+
+use calamine::{open_workbook_auto, Data, Reader};
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
+
+use crate::clock::{now_iso, parse_iso, to_iso};
+use crate::compat::{CompatStatus, Platform};
+use crate::compose::{self, DraftInput};
+use crate::library;
+use crate::{CoreError, Result};
+
+const MAX_ROWS: usize = 5000;
+const MAX_LISTED: usize = 50;
+const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+/// Giờ trong Excel hiểu theo giờ Việt Nam (không có giờ mùa hè).
+const LOCAL_OFFSET_HOURS: i8 = 7;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowNote {
+    pub row: usize,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportReport {
+    pub file_name: String,
+    pub imported_at: String,
+    pub rows: usize,
+    pub created: usize,
+    pub updated: usize,
+    pub unchanged: usize,
+    /// Tên video trong Excel mà kho chưa có (chưa quét hoặc sai tên).
+    pub missing_videos: Vec<String>,
+    pub notes: Vec<RowNote>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Col {
+    Video,
+    Caption,
+    Title,
+    Platforms,
+    Time,
+}
+
+/// Bỏ dấu tiếng Việt, viết thường, chỉ giữ chữ và số: "Tên Video" → "tenvideo".
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'á' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ằ' | 'ắ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ầ' | 'ấ'
+            | 'ẩ' | 'ẫ' | 'ậ' => 'a',
+            'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' => {
+                'e'
+            }
+            'ì' | 'í' | 'ỉ' | 'ĩ' | 'ị' => 'i',
+            'ò' | 'ó' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ồ' | 'ố' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ờ' | 'ớ'
+            | 'ở' | 'ỡ' | 'ợ' => 'o',
+            'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' => {
+                'u'
+            }
+            'ỳ' | 'ý' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
+            'đ' => 'd',
+            other => other,
+        })
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+fn col_of(header: &str) -> Option<Col> {
+    match fold(header).as_str() {
+        "tenvideo" | "video" | "tenfile" | "file" | "filevideo" | "tenfilevideo" => {
+            Some(Col::Video)
+        }
+        "caption" | "noidung" | "mota" | "content" | "captionchung" => Some(Col::Caption),
+        "tieudeyoutube" | "tieude" | "title" | "youtubetitle" | "tieudeyt" => Some(Col::Title),
+        "nentang" | "platform" | "platforms" | "kenh" | "kenhdang" => Some(Col::Platforms),
+        "giodang" | "thoigiandang" | "ngaygiodang" | "lichdang" | "thoigian" | "ngaydang"
+        | "time" | "schedule" => Some(Col::Time),
+        _ => None,
+    }
+}
+
+fn cell_text(d: &Data) -> String {
+    match d {
+        Data::String(s) => s.trim().to_string(),
+        Data::Int(i) => i.to_string(),
+        Data::Float(f) if f.fract() == 0.0 => format!("{}", *f as i64),
+        Data::Float(f) => f.to_string(),
+        Data::Bool(b) => b.to_string(),
+        Data::DateTimeIso(s) | Data::DurationIso(s) => s.clone(),
+        Data::DateTime(dt) => dt.as_f64().to_string(),
+        Data::Error(_) | Data::Empty => String::new(),
+    }
+}
+
+fn local_to_utc(date: Date, t: Time) -> OffsetDateTime {
+    PrimitiveDateTime::new(date, t)
+        .assume_offset(UtcOffset::from_hms(LOCAL_OFFSET_HOURS, 0, 0).expect("+7 hợp lệ"))
+        .to_offset(UtcOffset::UTC)
+}
+
+/// Số ngày kiểu Excel (gốc 1899-12-30) theo giờ Việt Nam → UTC.
+fn from_serial(serial: f64) -> Option<OffsetDateTime> {
+    if !(1.0..2_958_466.0).contains(&serial) {
+        return None;
+    }
+    let base = Date::from_calendar_date(1899, Month::December, 30).ok()?;
+    let secs = (serial * 86_400.0).round() as i64;
+    let date = base.checked_add(Duration::days(secs / 86_400))?;
+    let t = Time::MIDNIGHT + Duration::seconds(secs % 86_400);
+    Some(local_to_utc(date, t))
+}
+
+/// Chữ dạng "07/12/2026 08:30", "7/12/2026 8:30", "2026-12-07 08:30" hoặc ISO có múi giờ.
+fn from_text(s: &str) -> Option<OffsetDateTime> {
+    if let Some(t) = parse_iso(s) {
+        return Some(t);
+    }
+    let s = s.trim();
+    let (d, t) = s.split_once([' ', 'T']).unwrap_or((s, "00:00"));
+    let nums: Vec<i32> = d
+        .split(['/', '-', '.'])
+        .map(|x| x.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    let (y, m, day) = match nums.as_slice() {
+        [a, b, c] if *a > 31 => (*a, *b, *c),
+        [a, b, c] => (*c, *b, *a),
+        _ => return None,
+    };
+    let hm: Vec<u8> = t
+        .trim()
+        .split(':')
+        .map(|x| x.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    let (h, mi) = match hm.as_slice() {
+        [h] => (*h, 0),
+        [h, mi] | [h, mi, _] => (*h, *mi),
+        _ => return None,
+    };
+    let date = Date::from_calendar_date(y, Month::try_from(m as u8).ok()?, day as u8).ok()?;
+    Some(local_to_utc(date, Time::from_hms(h, mi, 0).ok()?))
+}
+
+fn cell_time(d: &Data) -> std::result::Result<Option<OffsetDateTime>, ()> {
+    match d {
+        Data::Empty => Ok(None),
+        Data::DateTime(dt) => from_serial(dt.as_f64()).map(Some).ok_or(()),
+        Data::Float(f) => from_serial(*f).map(Some).ok_or(()),
+        Data::Int(i) => from_serial(*i as f64).map(Some).ok_or(()),
+        Data::String(s) if s.trim().is_empty() => Ok(None),
+        Data::String(s) | Data::DateTimeIso(s) => from_text(s).map(Some).ok_or(()),
+        _ => Err(()),
+    }
+}
+
+fn parse_platforms(s: &str) -> (Vec<Platform>, Vec<String>) {
+    let mut ok = Vec::new();
+    let mut bad = Vec::new();
+    for part in s.split([',', ';', '/', '\n', '+']) {
+        let p = part.trim();
+        if p.is_empty() {
+            continue;
+        }
+        match Platform::parse_loose(p) {
+            Some(x) if !ok.contains(&x) => ok.push(x),
+            Some(_) => {}
+            None => bad.push(p.to_string()),
+        }
+    }
+    (ok, bad)
+}
+
+fn note(r: &mut ImportReport, row: usize, message: String) {
+    if r.notes.len() < MAX_LISTED {
+        r.notes.push(RowNote { row, message });
+    }
+}
+
+/// Nhập một file. Mọi thay đổi nằm trong một giao dịch: lỗi giữa chừng thì không đổi gì.
+pub fn import(conn: &mut Connection, path: &Path) -> Result<ImportReport> {
+    if std::fs::metadata(path)?.len() > MAX_FILE_BYTES {
+        return Err(CoreError::Invalid("file Excel quá lớn".into()));
+    }
+    let mut wb = open_workbook_auto(path).map_err(|_| {
+        CoreError::Invalid("không đọc được file Excel (cần .xlsx, .xls hoặc .ods)".into())
+    })?;
+    let range = wb
+        .worksheet_range_at(0)
+        .ok_or_else(|| CoreError::Invalid("file Excel không có trang tính nào".into()))?
+        .map_err(|_| CoreError::Invalid("không đọc được trang tính đầu tiên".into()))?;
+    let rows: Vec<&[Data]> = range.rows().collect();
+
+    // Tìm dòng tiêu đề trong 10 dòng đầu: phải có cột tên video và cột caption.
+    let (header_idx, cols) = rows
+        .iter()
+        .take(10)
+        .enumerate()
+        .find_map(|(i, r)| {
+            let cols: Vec<Option<Col>> = r.iter().map(|c| col_of(&cell_text(c))).collect();
+            (cols.contains(&Some(Col::Video)) && cols.contains(&Some(Col::Caption)))
+                .then_some((i, cols))
+        })
+        .ok_or_else(|| {
+            CoreError::Invalid(
+                "không thấy dòng tiêu đề có cột \"Tên video\" và \"Caption\" (xem file mẫu)".into(),
+            )
+        })?;
+    let idx = |want: Col| cols.iter().position(|c| *c == Some(want));
+    let (c_video, c_caption) = (idx(Col::Video).unwrap(), idx(Col::Caption).unwrap());
+    let (c_title, c_platforms, c_time) = (idx(Col::Title), idx(Col::Platforms), idx(Col::Time));
+
+    let mut report = ImportReport {
+        file_name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        imported_at: now_iso(),
+        ..Default::default()
+    };
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    for (i, r) in rows.iter().enumerate().skip(header_idx + 1).take(MAX_ROWS) {
+        let excel_row = i + 1;
+        let get = |c: Option<usize>| c.and_then(|c| r.get(c)).unwrap_or(&Data::Empty);
+        let name = cell_text(get(Some(c_video)));
+        let caption = match get(Some(c_caption)) {
+            Data::String(s) => s.trim().to_string(),
+            other => cell_text(other),
+        };
+        if name.is_empty() && caption.is_empty() {
+            continue;
+        }
+        report.rows += 1;
+        if name.is_empty() {
+            note(&mut report, excel_row, "Thiếu tên video.".into());
+            continue;
+        }
+        let Some(video) = library::find_by_name(&tx, &name)? else {
+            if report.missing_videos.len() < MAX_LISTED {
+                report.missing_videos.push(name);
+            }
+            continue;
+        };
+
+        let (mut platforms, bad) = parse_platforms(&cell_text(get(c_platforms)));
+        if !bad.is_empty() {
+            note(
+                &mut report,
+                excel_row,
+                format!("Bỏ qua nền tảng không rõ: {}.", bad.join(", ")),
+            );
+        }
+        if platforms.is_empty() {
+            // Không ghi nền tảng: chọn mọi nền tảng mà video hợp.
+            platforms = video
+                .compat
+                .iter()
+                .filter(|c| c.status != CompatStatus::Blocked)
+                .map(|c| c.platform)
+                .collect();
+        }
+        let mut title = cell_text(get(c_title));
+        if title.is_empty() && platforms.contains(&Platform::Youtube) {
+            // Để trống: lấy dòng đầu caption (giống khi soạn tay), caption không có chữ thì lấy tên file.
+            title = compose::suggest_title(&caption).unwrap_or_else(|| {
+                video
+                    .file_name
+                    .rsplit_once('.')
+                    .map(|(stem, _)| stem.to_string())
+                    .unwrap_or_else(|| video.file_name.clone())
+            });
+        }
+        let planned = match cell_time(get(c_time)) {
+            Ok(t) => t.map(to_iso),
+            Err(()) => {
+                note(
+                    &mut report,
+                    excel_row,
+                    "Giờ đăng không đọc được (dùng dạng 07/12/2026 08:30), đã bỏ qua giờ.".into(),
+                );
+                None
+            }
+        };
+        let input = DraftInput {
+            video_id: video.id.clone(),
+            caption,
+            youtube_title: (!title.is_empty()).then_some(title),
+            platforms,
+            planned_at: planned,
+        };
+        match compose::find_excel_draft(&tx, &video.id)? {
+            Some(id) => {
+                let cur = compose::get(&tx, &id)?;
+                let mut wanted = input.platforms.clone();
+                wanted.sort();
+                if cur.caption == input.caption
+                    && cur.youtube_title == input.youtube_title
+                    && cur.platforms == wanted
+                    && cur.planned_at == input.planned_at
+                {
+                    report.unchanged += 1;
+                } else {
+                    compose::update(&tx, &id, &input)?;
+                    report.updated += 1;
+                }
+            }
+            None => {
+                compose::create(&tx, &input, "excel")?;
+                report.created += 1;
+            }
+        }
+    }
+    if rows.len() > header_idx + 1 + MAX_ROWS {
+        note(
+            &mut report,
+            0,
+            format!("File quá {MAX_ROWS} dòng, chỉ nhập {MAX_ROWS} dòng đầu."),
+        );
+    }
+    tx.commit()?;
+    Ok(report)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExcelSource {
+    pub path: Option<String>,
+    pub last_report: Option<ImportReport>,
+}
+
+pub fn source(conn: &Connection) -> Result<ExcelSource> {
+    let (path, report): (Option<String>, Option<String>) = conn.query_row(
+        "SELECT caption_excel_path, caption_excel_last_report FROM settings WHERE id = 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(ExcelSource {
+        path,
+        last_report: report.and_then(|s| serde_json::from_str(&s).ok()),
+    })
+}
+
+fn mtime_iso(path: &Path) -> Result<String> {
+    let m = std::fs::metadata(path)?.modified()?;
+    Ok(to_iso(OffsetDateTime::from(m)))
+}
+
+fn save_result(conn: &Connection, path: &Path, report: &ImportReport) -> Result<()> {
+    conn.execute(
+        "UPDATE settings SET caption_excel_path = ?1, caption_excel_imported_mtime = ?2,
+         caption_excel_last_report = ?3 WHERE id = 1",
+        (
+            path.to_string_lossy().into_owned(),
+            mtime_iso(path)?,
+            serde_json::to_string(report).expect("báo cáo luôn ra JSON"),
+        ),
+    )?;
+    Ok(())
+}
+
+/// Chọn file Excel (nhớ cho các lần quét sau) và nhập ngay.
+pub fn set_and_import(conn: &mut Connection, path: &Path) -> Result<ImportReport> {
+    let canonical = std::fs::canonicalize(path)?;
+    let report = import(conn, &canonical)?;
+    save_result(conn, &canonical, &report)?;
+    Ok(report)
+}
+
+/// Nhập lại file đã nhớ (nút "Nhập lại").
+pub fn reimport(conn: &mut Connection) -> Result<ImportReport> {
+    let path = source(conn)?
+        .path
+        .ok_or_else(|| CoreError::Invalid("chưa chọn file Excel".into()))?;
+    let p = Path::new(&path);
+    let report = import(conn, p)?;
+    save_result(conn, p, &report)?;
+    Ok(report)
+}
+
+/// Quét định kỳ: file đã nhớ có đổi (mtime khác lần nhập trước) thì nhập lại. Trả None nếu không cần.
+pub fn auto_import(conn: &mut Connection) -> Result<Option<ImportReport>> {
+    let (path, last): (Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT caption_excel_path, caption_excel_imported_mtime FROM settings WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((None, None));
+    let Some(path) = path else { return Ok(None) };
+    let p = Path::new(&path);
+    let Ok(now) = mtime_iso(p) else {
+        return Ok(None); // file tạm thời không có (đang đồng bộ, ổ mạng): lần sau thử lại
+    };
+    if last.as_deref() == Some(now.as_str()) {
+        return Ok(None);
+    }
+    let report = import(conn, p)?;
+    save_result(conn, p, &report)?;
+    Ok(Some(report))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_names_are_flexible() {
+        assert_eq!(col_of("Tên Video"), Some(Col::Video));
+        assert_eq!(col_of("TEN VIDEO"), Some(Col::Video));
+        assert_eq!(col_of("Nội dung"), Some(Col::Caption));
+        assert_eq!(col_of("Giờ đăng"), Some(Col::Time));
+        assert_eq!(col_of("Nền tảng"), Some(Col::Platforms));
+        assert_eq!(col_of("Tiêu đề YouTube"), Some(Col::Title));
+        assert_eq!(col_of("Ghi chú"), None);
+    }
+
+    #[test]
+    fn times_are_vietnam_local() {
+        assert_eq!(
+            from_text("07/12/2026 08:30").map(to_iso).as_deref(),
+            Some("2026-12-07T01:30:00Z")
+        );
+        assert_eq!(
+            from_text("2026-12-07 8:05").map(to_iso).as_deref(),
+            Some("2026-12-07T01:05:00Z")
+        );
+        assert!(from_text("31/02/2026 08:00").is_none());
+        assert!(from_text("mai").is_none());
+        // 46363.5 = 07/12/2026 12:00 trong Excel
+        assert_eq!(
+            from_serial(46363.5).map(to_iso).as_deref(),
+            Some("2026-12-07T05:00:00Z")
+        );
+    }
+
+    #[test]
+    fn platform_list() {
+        let (ok, bad) = parse_platforms("Facebook, IG; tiktok / youtube");
+        assert_eq!(
+            ok,
+            vec![Platform::Facebook, Platform::Instagram, Platform::Youtube]
+        );
+        assert_eq!(bad, vec!["tiktok".to_string()]);
+    }
+}

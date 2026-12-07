@@ -13,6 +13,7 @@ Bản server: `future/v1-server/TEST-PLAN-v1-server.md`. Bản V2/V3: `future/TE
 8. **Token:** không lệnh Tauri nào trả token; DB không có cột token; log không có token hay link ký; gitleaks sạch; bộ cài không chứa App Secret (quét chuỗi trong file build).
 9. **Tạm dừng:** bật công tắc → scheduler không gọi adapter.
 10. **Khóa app (P-064):** chưa mở khóa thì mọi lệnh dữ liệu bị từ chối; DB chỉ có bản băm `$argon2id$`, không có PIN hay mã khôi phục gốc; sai 5 lần thì PIN đúng cũng bị chặn đến hết giờ chờ, kể cả sau khi mở lại DB; mã khôi phục dùng một lần.
+11. **Soạn bài và Excel (P-020, P-014):** caption đúng giới hạn qua, vượt 1 ký tự bị chặn (Instagram, Threads, mô tả YouTube); hashtag thứ 6 Instagram bị chặn; tiêu đề YouTube trống lấy dòng đầu caption, quá 100 ký tự cắt kèm "…"; nhập cùng file Excel hai lần không tạo trùng; sửa caption trong file thì nháp được cập nhật; tên video không có trong kho được báo; giờ Việt Nam 08:30 thành 01:30 UTC.
 
 ## Eval AI metadata
 Giữ như bản server: 20 brief mẫu, 0 URL lạ là ngưỡng cứng.

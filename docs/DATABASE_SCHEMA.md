@@ -11,11 +11,11 @@ Migration thật: `core/migrations/0001_v0.sql`. Bảng `schema_migrations` ghi 
 | `library_folders` | Thư mục video người dùng chọn (có thể nhiều) |
 | `videos` | Video tìm thấy khi quét thư mục: đường dẫn, dung lượng, ngày sửa, thời lượng, kích thước khung; bản cloud nếu đã đẩy lên |
 | `platform_accounts` | Tài khoản đã kết nối: nền tảng, id ngoài, tên hiển thị, `credential_key`, hạn token |
-| `posts` | Bài đăng: video, brief, CTA |
+| `posts` | Bài đăng: video, brief, CTA. Từ 0004: `platforms` (JSON nền tảng đã chọn khi còn nháp), `youtube_title`, `source` (`manual`/`excel`), `planned_at` (UTC). Nháp = bài chưa có `post_targets` nào ngoài `draft` |
 | `post_targets` | Mỗi nền tảng của một bài; là hàng đợi đăng; có state machine |
 | `publish_attempts` | Các lần thử đăng và từng bước, đã che token và link ký |
 | `ai_calls` | Mỗi lần gọi AI: model, prompt version, token, chi phí, độ trễ |
-| `settings` | Một dòng: CTA/hashtag mặc định, múi giờ, công tắc tạm dừng, giới hạn AI, số ngày giữ bản cloud, khung giờ máy bật. Từ 0003: `pin_hash`, `recovery_hash` (bản băm Argon2id, P-064), `unlock_failures`, `unlock_blocked_until` |
+| `settings` | Một dòng: CTA/hashtag mặc định, múi giờ, công tắc tạm dừng, giới hạn AI, số ngày giữ bản cloud, khung giờ máy bật. Từ 0003: `pin_hash`, `recovery_hash` (bản băm Argon2id, P-064), `unlock_failures`, `unlock_blocked_until`. Từ 0004: `caption_excel_path`, `caption_excel_imported_mtime`, `caption_excel_last_report` (JSON báo cáo lần nhập gần nhất) |
 | `audit_log` | Nhật ký thao tác, chỉ thêm (trigger chặn sửa và xóa) |
 
 Ràng buộc chính (giữ từ bản server):

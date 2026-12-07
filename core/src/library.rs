@@ -262,6 +262,33 @@ pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
 }
 
 /// Danh sách video đang có (không gồm file đã mất), mới nhất trước, lọc theo tên nếu có `query`.
+const VIDEO_COLS: &str =
+    "id, file_name, source_path, size_bytes, duration_ms, width, height, status";
+
+fn video_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Video> {
+    let size: i64 = r.get(3)?;
+    let duration: Option<i64> = r.get(4)?;
+    let width: Option<u32> = r.get(5)?;
+    let height: Option<u32> = r.get(6)?;
+    let facts = VideoFacts {
+        duration_ms: duration.map(|d| d as u64),
+        width,
+        height,
+        size_bytes: size as u64,
+    };
+    Ok(Video {
+        id: r.get(0)?,
+        file_name: r.get(1)?,
+        source_path: r.get(2)?,
+        size_bytes: size as u64,
+        duration_ms: facts.duration_ms,
+        width,
+        height,
+        status: r.get(7)?,
+        compat: compat::all(&facts),
+    })
+}
+
 pub fn list_videos(conn: &Connection, query: Option<&str>) -> Result<Vec<Video>> {
     let pattern = query.map(str::trim).filter(|q| !q.is_empty()).map(|q| {
         format!(
@@ -271,49 +298,48 @@ pub fn list_videos(conn: &Connection, query: Option<&str>) -> Result<Vec<Video>>
                 .replace('_', "\\_")
         )
     });
-    let mut stmt = conn.prepare(
-        "SELECT id, file_name, source_path, size_bytes, duration_ms, width, height, status
-         FROM videos
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {VIDEO_COLS} FROM videos
          WHERE status = 'ready' AND (?1 IS NULL OR file_name LIKE ?1 ESCAPE '\\')
          ORDER BY source_modified_at DESC
-         LIMIT 3000",
-    )?;
-    let rows = stmt.query_map([pattern], |r| {
-        let size: i64 = r.get(3)?;
-        let duration: Option<i64> = r.get(4)?;
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            size,
-            duration,
-            r.get(5)?,
-            r.get(6)?,
-            r.get(7)?,
-        ))
-    })?;
-    let mut out = Vec::new();
-    for row in rows {
-        let (id, file_name, source_path, size, duration, width, height, status) = row?;
-        let facts = VideoFacts {
-            duration_ms: duration.map(|d| d as u64),
-            width,
-            height,
-            size_bytes: size as u64,
-        };
-        out.push(Video {
-            id,
-            file_name,
-            source_path,
-            size_bytes: size as u64,
-            duration_ms: facts.duration_ms,
-            width,
-            height,
-            status,
-            compat: compat::all(&facts),
-        });
+         LIMIT 3000"
+    ))?;
+    let rows = stmt.query_map([pattern], video_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn get_video(conn: &Connection, id: &str) -> Result<Video> {
+    conn.query_row(
+        &format!("SELECT {VIDEO_COLS} FROM videos WHERE id = ?1"),
+        [id],
+        video_from_row,
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound("video".into()))
+}
+
+/// Tìm video sẵn sàng theo tên file, không phân biệt hoa thường, có hoặc không có đuôi `.mp4`.
+/// Trùng tên ở nhiều thư mục thì lấy file sửa gần nhất.
+pub fn find_by_name(conn: &Connection, name: &str) -> Result<Option<Video>> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Ok(None);
     }
-    Ok(out)
+    let with_ext = if is_mp4_name(n) {
+        n.to_string()
+    } else {
+        format!("{n}.mp4")
+    };
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {VIDEO_COLS} FROM videos WHERE status = 'ready' AND file_name = ?1 COLLATE NOCASE
+                 ORDER BY source_modified_at DESC LIMIT 1"
+            ),
+            [with_ext],
+            video_from_row,
+        )
+        .optional()?)
 }
 
 #[cfg(test)]

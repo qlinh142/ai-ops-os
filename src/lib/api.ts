@@ -21,6 +21,14 @@ export type Video = {
   status: string;
   compat: Compat[];
 };
+export type Issue = { platform: Platform | null; level: "error" | "warning"; message: string };
+export type Counts = { chars: number; hashtags: number; links: number };
+export type DraftInput = { video_id: string; caption: string; youtube_title: string | null; platforms: Platform[]; planned_at: string | null };
+export type Draft = DraftInput & { id: string; video_file_name: string; source: "manual" | "excel"; updated_at: string; counts: Counts; issues: Issue[] };
+export type DraftCheck = { counts: Counts; issues: Issue[]; suggested_title: string | null };
+export type RowNote = { row: number; message: string };
+export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; missing_videos: string[]; notes: RowNote[] };
+export type ExcelSource = { path: string | null; last_report: ImportReport | null };
 export type AppInfo = { version: string; limits_verified_on: string };
 export type HelloResult = "verified" | "canceled" | "not_configured" | "unsupported" | "failed";
 export type BackupFile = { name: string; size_bytes: number };
@@ -47,6 +55,15 @@ export const api = {
   updateScan: () => invoke<UpdateScan>("update_scan"),
   updateCheckFile: (path: string) => invoke<UpdateFound>("update_check_file", { path }),
   updateInstall: (path: string) => invoke<unknown>("update_install", { path }),
+  composeCheck: (input: DraftInput) => invoke<DraftCheck>("compose_check", { input }),
+  drafts: () => invoke<Draft[]>("compose_list"),
+  createDraft: (input: DraftInput) => invoke<Draft>("compose_create", { input }),
+  updateDraft: (id: string, input: DraftInput) => invoke<Draft>("compose_update", { id, input }),
+  deleteDraft: (id: string) => invoke<unknown>("compose_delete", { id }),
+  excelSource: () => invoke<ExcelSource>("excel_source"),
+  excelChoose: (path: string) => invoke<ImportReport>("excel_choose", { path }),
+  excelReimport: () => invoke<ImportReport>("excel_reimport"),
+  excelSaveTemplate: () => invoke<string>("excel_save_template"),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),
@@ -93,4 +110,27 @@ export function updateBlockText(v: UpdateVerdict): string | null {
   if (v.kind === "publishing") return `Đang có ${v.count} bài đang đăng. Cập nhật sau khi đăng xong.`;
   if (v.kind === "scheduled_soon") return `Có ${v.count} bài sắp đến giờ đăng trong 15 phút tới. Cập nhật sau khi đã đăng.`;
   return null;
+}
+
+export const PLATFORMS: Platform[] = ["facebook", "instagram", "threads", "youtube"];
+export const PLATFORM_NAME: Record<Platform, string> = { facebook: "Facebook", instagram: "Instagram", threads: "Threads", youtube: "YouTube" };
+
+/** ISO UTC → giá trị ô `datetime-local` theo giờ Việt Nam ("2026-12-07T08:30"). */
+export function isoToLocalInput(iso: string | null): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  return new Date(t + 7 * 3600_000).toISOString().slice(0, 16);
+}
+
+/** Ô `datetime-local` (giờ Việt Nam) → ISO UTC, hoặc null nếu trống/sai. */
+export function localInputToIso(v: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return null;
+  const t = Date.parse(`${v}:00+07:00`);
+  return Number.isNaN(t) ? null : new Date(t).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** "07/12 08:30" theo giờ Việt Nam. */
+export function shortTime(iso: string): string {
+  return new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }

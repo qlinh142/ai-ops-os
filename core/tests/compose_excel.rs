@@ -1,0 +1,245 @@
+//! P-020 soạn bài, P-014 nhập caption từ Excel.
+mod common;
+
+use std::path::Path;
+
+use ai_ops_core::compat::Platform;
+use ai_ops_core::compose::{self, DraftInput, Level};
+use ai_ops_core::{excel, CoreError};
+use rusqlite::Connection;
+
+const FX: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/excel/caption-test.xlsx"
+);
+
+/// Thêm video dọc 30 giây hợp mọi nền tảng. Trả id.
+fn video(conn: &Connection, name: &str, duration_ms: i64) -> String {
+    let now = ai_ops_core::clock::now_iso();
+    let folder: Option<String> = conn
+        .query_row("SELECT id FROM library_folders LIMIT 1", [], |r| r.get(0))
+        .ok();
+    let folder = folder.unwrap_or_else(|| {
+        let id = ai_ops_core::db::new_id();
+        conn.execute(
+            "INSERT INTO library_folders (id, path, added_at) VALUES (?1, '/v', ?2)",
+            (&id, &now),
+        )
+        .unwrap();
+        id
+    });
+    let id = ai_ops_core::db::new_id();
+    conn.execute(
+        "INSERT INTO videos (id, folder_id, source_path, file_name, size_bytes, duration_ms, width, height, source_modified_at, first_seen_at, last_seen_at)
+         VALUES (?1, ?2, ?3, ?4, 1000000, ?5, 1080, 1920, ?6, ?6, ?6)",
+        rusqlite::params![id, folder, format!("/v/{name}"), name, duration_ms, now],
+    )
+    .unwrap();
+    id
+}
+
+fn input(video_id: &str, caption: &str, platforms: &[Platform]) -> DraftInput {
+    DraftInput {
+        video_id: video_id.into(),
+        caption: caption.into(),
+        youtube_title: Some("Tiêu đề".into()),
+        platforms: platforms.to_vec(),
+        planned_at: None,
+    }
+}
+
+#[test]
+fn create_update_list_delete_draft() {
+    let mut conn = common::mem();
+    let v = video(&conn, "a.mp4", 30_000);
+    let d = compose::create(
+        &conn,
+        &input(&v, "Xin chào #a", &[Platform::Youtube, Platform::Facebook]),
+        "manual",
+    )
+    .unwrap();
+    assert_eq!(
+        d.platforms,
+        vec![Platform::Facebook, Platform::Youtube],
+        "lưu theo thứ tự cố định"
+    );
+    assert!(d.issues.is_empty(), "{:?}", d.issues);
+    assert_eq!(d.counts.hashtags, 1);
+
+    let d2 = compose::update(
+        &conn,
+        &d.id,
+        &input(&v, &"x".repeat(501), &[Platform::Threads]),
+    )
+    .unwrap();
+    assert!(d2
+        .issues
+        .iter()
+        .any(|i| i.platform == Some(Platform::Threads) && i.level == Level::Error));
+    assert_eq!(compose::list(&conn).unwrap().len(), 1);
+
+    compose::delete(&mut conn, &d.id).unwrap();
+    assert!(compose::list(&conn).unwrap().is_empty());
+    assert!(matches!(
+        compose::get(&conn, &d.id),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn video_compat_flows_into_issues() {
+    let conn = common::mem();
+    let long = video(&conn, "dai.mp4", 400_000); // 6:40, Threads tối đa 5 phút
+    let d = compose::create(&conn, &input(&long, "abc", &[Platform::Threads]), "manual").unwrap();
+    assert!(d
+        .issues
+        .iter()
+        .any(|i| i.level == Level::Error && i.message.contains("Threads")));
+}
+
+#[test]
+fn scheduled_post_cannot_be_edited_or_deleted() {
+    let mut conn = common::mem();
+    let target = common::seed_target(&conn, "facebook", "scheduled");
+    let post: String = conn
+        .query_row(
+            "SELECT post_id FROM post_targets WHERE id = ?1",
+            [&target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let v: String = conn
+        .query_row("SELECT video_id FROM posts WHERE id = ?1", [&post], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(matches!(
+        compose::update(&conn, &post, &input(&v, "mới", &[Platform::Facebook])),
+        Err(CoreError::Conflict)
+    ));
+    assert!(matches!(
+        compose::delete(&mut conn, &post),
+        Err(CoreError::Conflict)
+    ));
+    assert!(
+        compose::list(&conn).unwrap().is_empty(),
+        "bài đã lên lịch không nằm trong danh sách nháp"
+    );
+}
+
+#[test]
+fn bad_input_is_rejected() {
+    let conn = common::mem();
+    let v = video(&conn, "a.mp4", 30_000);
+    let mut i = input(&v, "abc", &[Platform::Facebook]);
+    i.planned_at = Some("ngày mai".into());
+    assert!(matches!(
+        compose::create(&conn, &i, "manual"),
+        Err(CoreError::Invalid(_))
+    ));
+    assert!(compose::create(
+        &conn,
+        &input("khong-co", "abc", &[Platform::Facebook]),
+        "manual"
+    )
+    .is_err());
+}
+
+#[test]
+fn excel_import_creates_then_updates_without_duplicates() {
+    let mut conn = common::mem();
+    video(&conn, "Review son.mp4", 30_000);
+    video(&conn, "unbox.mp4", 30_000);
+    video(&conn, "review son 2.mp4", 30_000);
+
+    let r = excel::import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!(r.rows, 5, "{r:?}");
+    assert_eq!(r.created, 3);
+    assert_eq!(r.missing_videos, vec!["khong-co-video".to_string()]);
+    assert!(r.notes.iter().any(|n| n.message.contains("tiktok")));
+    assert!(r.notes.iter().any(|n| n.message.contains("Giờ đăng")));
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.message.contains("Thiếu tên video")));
+
+    let drafts = compose::list(&conn).unwrap();
+    let son = drafts
+        .iter()
+        .find(|d| d.video_file_name == "Review son.mp4")
+        .unwrap();
+    assert_eq!(son.platforms, vec![Platform::Facebook, Platform::Instagram]);
+    assert_eq!(son.planned_at.as_deref(), Some("2026-12-07T01:30:00Z"));
+    assert_eq!(son.source, "excel");
+    let unbox = drafts
+        .iter()
+        .find(|d| d.video_file_name == "unbox.mp4")
+        .unwrap();
+    assert_eq!(
+        unbox.platforms.len(),
+        4,
+        "để trống nền tảng = mọi nền tảng video hợp"
+    );
+    assert_eq!(
+        unbox.youtube_title,
+        compose::suggest_title(&unbox.caption),
+        "tiêu đề YouTube để trống = dòng đầu caption"
+    );
+    assert_eq!(unbox.planned_at.as_deref(), Some("2026-12-07T05:00:00Z"));
+
+    // Nhập lại cùng file: không tạo trùng.
+    let r2 = excel::import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!((r2.created, r2.updated, r2.unchanged), (0, 0, 3));
+    assert_eq!(compose::list(&conn).unwrap().len(), 3);
+}
+
+#[test]
+fn excel_does_not_touch_manual_drafts_and_remembers_file() {
+    let mut conn = common::mem();
+    let v = video(&conn, "unbox.mp4", 30_000);
+    compose::create(
+        &conn,
+        &input(&v, "tự viết", &[Platform::Facebook]),
+        "manual",
+    )
+    .unwrap();
+    let r = excel::set_and_import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!(r.created, 1, "bài tự soạn giữ nguyên, Excel tạo bài riêng");
+    assert!(compose::list(&conn)
+        .unwrap()
+        .iter()
+        .any(|d| d.caption == "tự viết"));
+    let src = excel::source(&conn).unwrap();
+    assert!(src.path.unwrap().ends_with("caption-test.xlsx"));
+    assert_eq!(src.last_report.unwrap().created, 1);
+    assert!(
+        excel::auto_import(&mut conn).unwrap().is_none(),
+        "file không đổi thì không nhập lại"
+    );
+}
+
+#[test]
+fn not_an_excel_file() {
+    let mut conn = common::mem();
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("x.xlsx");
+    std::fs::write(&p, b"khong phai excel").unwrap();
+    assert!(matches!(
+        excel::import(&mut conn, &p),
+        Err(CoreError::Invalid(_))
+    ));
+}
+
+#[test]
+fn template_file_is_valid() {
+    let mut conn = common::mem();
+    video(&conn, "Review son môi tháng 12.mp4", 30_000);
+    let p = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../shared/mau-caption.xlsx"
+    ));
+    let r = excel::import(&mut conn, p).unwrap();
+    assert_eq!(r.rows, 3);
+    assert_eq!(r.created, 1);
+    assert_eq!(r.missing_videos.len(), 2);
+}

@@ -1,0 +1,575 @@
+//! Soạn bài (P-020): bài nháp gồm một video, caption dùng chung mọi nền tảng (PRODUCT_SPEC P-014),
+//! tiêu đề YouTube và danh sách nền tảng muốn đăng. Kiểm theo luật từng nền tảng trong
+//! `shared/platform-limits.json` (ADR-B-09), không hard-code giới hạn ở đây.
+//!
+//! Bài nháp được lưu cả khi còn lỗi để người dùng sửa dần; bước đặt lịch (0.0.4) mới chặn bài còn lỗi.
+//! Bài đã có target khác `draft` (đã đặt lịch, đang đăng, đã đăng) thì không sửa, không xóa ở đây.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::audit::{self, Actor, AuditEntry};
+use crate::clock::{now_iso, parse_iso, to_iso};
+use crate::compat::{CompatStatus, Platform};
+use crate::db::new_id;
+use crate::library::{self, Video};
+use crate::limits;
+use crate::{CoreError, Result};
+
+/// Chặn dữ liệu bất thường từ giao diện hoặc Excel (không phải luật nền tảng).
+pub const CAPTION_INPUT_MAX: usize = 20_000;
+pub const TITLE_INPUT_MAX: usize = 500;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Issue {
+    pub platform: Option<Platform>,
+    pub level: Level,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Counts {
+    pub chars: usize,
+    pub hashtags: usize,
+    pub links: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DraftInput {
+    pub video_id: String,
+    pub caption: String,
+    pub youtube_title: Option<String>,
+    pub platforms: Vec<Platform>,
+    /// ISO-8601 UTC, tùy chọn.
+    pub planned_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Draft {
+    pub id: String,
+    pub video_id: String,
+    pub video_file_name: String,
+    pub caption: String,
+    pub youtube_title: Option<String>,
+    pub platforms: Vec<Platform>,
+    pub source: String,
+    pub planned_at: Option<String>,
+    pub updated_at: String,
+    pub counts: Counts,
+    pub issues: Vec<Issue>,
+}
+
+fn is_tag_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Đếm ký tự (điểm mã Unicode), hashtag (`#` đứng đầu hoặc sau khoảng trắng, theo sau là chữ/số/_)
+/// và link (`http://`, `https://`, `www.`).
+pub fn counts(caption: &str) -> Counts {
+    let chars: Vec<char> = caption.chars().collect();
+    let mut hashtags = 0;
+    for (i, c) in chars.iter().enumerate() {
+        let starts = i == 0 || chars[i - 1].is_whitespace();
+        if *c == '#' && starts && chars.get(i + 1).is_some_and(|n| is_tag_char(*n)) {
+            hashtags += 1;
+        }
+    }
+    let lower = caption.to_lowercase();
+    let mut links = 0;
+    for word in lower.split_whitespace() {
+        if word.contains("http://") || word.contains("https://") || word.starts_with("www.") {
+            links += 1;
+        }
+    }
+    Counts {
+        chars: chars.len(),
+        hashtags,
+        links,
+    }
+}
+
+fn err(platform: Option<Platform>, message: String) -> Issue {
+    Issue {
+        platform,
+        level: Level::Error,
+        message,
+    }
+}
+
+/// Tiêu đề YouTube tự lấy từ dòng đầu caption khi người dùng để trống (PRODUCT_SPEC P-014):
+/// bỏ dấu < >, gộp khoảng trắng, dài quá giới hạn thì cắt và thêm "…". Trả None nếu caption trống.
+pub fn suggest_title(caption: &str) -> Option<String> {
+    let line = caption.lines().find(|l| !l.trim().is_empty())?;
+    let clean: String = line
+        .replace(['<', '>'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if clean.is_empty() {
+        return None;
+    }
+    let max = limits::get().youtube.title_max_chars as usize;
+    if clean.chars().count() <= max {
+        return Some(clean);
+    }
+    let cut: String = clean.chars().take(max.saturating_sub(1)).collect();
+    Some(format!("{}…", cut.trim_end()))
+}
+
+/// Tiêu đề sẽ dùng: tiêu đề người dùng ghi, nếu trống thì dòng đầu caption.
+pub fn effective_title(caption: &str, youtube_title: Option<&str>) -> Option<String> {
+    match youtube_title.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => Some(t.to_string()),
+        None => suggest_title(caption),
+    }
+}
+
+/// Kiểm một bài theo luật nền tảng và độ hợp của video. Không đụng DB.
+pub fn validate(
+    caption: &str,
+    youtube_title: Option<&str>,
+    platforms: &[Platform],
+    video: Option<&Video>,
+) -> Vec<Issue> {
+    let l = limits::get();
+    let c = counts(caption);
+    let mut out = Vec::new();
+    if platforms.is_empty() {
+        out.push(err(None, "Chưa chọn nền tảng nào.".into()));
+    }
+    if caption.trim().is_empty() {
+        out.push(err(None, "Caption đang trống.".into()));
+    }
+    for &p in platforms {
+        let some = Some(p);
+        match p {
+            Platform::Facebook => {}
+            Platform::Instagram => {
+                let ig = &l.instagram;
+                if c.chars > ig.caption_max_chars as usize {
+                    out.push(err(
+                        some,
+                        format!(
+                            "Caption dài {} ký tự, Instagram chỉ nhận tối đa {}.",
+                            c.chars, ig.caption_max_chars
+                        ),
+                    ));
+                }
+                if c.hashtags > ig.max_hashtags as usize {
+                    out.push(err(
+                        some,
+                        format!(
+                            "Có {} hashtag, Instagram chỉ nhận tối đa {}.",
+                            c.hashtags, ig.max_hashtags
+                        ),
+                    ));
+                }
+            }
+            Platform::Threads => {
+                let th = &l.threads;
+                if c.chars > th.text_max_chars as usize {
+                    out.push(err(
+                        some,
+                        format!(
+                            "Caption dài {} ký tự, Threads chỉ nhận tối đa {}.",
+                            c.chars, th.text_max_chars
+                        ),
+                    ));
+                }
+                if c.links > th.max_links as usize {
+                    out.push(err(
+                        some,
+                        format!(
+                            "Có {} link, Threads chỉ nhận tối đa {}.",
+                            c.links, th.max_links
+                        ),
+                    ));
+                }
+            }
+            Platform::Youtube => {
+                let yt = &l.youtube;
+                let title = effective_title(caption, youtube_title).unwrap_or_default();
+                let title_len = title.chars().count();
+                if title.is_empty() {
+                    out.push(err(some, "YouTube cần tiêu đề.".into()));
+                } else if title_len > yt.title_max_chars as usize {
+                    out.push(err(
+                        some,
+                        format!(
+                            "Tiêu đề dài {} ký tự, YouTube chỉ nhận tối đa {}.",
+                            title_len, yt.title_max_chars
+                        ),
+                    ));
+                }
+                if title.contains(['<', '>']) {
+                    out.push(err(
+                        some,
+                        "Tiêu đề YouTube không được có dấu < hoặc >.".into(),
+                    ));
+                }
+                if c.chars > yt.description_max_chars as usize {
+                    out.push(err(
+                        some,
+                        format!(
+                            "Caption (mô tả YouTube) dài {} ký tự, YouTube chỉ nhận tối đa {}.",
+                            c.chars, yt.description_max_chars
+                        ),
+                    ));
+                }
+                if caption.contains(['<', '>']) {
+                    out.push(err(
+                        some,
+                        "Mô tả YouTube không được có dấu < hoặc >.".into(),
+                    ));
+                }
+            }
+        }
+        if let Some(v) = video {
+            if let Some(compat) = v.compat.iter().find(|x| x.platform == p) {
+                let level = match compat.status {
+                    CompatStatus::Ok => None,
+                    CompatStatus::Warning => Some(Level::Warning),
+                    CompatStatus::Blocked => Some(Level::Error),
+                };
+                if let Some(level) = level {
+                    for r in &compat.reasons {
+                        out.push(Issue {
+                            platform: some,
+                            level,
+                            message: r.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn normalize_platforms(ps: &[Platform]) -> Vec<Platform> {
+    ps.iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn check_input(input: &DraftInput) -> Result<(Option<String>, Option<String>)> {
+    if input.caption.chars().count() > CAPTION_INPUT_MAX {
+        return Err(CoreError::Invalid("caption quá dài".into()));
+    }
+    // Chọn YouTube mà để trống tiêu đề: lưu luôn tiêu đề lấy từ dòng đầu caption để người dùng thấy và sửa.
+    let title = if input.platforms.contains(&Platform::Youtube) {
+        effective_title(&input.caption, input.youtube_title.as_deref())
+    } else {
+        input
+            .youtube_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+    };
+    if title
+        .as_deref()
+        .is_some_and(|t| t.chars().count() > TITLE_INPUT_MAX)
+    {
+        return Err(CoreError::Invalid("tiêu đề quá dài".into()));
+    }
+    let planned = match input
+        .planned_at
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(s) => Some(to_iso(parse_iso(s).ok_or_else(|| {
+            CoreError::Invalid("giờ đăng không đúng định dạng".into())
+        })?)),
+    };
+    Ok((title, planned))
+}
+
+fn platforms_json(ps: &[Platform]) -> String {
+    serde_json::to_string(&normalize_platforms(ps)).expect("mảng enum luôn ra JSON")
+}
+
+fn locked(conn: &Connection, post_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM post_targets WHERE post_id = ?1 AND status <> 'draft')",
+        [post_id],
+        |r| r.get(0),
+    )?)
+}
+
+fn log(conn: &Connection, action: &str, id: &str, after: Option<serde_json::Value>) -> Result<()> {
+    audit::write(
+        conn,
+        AuditEntry {
+            actor: Actor::User,
+            action,
+            entity_type: "post",
+            entity_id: Some(id),
+            before: None,
+            after,
+            reason: None,
+        },
+    )
+}
+
+pub fn create(conn: &Connection, input: &DraftInput, source: &str) -> Result<Draft> {
+    let (title, planned) = check_input(input)?;
+    let video = library::get_video(conn, &input.video_id)?;
+    let id = new_id();
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO posts (id, video_id, base_caption, youtube_title, platforms, source, planned_at, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+        rusqlite::params![
+            id,
+            video.id,
+            input.caption,
+            title,
+            platforms_json(&input.platforms),
+            source,
+            planned,
+            now
+        ],
+    )?;
+    log(
+        conn,
+        "post.draft_created",
+        &id,
+        Some(serde_json::json!({ "source": source })),
+    )?;
+    get(conn, &id)
+}
+
+pub fn update(conn: &Connection, id: &str, input: &DraftInput) -> Result<Draft> {
+    let (title, planned) = check_input(input)?;
+    let video = library::get_video(conn, &input.video_id)?;
+    if locked(conn, id)? {
+        return Err(CoreError::Conflict);
+    }
+    let n = conn.execute(
+        "UPDATE posts SET video_id = ?2, base_caption = ?3, youtube_title = ?4, platforms = ?5,
+         planned_at = ?6, updated_at = ?7 WHERE id = ?1",
+        rusqlite::params![
+            id,
+            video.id,
+            input.caption,
+            title,
+            platforms_json(&input.platforms),
+            planned,
+            now_iso()
+        ],
+    )?;
+    if n == 0 {
+        return Err(CoreError::NotFound("bài nháp".into()));
+    }
+    get(conn, id)
+}
+
+pub fn delete(conn: &mut Connection, id: &str) -> Result<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if locked(&tx, id)? {
+        return Err(CoreError::Conflict);
+    }
+    tx.execute("DELETE FROM post_targets WHERE post_id = ?1", [id])?;
+    if tx.execute("DELETE FROM posts WHERE id = ?1", [id])? == 0 {
+        return Err(CoreError::NotFound("bài nháp".into()));
+    }
+    log(&tx, "post.draft_deleted", id, None)?;
+    tx.commit()?;
+    Ok(())
+}
+
+struct Row {
+    id: String,
+    video_id: String,
+    caption: Option<String>,
+    youtube_title: Option<String>,
+    platforms: String,
+    source: String,
+    planned_at: Option<String>,
+    updated_at: String,
+}
+
+const COLS: &str =
+    "id, video_id, base_caption, youtube_title, platforms, source, planned_at, updated_at";
+
+fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+    Ok(Row {
+        id: r.get(0)?,
+        video_id: r.get(1)?,
+        caption: r.get(2)?,
+        youtube_title: r.get(3)?,
+        platforms: r.get(4)?,
+        source: r.get(5)?,
+        planned_at: r.get(6)?,
+        updated_at: r.get(7)?,
+    })
+}
+
+fn to_draft(conn: &Connection, r: Row) -> Result<Draft> {
+    let video = library::get_video(conn, &r.video_id).ok();
+    let platforms: Vec<Platform> = serde_json::from_str(&r.platforms).unwrap_or_default();
+    let caption = r.caption.unwrap_or_default();
+    let mut issues = validate(
+        &caption,
+        r.youtube_title.as_deref(),
+        &platforms,
+        video.as_ref().filter(|v| v.status == "ready"),
+    );
+    if video.as_ref().is_none_or(|v| v.status != "ready") {
+        issues.insert(
+            0,
+            err(
+                None,
+                "Không thấy file video nữa (đã xóa hoặc di chuyển). Quét lại kho video.".into(),
+            ),
+        );
+    }
+    Ok(Draft {
+        id: r.id,
+        video_id: r.video_id,
+        video_file_name: video.map(|v| v.file_name).unwrap_or_default(),
+        counts: counts(&caption),
+        caption,
+        youtube_title: r.youtube_title,
+        platforms,
+        source: r.source,
+        planned_at: r.planned_at,
+        updated_at: r.updated_at,
+        issues,
+    })
+}
+
+pub fn get(conn: &Connection, id: &str) -> Result<Draft> {
+    let r = conn
+        .query_row(
+            &format!("SELECT {COLS} FROM posts WHERE id = ?1"),
+            [id],
+            row,
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound("bài nháp".into()))?;
+    to_draft(conn, r)
+}
+
+/// Bài còn là nháp (chưa có target nào khác `draft`), mới sửa trước.
+pub fn list(conn: &Connection) -> Result<Vec<Draft>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLS} FROM posts p
+         WHERE NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status <> 'draft')
+         ORDER BY updated_at DESC LIMIT 1000"
+    ))?;
+    let rows = stmt
+        .query_map([], row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter().map(|r| to_draft(conn, r)).collect()
+}
+
+/// Bài nháp gần nhất nhập từ Excel cho video này (để lần nhập sau cập nhật thay vì tạo trùng).
+pub fn find_excel_draft(conn: &Connection, video_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM posts p WHERE video_id = ?1 AND source = 'excel'
+             AND NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status <> 'draft')
+             ORDER BY updated_at DESC LIMIT 1",
+            [video_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counting() {
+        let c = counts("Son mới 💄 #review #son_moi #1 xem https://a.vn và www.b.vn #");
+        assert_eq!(c.hashtags, 3);
+        assert_eq!(c.links, 2);
+        assert_eq!(counts("Tiếng Việt").chars, 10);
+        assert_eq!(
+            counts("a#b #c").hashtags,
+            1,
+            "# giữa chữ không phải hashtag"
+        );
+    }
+
+    #[test]
+    fn instagram_and_threads_limits_from_json() {
+        let l = limits::get();
+        let long = "a".repeat(l.threads.text_max_chars as usize + 1);
+        let issues = validate(&long, None, &[Platform::Threads, Platform::Facebook], None);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].platform, Some(Platform::Threads));
+        assert!(validate(
+            &"a".repeat(l.threads.text_max_chars as usize),
+            None,
+            &[Platform::Threads],
+            None
+        )
+        .is_empty());
+
+        let tags = (0..=l.instagram.max_hashtags)
+            .map(|i| format!("#t{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let issues = validate(&tags, None, &[Platform::Instagram], None);
+        assert_eq!(issues.len(), 1, "hashtag thứ 6 bị chặn");
+    }
+
+    #[test]
+    fn youtube_needs_title_without_angle_brackets() {
+        // Không tiêu đề, caption cũng trống thì không có gì để lấy làm tiêu đề.
+        let issues = validate("  ", None, &[Platform::Youtube], None);
+        assert!(issues.iter().any(|i| i.message.contains("cần tiêu đề")));
+        let issues = validate("mô tả", Some("Tiêu đề <b>"), &[Platform::Youtube], None);
+        assert!(issues.iter().any(|i| i.message.contains("< hoặc >")));
+        let max = limits::get().youtube.title_max_chars as usize;
+        assert!(validate("x", Some(&"đ".repeat(max)), &[Platform::Youtube], None).is_empty());
+        assert!(!validate("x", Some(&"đ".repeat(max + 1)), &[Platform::Youtube], None).is_empty());
+    }
+
+    #[test]
+    fn title_from_first_line() {
+        assert_eq!(
+            suggest_title("\n  Review <son> môi   mới  \n#noel").as_deref(),
+            Some("Review son môi mới")
+        );
+        assert_eq!(suggest_title("  \n "), None);
+        let max = limits::get().youtube.title_max_chars as usize;
+        let long = suggest_title(&"a".repeat(max + 20)).unwrap();
+        assert_eq!(long.chars().count(), max);
+        assert!(long.ends_with('…'));
+        assert_eq!(
+            effective_title("Dòng đầu", Some("  ")).as_deref(),
+            Some("Dòng đầu")
+        );
+        assert_eq!(
+            effective_title("Dòng đầu", Some("Riêng")).as_deref(),
+            Some("Riêng")
+        );
+        // Để trống tiêu đề nhưng caption có dòng đầu: không báo lỗi thiếu tiêu đề.
+        let issues = validate("Dòng đầu", None, &[Platform::Youtube], None);
+        assert!(issues.iter().all(|i| !i.message.contains("cần tiêu đề")));
+    }
+
+    #[test]
+    fn empty_inputs() {
+        let issues = validate("  ", None, &[], None);
+        assert_eq!(issues.len(), 2);
+    }
+}
