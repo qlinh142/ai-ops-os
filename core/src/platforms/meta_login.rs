@@ -218,8 +218,16 @@ mod tests {
         };
         let d = "V9tLNZ8jrl4Ubk4lEgVnBHIlBjSMFQwUdT0Mkz0E1CEDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwOUcK24rAq-WFsDe2oPb9gpBWoSb4H1YmrKR2fm6xQXqoydQXE8MSLIrcZwT0o3x2go1UZQ9pHTofHJLkeAdYlPc_3Eiq4UkOwOciJFSMkRHvzi4D-T7eBiElBIECNbGMHa7Y7unmJpBCIvWA81Nxk";
         match open(&p, d).unwrap() {
-            Delivered::Threads { user_id, token, expires_in, .. } => {
-                assert_eq!((user_id.as_str(), token.as_str(), expires_in), ("123", "THtok", 5183944));
+            Delivered::Threads {
+                user_id,
+                token,
+                expires_in,
+                ..
+            } => {
+                assert_eq!(
+                    (user_id.as_str(), token.as_str(), expires_in),
+                    ("123", "THtok", 5183944)
+                );
             }
             _ => panic!("sai loại"),
         }

@@ -36,7 +36,8 @@ export type QueueItem = {
   error_message: string | null; caption: string; title: string | null; missed: boolean;
 };
 export type Account = { id: string; platform: Platform; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: string | null; connected_at: string };
-export type AccountsView = { accounts: Account[]; youtube_ready: boolean };
+export type AccountsView = { accounts: Account[]; youtube_ready: boolean; meta_ready: boolean };
+export type PageView = { page_id: string; page_name: string; instagram_username: string | null };
 export type Privacy = "public" | "unlisted" | "private";
 export type AppInfo = { version: string; limits_verified_on: string };
 export type HelloResult = "verified" | "canceled" | "not_configured" | "unsupported" | "failed";
@@ -78,6 +79,9 @@ export const api = {
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),
   accounts: () => invoke<AccountsView>("accounts_list"),
   connectYoutube: () => invoke<Account>("account_connect_youtube"),
+  connectMeta: () => invoke<PageView[]>("account_connect_meta"),
+  choosePage: (pageId: string) => invoke<Account[]>("account_choose_page", { pageId }),
+  connectThreads: () => invoke<Account>("account_connect_threads"),
   disconnectAccount: (id: string) => invoke<unknown>("account_disconnect", { id }),
   queue: () => invoke<QueueItem[]>("queue_list"),
   schedule: (postId: string, at: string | null, youtubePrivacy: Privacy | null) => invoke<number>("queue_schedule", { postId, at, youtubePrivacy }),

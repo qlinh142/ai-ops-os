@@ -20,6 +20,8 @@ const GRAPH = "https://graph.facebook.com/v27.0";
 const THREADS = "https://graph.threads.net";
 const META_APP_ID = defineString("META_APP_ID");
 const THREADS_APP_ID = defineString("THREADS_APP_ID");
+/** Địa chỉ gốc của hàm, ví dụ https://asia-southeast1-<project>.cloudfunctions.net/doima. Phải trùng với địa chỉ khai báo trong Meta App. */
+const EXCHANGE_URL = defineString("EXCHANGE_URL");
 const META_APP_SECRET = defineSecret("META_APP_SECRET");
 const THREADS_APP_SECRET = defineSecret("THREADS_APP_SECRET");
 
@@ -34,9 +36,9 @@ async function json(url: string, init?: RequestInit): Promise<Record<string, unk
   return body;
 }
 
-function selfUrl(req: { protocol: string; get(h: string): string | undefined; baseUrl?: string }, path: string): string {
-  // Địa chỉ chuyển hướng phải trùng từng ký tự với địa chỉ khai báo trong Meta App.
-  return `https://${req.get("host")}${req.baseUrl ?? ""}${path}`;
+/** Địa chỉ chuyển hướng phải trùng từng ký tự với địa chỉ khai báo trong Meta App, nên lấy từ cấu hình, không từ header. */
+function redirectUri(path: string): string {
+  return `${EXCHANGE_URL.value().replace(/\/+$/, "")}${path}`;
 }
 
 async function metaExchange(code: string, redirectUri: string): Promise<Delivery> {
@@ -93,7 +95,7 @@ export const doima = onRequest(
         d = { kind: "error", message: "Bạn đã hủy hoặc chưa cho phép quyền." };
       } else {
         try {
-          const redirect = selfUrl(req, path);
+          const redirect = redirectUri(path);
           d = path === "/meta" ? await metaExchange(code, redirect) : await threadsExchange(code, redirect);
         } catch (e) {
           d = { kind: "error", message: errorText(e) };

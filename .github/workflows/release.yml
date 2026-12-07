@@ -31,6 +31,11 @@ jobs:
       # Mã ứng dụng Google (Desktop app) để kết nối YouTube; gắn vào bộ cài lúc dựng, không nằm trong repo.
       CP_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       CP_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      # Cấu hình Meta (không bí mật; App Secret chỉ nằm ở hàm đổi mã). Thiếu thì bản vẫn phát hành, nút Kết nối Facebook/Threads tắt.
+      CP_META_APP_ID: ${{ secrets.META_APP_ID }}
+      CP_META_LOGIN_CONFIG_ID: ${{ secrets.META_LOGIN_CONFIG_ID }}
+      CP_THREADS_APP_ID: ${{ secrets.THREADS_APP_ID }}
+      CP_EXCHANGE_URL: ${{ secrets.EXCHANGE_URL }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +75,10 @@ jobs:
           export CP_UPDATE_PUBKEY="$(printf '%s' "$CP_UPDATE_PUBKEY" | tr -d '\r\n ')"
           export CP_GOOGLE_CLIENT_ID="$(printf '%s' "$CP_GOOGLE_CLIENT_ID" | tr -d '\r\n ')"
           export CP_GOOGLE_CLIENT_SECRET="$(printf '%s' "$CP_GOOGLE_CLIENT_SECRET" | tr -d '\r\n ')"
+          for v in CP_META_APP_ID CP_META_LOGIN_CONFIG_ID CP_THREADS_APP_ID CP_EXCHANGE_URL; do
+            export "$v=$(printf '%s' "${!v}" | tr -d '\r\n ')"
+          done
+          [ -n "$CP_META_APP_ID" ] || echo "::warning::Chưa có cấu hình Meta: bản này chưa kết nối được Facebook/Instagram/Threads."
           npx tauri build --bundles nsis
       - if: steps.need.outputs.go == 'true'
         name: Ký, đóng gói và tạo bản phát hành

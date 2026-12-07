@@ -24,6 +24,8 @@ pub struct AccountsView {
     accounts: Vec<Account>,
     /// Bản dựng có mã ứng dụng Google chưa (không có thì nút Kết nối YouTube tắt).
     youtube_ready: bool,
+    /// Bản dựng có cấu hình Meta và địa chỉ hàm đổi mã chưa.
+    meta_ready: bool,
 }
 
 #[tauri::command]
@@ -33,6 +35,7 @@ pub fn accounts_list(state: State<'_, AppState>) -> CmdResult<AccountsView> {
     Ok(AccountsView {
         accounts: accounts::list(&conn)?,
         youtube_ready: crate::publishing::google_app().is_some(),
+        meta_ready: crate::publishing::meta_app().is_some(),
     })
 }
 
@@ -44,6 +47,69 @@ pub async fn account_connect_youtube(state: State<'_, AppState>) -> CmdResult<Ac
     let secrets = state.secrets.clone();
     tauri::async_runtime::spawn_blocking(move || {
         crate::publishing::connect_youtube(&db, secrets.as_ref())
+    })
+    .await
+    .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+    .map_err(CommandError)
+}
+
+/// Page để chọn sau khi đăng nhập Facebook (không có token).
+#[derive(Serialize)]
+pub struct PageView {
+    page_id: String,
+    page_name: String,
+    instagram_username: Option<String>,
+}
+
+#[tauri::command]
+pub async fn account_connect_meta(state: State<'_, AppState>) -> CmdResult<Vec<PageView>> {
+    require_unlocked(&state)?;
+    let pages = tauri::async_runtime::spawn_blocking(crate::publishing::connect_meta)
+        .await
+        .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+        .map_err(CommandError)?;
+    let view = pages
+        .iter()
+        .map(|p| PageView {
+            page_id: p.page_id.clone(),
+            page_name: p.page_name.clone(),
+            instagram_username: p.instagram_username.clone(),
+        })
+        .collect();
+    *state
+        .pending_pages
+        .lock()
+        .map_err(|_| CommandError("Lỗi bộ nhớ tạm. Thử lại.".into()))? = pages;
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn account_choose_page(state: State<'_, AppState>, page_id: String) -> CmdResult<Vec<Account>> {
+    require_unlocked(&state)?;
+    if page_id.is_empty() || page_id.len() > 40 || !page_id.chars().all(|c| c.is_ascii_digit()) {
+        return Err(CommandError("Mã Page không hợp lệ.".into()));
+    }
+    let choice = {
+        let mut pending = state
+            .pending_pages
+            .lock()
+            .map_err(|_| CommandError("Lỗi bộ nhớ tạm. Thử lại.".into()))?;
+        let found = pending.iter().find(|p| p.page_id == page_id).cloned();
+        pending.clear();
+        found.ok_or_else(|| {
+            CommandError("Phiên chọn Page đã hết. Bấm Kết nối Facebook lại.".into())
+        })?
+    };
+    crate::publishing::save_page(&state.db, state.secrets.as_ref(), &choice).map_err(CommandError)
+}
+
+#[tauri::command]
+pub async fn account_connect_threads(state: State<'_, AppState>) -> CmdResult<Account> {
+    require_unlocked(&state)?;
+    let db = state.db.clone();
+    let secrets = state.secrets.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::publishing::connect_threads(&db, secrets.as_ref())
     })
     .await
     .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?

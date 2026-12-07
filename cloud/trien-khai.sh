@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Triển khai hàm đổi mã của Content Publisher. Chạy trong Google Cloud Shell (đã đăng nhập sẵn, không cần khóa).
+# Cách dùng:  bash trien-khai.sh <PROJECT_ID>
+# App Secret chỉ gõ vào lời nhắc của lệnh `firebase functions:secrets:set`, không lưu ở file nào.
+set -euo pipefail
+PROJECT="${1:?Cần mã project, ví dụ: bash trien-khai.sh content-publisher-123}"
+REGION=asia-southeast1
+cd "$(dirname "$0")"
+
+echo "== 1. Bật các dịch vụ cần thiết"
+gcloud config set project "$PROJECT" >/dev/null
+gcloud services enable cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com secretmanager.googleapis.com iamcredentials.googleapis.com \
+  firebasestorage.googleapis.com storage.googleapis.com
+
+echo "== 2. Thông tin Meta App (không bí mật)"
+read -rp "META_APP_ID (App ID của Meta App): " META_APP_ID
+read -rp "THREADS_APP_ID (Threads App ID trong mục Threads của Meta App): " THREADS_APP_ID
+EXCHANGE_URL="https://${REGION}-${PROJECT}.cloudfunctions.net/doima"
+printf 'META_APP_ID=%s\nTHREADS_APP_ID=%s\nEXCHANGE_URL=%s\n' "$META_APP_ID" "$THREADS_APP_ID" "$EXCHANGE_URL" > functions/.env
+
+echo "== 3. Khóa bí mật (dán khi được hỏi, màn hình không hiện ký tự)"
+npx -y firebase-tools@15 functions:secrets:set META_APP_SECRET --project "$PROJECT"
+npx -y firebase-tools@15 functions:secrets:set THREADS_APP_SECRET --project "$PROJECT"
+
+echo "== 4. Kho tạm cho video Threads: tự xóa sau 1 ngày"
+BUCKET=$(gcloud storage buckets list --format='value(name)' | grep -E 'firebasestorage\.app$|appspot\.com$' | head -n1 || true)
+if [ -z "$BUCKET" ]; then
+  echo "Chưa có kho Firebase Storage. Mở Firebase Console > Storage > Get started, rồi chạy lại lệnh này."; exit 1
+fi
+gcloud storage buckets update "gs://$BUCKET" --lifecycle-file=functions/lifecycle.json
+NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
+SA="${NUM}-compute@developer.gserviceaccount.com"
+# Cho hàm tự ký địa chỉ tạm (signBlob) bằng chính tài khoản dịch vụ của nó.
+gcloud iam service-accounts add-iam-policy-binding "$SA" --member="serviceAccount:$SA" \
+  --role=roles/iam.serviceAccountTokenCreator >/dev/null
+
+echo "== 5. Dựng và triển khai"
+(cd functions && npm ci && npm test && npm run build)
+npx -y firebase-tools@15 deploy --only functions --project "$PROJECT"
+
+echo
+echo "Xong. Địa chỉ hàm: $EXCHANGE_URL"
+echo "Khai báo trong Meta App:"
+echo "  Facebook Login for Business > Valid OAuth Redirect URIs: $EXCHANGE_URL/meta"
+echo "  Threads > Redirect Callback URLs:                      $EXCHANGE_URL/threads"
+echo "Thêm secret EXCHANGE_URL=$EXCHANGE_URL vào GitHub."
