@@ -14,6 +14,10 @@ const MP4: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/doc-2s-540x960.mp4"
 );
+const XLSX: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/excel/thu-muc-drive.xlsx"
+);
 const ID_RUZA: &str = "1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7";
 const ID_EDIT: &str = "1EditEditEditEditEditEdit00";
 const ID_SOURCE: &str = "1SourceSourceSourceSource00";
@@ -33,6 +37,7 @@ fn file(id: &str, name: &str, mime: &str) -> DriveFile {
         name: name.into(),
         mime_type: mime.into(),
         size: Some(std::fs::metadata(MP4).unwrap().len().to_string()),
+        modified_time: None,
     }
 }
 
@@ -90,7 +95,7 @@ impl DriveApi for FakeGoogle {
             _ => Err(CoreError::Invalid("Không mở được link (mã 404)".into())),
         }
     }
-    fn list_videos(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
+    fn list_files(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
         assert_eq!(folder_id, "1FolderFolderFolderFolder00");
         *self.listed.borrow_mut() += 1;
         Ok(vec![
@@ -111,7 +116,7 @@ impl DriveApi for FakeGoogle {
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<()> {
         self.downloads.borrow_mut().push(f.id.clone());
-        std::fs::copy(MP4, dest)?;
+        std::fs::copy(if f.name.ends_with(".xlsx") { XLSX } else { MP4 }, dest)?;
         let n = f.size_bytes().unwrap();
         on_progress(n, n);
         Ok(())
@@ -206,4 +211,95 @@ fn source_links_are_checked() {
     let db = Mutex::new(conn);
     let dir = tempfile::tempdir().unwrap();
     assert!(drive_sync::sync(&db, &FakeGoogle::default(), dir.path(), &mut |_| {}).is_err());
+}
+
+/// Cách đơn giản (07/12): một thư mục chứa video hoàn chỉnh và file Excel caption (Tên video, Caption,
+/// Hashtag, Title). Chỉ dán link thư mục; phần mềm tự tìm file caption mới nhất.
+struct FolderOnly {
+    downloads: RefCell<Vec<String>>,
+}
+
+impl DriveApi for FolderOnly {
+    fn read_sheet(&self, _: &str) -> Result<Vec<Tab>> {
+        panic!("không có Google Sheet trong thư mục này")
+    }
+    fn file_info(&self, _: &str) -> Result<DriveFile> {
+        panic!("không có link video")
+    }
+    fn list_files(&self, _: &str) -> Result<Vec<(String, DriveFile)>> {
+        let mut old = file(
+            "1OldCaptionOldCaption00",
+            "caption cu.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        );
+        old.modified_time = Some("2026-12-01T00:00:00Z".into());
+        let mut new = file(
+            "1NewCaptionNewCaption00",
+            "caption.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        );
+        new.modified_time = Some("2026-12-07T00:00:00Z".into());
+        Ok(vec![
+            (String::new(), old),
+            (String::new(), new),
+            (String::new(), file(ID_RUZA, "Ruza.mp4", "video/mp4")),
+            (
+                "Tháng 12".into(),
+                file(ID_EDIT, "Matrix Event.mp4", "video/mp4"),
+            ),
+        ])
+    }
+    fn download(&self, f: &DriveFile, dest: &Path, _: &mut dyn FnMut(u64, u64)) -> Result<()> {
+        self.downloads.borrow_mut().push(f.id.clone());
+        std::fs::copy(if f.name.ends_with(".xlsx") { XLSX } else { MP4 }, dest)?;
+        Ok(())
+    }
+}
+
+#[test]
+fn one_folder_with_videos_and_excel() {
+    let conn = common::mem();
+    drive_sync::set_source(
+        &conn,
+        "",
+        "https://drive.google.com/drive/folders/1FolderFolderFolderFolder00",
+    )
+    .unwrap();
+    let db = Mutex::new(conn);
+    let dir = tempfile::tempdir().unwrap();
+    let api = FolderOnly {
+        downloads: RefCell::new(Vec::new()),
+    };
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(
+        *api.downloads.borrow(),
+        vec![
+            "1NewCaptionNewCaption00".to_string(),
+            ID_RUZA.to_string(),
+            ID_EDIT.to_string()
+        ],
+        "đọc file caption mới nhất, tải 2 video có trong file"
+    );
+    assert_eq!(r.import.file_name, "caption.xlsx");
+    assert_eq!(r.import.created, 2, "{r:?}");
+    assert_eq!(r.import.missing_videos, vec!["Chua up.mp4".to_string()]);
+    assert!(
+        !dir.path()
+            .join(".caption-1NewCaptionNewCaption00.xlsx")
+            .exists(),
+        "file caption tạm đã xóa"
+    );
+
+    let drafts = compose::list(&db.lock().unwrap()).unwrap();
+    let ruza = drafts
+        .iter()
+        .find(|d| d.caption.starts_with("Shopping"))
+        .unwrap();
+    assert_eq!(ruza.caption, "Shopping cùng RUZA\n\n#NangThuVaThich #RUZA");
+    assert_eq!(ruza.youtube_title.as_deref(), Some("Check in RUZA"));
+    let matrix = drafts
+        .iter()
+        .find(|d| d.caption.starts_with("Matrix"))
+        .unwrap();
+    assert_eq!(matrix.caption, "Matrix event\n\n#matrix");
 }

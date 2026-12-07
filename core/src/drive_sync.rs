@@ -22,7 +22,8 @@ const MAX_LISTED: usize = 50;
 pub trait DriveApi {
     fn read_sheet(&self, sheet_id: &str) -> Result<Vec<Tab>>;
     fn file_info(&self, id: &str) -> Result<DriveFile>;
-    fn list_videos(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>>;
+    /// Video `.mp4` và file caption (Sheet, .xlsx) trong thư mục và thư mục con.
+    fn list_files(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>>;
     fn download(
         &self,
         file: &DriveFile,
@@ -49,8 +50,8 @@ impl DriveApi for Google {
     fn file_info(&self, id: &str) -> Result<DriveFile> {
         gdrive::file_info(&self.api_key, id)
     }
-    fn list_videos(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
-        gdrive::list_videos(&self.api_key, folder_id)
+    fn list_files(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
+        gdrive::list_files(&self.api_key, folder_id)
     }
     fn download(
         &self,
@@ -196,6 +197,57 @@ fn pick_by_name<'a>(listing: &'a [(String, DriveFile)], name: &str) -> Option<&'
         .next()
 }
 
+fn progress(stage: &'static str) -> SyncProgress {
+    SyncProgress {
+        stage,
+        file_name: String::new(),
+        index: 0,
+        total: 0,
+        bytes: 0,
+        size: 0,
+    }
+}
+
+/// Đọc caption: link Sheet riêng nếu có, không thì file caption sửa gần nhất trong thư mục
+/// (Google Sheet hoặc .xlsx; ưu tiên file ở thư mục gốc). Trả tên file đã dùng.
+fn read_captions(
+    api: &dyn DriveApi,
+    sheet_id: Option<&str>,
+    listing: &[(String, DriveFile)],
+    tmp_dir: &Path,
+) -> Result<(String, Vec<Grid>)> {
+    if let Some(id) = sheet_id {
+        return Ok(("Google Sheet".into(), tabs_to_grids(api.read_sheet(id)?)));
+    }
+    let mut files: Vec<&(String, DriveFile)> = listing
+        .iter()
+        .filter(|(_, f)| gdrive::is_caption_file(f))
+        .collect();
+    // Thư mục gốc trước, rồi file sửa gần nhất (RFC 3339 so chuỗi được).
+    files.sort_by(|(pa, a), (pb, b)| {
+        pa.is_empty()
+            .cmp(&pb.is_empty())
+            .reverse()
+            .then(b.modified_time.cmp(&a.modified_time))
+    });
+    let (_, file) = files.first().ok_or_else(|| {
+        CoreError::Invalid(
+            "không thấy file caption (Google Sheet hoặc .xlsx) trong thư mục Drive".into(),
+        )
+    })?;
+    if file.mime_type == gdrive::SHEET_MIME {
+        return Ok((file.name.clone(), tabs_to_grids(api.read_sheet(&file.id)?)));
+    }
+    if file.size_bytes().unwrap_or(0) > 50 * 1024 * 1024 {
+        return Err(CoreError::Invalid("file caption lớn hơn 50 MB".into()));
+    }
+    let tmp = tmp_dir.join(format!(".caption-{}.xlsx", file.id));
+    api.download(file, &tmp, &mut |_, _| {})?;
+    let grid = excel::read_excel(&tmp);
+    let _ = std::fs::remove_file(&tmp);
+    Ok((file.name.clone(), vec![grid?]))
+}
+
 /// Một lần đồng bộ. `dest_dir`: thư mục trên máy chứa video tải về (được thêm vào kho nếu chưa có).
 pub fn sync(
     db: &Mutex<Connection>,
@@ -204,25 +256,10 @@ pub fn sync(
     on_progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<SyncReport> {
     let src = source(&lock(db))?;
-    let sheet_id = src
-        .sheet_id
-        .ok_or_else(|| CoreError::Invalid("chưa dán link file kịch bản (Google Sheet)".into()))?;
-    on_progress(SyncProgress {
-        stage: "doc_sheet",
-        file_name: String::new(),
-        index: 0,
-        total: 0,
-        bytes: 0,
-        size: 0,
-    });
-    let grids = tabs_to_grids(api.read_sheet(&sheet_id)?);
-    let wanted = excel::wanted(&grids);
-
+    if src.folder_id.is_none() && src.sheet_id.is_none() {
+        return Err(CoreError::Invalid("chưa dán link thư mục Drive".into()));
+    }
     std::fs::create_dir_all(dest_dir)?;
-    let folder = library::add_folder(&lock(db), &dest_dir.to_string_lossy())?;
-
-    // Xác định video cần tải (chưa có trong kho).
-    let mut listing: Option<Vec<(String, DriveFile)>> = None;
     let mut report = SyncReport {
         synced_at: now_iso(),
         ..Default::default()
@@ -232,6 +269,24 @@ pub fn sync(
             report.download_errors.push(m);
         }
     };
+
+    let listing: Vec<(String, DriveFile)> = match &src.folder_id {
+        Some(folder_id) => {
+            on_progress(progress("doc_thu_muc"));
+            api.list_files(folder_id)?
+        }
+        None => Vec::new(),
+    };
+    on_progress(progress("doc_sheet"));
+    let (caption_file, grids) = read_captions(api, src.sheet_id.as_deref(), &listing, dest_dir)?;
+    let videos: Vec<(String, DriveFile)> = listing
+        .into_iter()
+        .filter(|(_, f)| library::is_mp4_name(&f.name))
+        .collect();
+    let wanted = excel::wanted(&grids);
+    let folder = library::add_folder(&lock(db), &dest_dir.to_string_lossy())?;
+
+    // Xác định video cần tải (chưa có trong kho).
     let mut to_fetch: Vec<DriveFile> = Vec::new();
     for w in &wanted {
         let have = {
@@ -254,32 +309,10 @@ pub fn sync(
                     continue;
                 }
             },
-            (None, Some(name)) => {
-                let Some(folder_id) = &src.folder_id else {
-                    continue;
-                };
-                if listing.is_none() {
-                    on_progress(SyncProgress {
-                        stage: "doc_thu_muc",
-                        file_name: String::new(),
-                        index: 0,
-                        total: 0,
-                        bytes: 0,
-                        size: 0,
-                    });
-                    listing = Some(match api.list_videos(folder_id) {
-                        Ok(l) => l,
-                        Err(e) => {
-                            err(&mut report, format!("Thư mục video: {}", plain(&e)));
-                            Vec::new()
-                        }
-                    });
-                }
-                match pick_by_name(listing.as_deref().unwrap_or_default(), name) {
-                    Some(f) => f.clone(),
-                    None => continue, // báo ở phần nhập: "video chưa có"
-                }
-            }
+            (None, Some(name)) => match pick_by_name(&videos, name) {
+                Some(f) => f.clone(),
+                None => continue, // báo ở phần nhập: "video chưa có"
+            },
             (None, None) => continue,
         };
         if !library::is_mp4_name(&file.name) && file.mime_type != "video/mp4" {
@@ -300,9 +333,8 @@ pub fn sync(
         if dest.exists() {
             continue; // đã tải ở lần trước, chỉ chưa quét
         }
-        let size = file.size_bytes().unwrap_or(0);
         let name = file.name.clone();
-        let mut progress = |bytes: u64, size: u64| {
+        let mut step = |bytes: u64, size: u64| {
             on_progress(SyncProgress {
                 stage: "tai_video",
                 file_name: name.clone(),
@@ -312,8 +344,8 @@ pub fn sync(
                 size,
             })
         };
-        progress(0, size);
-        match api.download(file, &dest, &mut progress) {
+        step(0, file.size_bytes().unwrap_or(0));
+        match api.download(file, &dest, &mut step) {
             Ok(()) => report.downloaded.push(file.name.clone()),
             Err(e) => err(&mut report, format!("{}: {}", file.name, plain(&e))),
         }
@@ -322,7 +354,7 @@ pub fn sync(
     {
         let mut conn = lock(db);
         library::scan(&mut conn, &folder.id)?;
-        report.import = excel::import_grids(&mut conn, "Google Sheet", &grids)?;
+        report.import = excel::import_grids(&mut conn, &caption_file, &grids)?;
         conn.execute(
             "UPDATE settings SET drive_last_report = ?1 WHERE id = 1",
             [serde_json::to_string(&report).expect("báo cáo luôn ra JSON")],

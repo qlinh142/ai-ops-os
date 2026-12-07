@@ -220,8 +220,8 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       }
       case "drive_progress": return { stage: "tai_video", file_name: "Ruza.mp4", index: 1, total: 2, bytes: 30, size: 100 };
       case "drive_sync": {
-        const imp = videos.length > 0 ? demoImport("Google Sheet") : { file_name: "Google Sheet", imported_at: new Date().toISOString(), rows: 0, created: 0, updated: 0, unchanged: 0, missing_videos: [], notes: [] };
-        driveReport = { synced_at: new Date().toISOString(), downloaded: ["Ruza.mp4", "Matrix Event.mp4"], download_errors: ["brief.pdf: không phải video .mp4, bỏ qua."], import: imp };
+        const imp = videos.length > 0 ? demoImport("caption.xlsx") : { file_name: "Google Sheet", imported_at: new Date().toISOString(), rows: 0, created: 0, updated: 0, unchanged: 0, missing_videos: [], notes: [] };
+        driveReport = { synced_at: new Date().toISOString(), downloaded: ["Ruza.mp4", "Matrix Event.mp4"], download_errors: [], import: imp };
         return driveReport;
       }
       case "excel_save_template": return "C:\\Users\\ban\\Downloads\\Mau-caption-Content-Publisher.xlsx";

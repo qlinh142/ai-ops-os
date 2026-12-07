@@ -124,6 +124,9 @@ pub struct DriveFile {
     /// Drive trả số dạng chuỗi.
     #[serde(default)]
     pub size: Option<String>,
+    /// Giờ sửa gần nhất (RFC 3339), để chọn file caption mới nhất.
+    #[serde(default)]
+    pub modified_time: Option<String>,
 }
 
 impl DriveFile {
@@ -140,7 +143,7 @@ pub fn file_info(api_key: &str, id: &str) -> Result<DriveFile> {
     let url = format!("{DRIVE_FILES}/{id}");
     let mut resp = agent(READ_TIMEOUT)
         .get(&url)
-        .query("fields", "id,name,mimeType,size")
+        .query("fields", "id,name,mimeType,size,modifiedTime")
         .query("supportsAllDrives", "true")
         .query("key", api_key)
         .call()
@@ -241,9 +244,19 @@ const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
 const MAX_LISTED_FILES: usize = 5_000;
 const MAX_FOLDER_DEPTH: usize = 4;
 
-/// Video `.mp4` trong thư mục công khai và các thư mục con (tối đa 4 tầng, 5.000 file).
-/// Trả kèm đường dẫn thư mục con (vd. "Matrix/Edit") để người dùng nhận ra video.
-pub fn list_videos(api_key: &str, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
+pub const SHEET_MIME: &str = "application/vnd.google-apps.spreadsheet";
+pub const XLSX_MIME: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/// File caption: Google Sheet, hoặc file Excel (.xlsx) up lên Drive.
+pub fn is_caption_file(f: &DriveFile) -> bool {
+    f.mime_type == SHEET_MIME
+        || f.mime_type == XLSX_MIME
+        || f.name.to_ascii_lowercase().ends_with(".xlsx")
+}
+
+/// Video `.mp4` và file caption trong thư mục công khai và các thư mục con (tối đa 4 tầng, 5.000 file).
+/// Trả kèm đường dẫn thư mục con (vd. "Matrix/Edit") để người dùng nhận ra file.
+pub fn list_files(api_key: &str, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
     if !valid_id(folder_id) {
         return Err(CoreError::Invalid("link thư mục Drive không hợp lệ".into()));
     }
@@ -261,7 +274,10 @@ pub fn list_videos(api_key: &str, folder_id: &str) -> Result<Vec<(String, DriveF
             let mut req = agent(READ_TIMEOUT)
                 .get(DRIVE_FILES)
                 .query("q", &q)
-                .query("fields", "nextPageToken,files(id,name,mimeType,size)")
+                .query(
+                    "fields",
+                    "nextPageToken,files(id,name,mimeType,size,modifiedTime)",
+                )
                 .query("pageSize", "1000")
                 .query("supportsAllDrives", "true")
                 .query("includeItemsFromAllDrives", "true")
@@ -300,7 +316,9 @@ pub fn list_videos(api_key: &str, folder_id: &str) -> Result<Vec<(String, DriveF
                         };
                         stack.push((f.id, sub, depth + 1));
                     }
-                } else if crate::library::is_mp4_name(&f.name) && valid_id(&f.id) {
+                } else if (crate::library::is_mp4_name(&f.name) || is_caption_file(&f))
+                    && valid_id(&f.id)
+                {
                     out.push((path.clone(), f));
                 }
             }

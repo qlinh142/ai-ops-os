@@ -10,8 +10,8 @@ const folderLink = (id: string | null) => (id ? `https://drive.google.com/drive/
 
 function progressText(p: DriveProgress | null): string {
   if (!p) return "Đang bắt đầu…";
-  if (p.stage === "doc_sheet") return "Đang đọc file kịch bản…";
-  if (p.stage === "doc_thu_muc") return "Đang tìm video trong thư mục Drive…";
+  if (p.stage === "doc_sheet") return "Đang đọc file caption…";
+  if (p.stage === "doc_thu_muc") return "Đang xem thư mục Drive…";
   const pct = p.size > 0 ? Math.floor((p.bytes / p.size) * 100) : 0;
   return `Đang tải video ${p.index}/${p.total}: ${p.file_name} (${pct}%)`;
 }
@@ -92,7 +92,7 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
 
   const view = state.kind === "ready" ? state.view : null;
   const linksChanged = view !== null && (sheet !== sheetLink(view.sheet_id) || folder !== folderLink(view.folder_id));
-  const canSync = view !== null && view.has_api_key && view.sheet_id !== null && !linksChanged && !busy && !view.running;
+  const canSync = view !== null && view.has_api_key && (view.sheet_id !== null || view.folder_id !== null) && !linksChanged && !busy && !view.running;
 
   return (
     <section className="mt-4 rounded-card border border-line bg-surface p-4" aria-label="Caption và video từ Google Drive">
@@ -144,13 +144,14 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
           )}
 
           <label className="grid gap-1">
-            <span className="font-semibold">Link file kịch bản (Google Sheet)</span>
-            <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
+            <span className="font-semibold">Link thư mục Drive</span>
+            <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
+            <span className="text-mute">Thư mục chứa video hoàn chỉnh và file caption (Google Sheet hoặc .xlsx). Phần mềm tự tìm file caption mới nhất và ghép video theo cột Tên video.</span>
           </label>
           <label className="grid gap-1">
-            <span className="font-semibold">Link thư mục video (không bắt buộc)</span>
-            <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
-            <span className="text-mute">Dùng khi dòng trong Sheet không có link video: phần mềm tìm theo tên file, ưu tiên thư mục con tên “Edit”.</span>
+            <span className="font-semibold">Link file caption riêng (không bắt buộc)</span>
+            <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
+            <span className="text-mute">Chỉ cần khi file caption là Google Sheet nằm ngoài thư mục trên.</span>
           </label>
           {linksChanged && (
             <p>
@@ -160,8 +161,8 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
             </p>
           )}
 
-          {!view.sheet_id && !linksChanged && (
-            <p className="text-mute">Chưa có link file kịch bản. File và thư mục phải để “Bất kỳ ai có đường liên kết đều xem được”.</p>
+          {!view.sheet_id && !view.folder_id && !linksChanged && (
+            <p className="text-mute">Chưa có link thư mục. Thư mục phải để “Bất kỳ ai có đường liên kết đều xem được”.</p>
           )}
           <p className="break-all text-mute">Video tải về: {view.download_dir}</p>
         </div>

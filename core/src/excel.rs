@@ -52,6 +52,7 @@ enum Col {
     Platforms,
     Time,
     Link,
+    Hashtag,
 }
 
 /// Bỏ dấu tiếng Việt, viết thường, chỉ giữ chữ và số: "Tên Video" → "tenvideo".
@@ -86,6 +87,7 @@ fn col_of(header: &str) -> Option<Col> {
         "linkdrivevideo" | "linkvideo" | "linkdrive" | "link" | "linkvideodrive" | "drive" => {
             Some(Col::Link)
         }
+        "hashtag" | "hashtags" | "tag" | "tags" => Some(Col::Hashtag),
         "caption" | "noidung" | "mota" | "content" | "captionchung" => Some(Col::Caption),
         "tieudeyoutube" | "tieude" | "title" | "youtubetitle" | "tieudeyt" => Some(Col::Title),
         "nentang" | "platform" | "platforms" | "kenh" | "kenhdang" => Some(Col::Platforms),
@@ -229,6 +231,7 @@ struct Header {
     title: Option<usize>,
     platforms: Option<usize>,
     time: Option<usize>,
+    hashtag: Option<usize>,
 }
 
 /// Dòng tiêu đề trong 10 dòng đầu: cần cột Caption và (cột tên video hoặc cột link video).
@@ -246,6 +249,7 @@ fn header(grid: &Grid) -> Option<Header> {
             title: idx(Col::Title),
             platforms: idx(Col::Platforms),
             time: idx(Col::Time),
+            hashtag: idx(Col::Hashtag),
         })
     })
 }
@@ -261,6 +265,12 @@ fn row_values(h: &Header, r: &[GridCell]) -> (String, String, Option<String>) {
         Some(other) => cell_text(other),
         None => String::new(),
     };
+    let tags = hashtags(
+        &get(h.hashtag)
+            .map(|c| cell_text(&c.data))
+            .unwrap_or_default(),
+    );
+    let caption = join_hashtags(caption, &tags);
     let drive_id = get(h.link).and_then(|c| {
         c.link
             .clone()
@@ -268,6 +278,34 @@ fn row_values(h: &Header, r: &[GridCell]) -> (String, String, Option<String>) {
             .and_then(|l| crate::platforms::gdrive::file_id(&l))
     });
     (name, caption, drive_id)
+}
+
+/// Cột Hashtag: "#a #b", "a, b" hay "a b" đều thành "#a #b".
+fn hashtags(s: &str) -> Vec<String> {
+    s.split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+        .map(|t| t.trim_start_matches('#'))
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("#{t}"))
+        .collect()
+}
+
+/// Nối hashtag vào cuối caption (dòng trống ở giữa), bỏ hashtag caption đã có.
+fn join_hashtags(caption: String, tags: &[String]) -> String {
+    let lower = caption.to_lowercase();
+    let extra: Vec<&str> = tags
+        .iter()
+        .filter(|t| {
+            !lower
+                .split(|c: char| c.is_whitespace())
+                .any(|w| w == t.to_lowercase())
+        })
+        .map(String::as_str)
+        .collect();
+    match (caption.is_empty(), extra.is_empty()) {
+        (_, true) => caption,
+        (true, false) => extra.join(" "),
+        (false, false) => format!("{caption}\n\n{}", extra.join(" ")),
+    }
 }
 
 /// Video mà các dòng có caption cần (để tải trước khi nhập). Không đụng DB.
@@ -604,6 +642,18 @@ mod tests {
             from_serial(46363.5).map(to_iso).as_deref(),
             Some("2026-12-07T05:00:00Z")
         );
+    }
+
+    #[test]
+    fn hashtag_column() {
+        assert_eq!(col_of("Hashtag"), Some(Col::Hashtag));
+        assert_eq!(hashtags("#a b, c;#d"), vec!["#a", "#b", "#c", "#d"]);
+        assert_eq!(
+            join_hashtags("Xin chào #a".into(), &hashtags("a b")),
+            "Xin chào #a\n\n#b"
+        );
+        assert_eq!(join_hashtags("".into(), &hashtags("a")), "#a");
+        assert_eq!(join_hashtags("X".into(), &[]), "X");
     }
 
     #[test]
