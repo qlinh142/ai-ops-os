@@ -66,6 +66,7 @@ impl DriveApi for FakeGoogle {
                         c("Ruza.mp4"),
                     ],
                     vec![c("Matrix event"), c(""), c("Matrix"), c("Matrix Event")],
+                    vec![c("Chỉ có bản thô"), c(""), c("Raw"), c("Raw only.mp4")],
                     vec![
                         c("Video đã xóa"),
                         c(&format!("https://drive.google.com/file/d/{ID_GONE}/view")),
@@ -145,6 +146,12 @@ fn sync_downloads_by_link_and_by_name_then_imports() {
         .iter()
         .any(|e| e.contains("không phải video")));
     assert_eq!(r.import.created, 2, "{r:?}");
+    assert!(
+        r.import
+            .missing_videos
+            .contains(&"Raw only.mp4".to_string()),
+        "video chỉ có ở Source không bị tải: {r:?}"
+    );
     assert!(steps.contains(&"tai_video"));
     assert!(dir.path().join(format!("Ruza [{ID_RUZA}].mp4")).exists());
     assert!(

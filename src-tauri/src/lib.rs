@@ -2,6 +2,7 @@
 //! Không chứa nghiệp vụ; mọi quyết định ở `ai_ops_core`.
 
 mod commands;
+mod drive_cmds;
 mod hello;
 mod publishing;
 mod queue_cmds;
@@ -31,6 +32,9 @@ pub struct AppState {
     pub secrets: Arc<dyn ai_ops_core::platforms::SecretStore>,
     /// Page Facebook vừa đăng nhập, chờ người dùng chọn. Chứa token Page: chỉ trong bộ nhớ, không gửi lên giao diện.
     pub pending_pages: Mutex<Vec<ai_ops_core::platforms::meta::PageChoice>>,
+    /// Đang đồng bộ Google Drive (chỉ một lần một lúc) và tiến độ hiện tại.
+    pub drive_running: AtomicBool,
+    pub drive_progress: Arc<Mutex<Option<ai_ops_core::drive_sync::SyncProgress>>>,
 }
 
 impl AppState {
@@ -163,6 +167,8 @@ pub fn run() {
                 unlocked: AtomicBool::new(false),
                 secrets,
                 pending_pages: Mutex::new(Vec::new()),
+                drive_running: AtomicBool::new(false),
+                drive_progress: drive_cmds::new_progress(),
             });
             build_tray(&handle)?;
             // Windows tự mở lúc khởi động máy thì chạy ẩn ở khay; người dùng tự mở thì hiện cửa sổ.
@@ -207,6 +213,11 @@ pub fn run() {
             commands::excel_choose,
             commands::excel_reimport,
             commands::excel_save_template,
+            drive_cmds::drive_get,
+            drive_cmds::drive_set_api_key,
+            drive_cmds::drive_set_source,
+            drive_cmds::drive_progress,
+            drive_cmds::drive_sync,
             commands::update_check_file,
             commands::update_install,
             queue_cmds::accounts_list,

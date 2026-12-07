@@ -29,6 +29,16 @@ export type DraftCheck = { counts: Counts; issues: Issue[]; suggested_title: str
 export type RowNote = { row: number; message: string };
 export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; missing_videos: string[]; notes: RowNote[] };
 export type ExcelSource = { path: string | null; last_report: ImportReport | null };
+export type DriveSyncReport = { synced_at: string; downloaded: string[]; download_errors: string[]; import: ImportReport };
+export type DriveView = {
+  sheet_id: string | null;
+  folder_id: string | null;
+  last_report: DriveSyncReport | null;
+  has_api_key: boolean;
+  running: boolean;
+  download_dir: string;
+};
+export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video"; file_name: string; index: number; total: number; bytes: number; size: number };
 export type TargetStatus = "draft" | "scheduled" | "publishing" | "published" | "failed" | "needs_review";
 export type QueueItem = {
   target_id: string; post_id: string; video_file_name: string; platform: Platform; account_name: string;
@@ -74,6 +84,11 @@ export const api = {
   excelChoose: (path: string) => invoke<ImportReport>("excel_choose", { path }),
   excelReimport: () => invoke<ImportReport>("excel_reimport"),
   excelSaveTemplate: () => invoke<string>("excel_save_template"),
+  driveGet: () => invoke<DriveView>("drive_get"),
+  driveSetApiKey: (key: string) => invoke<null>("drive_set_api_key", { key }),
+  driveSetSource: (sheetLink: string, folderLink: string) => invoke<unknown>("drive_set_source", { sheetLink, folderLink }),
+  driveProgress: () => invoke<DriveProgress | null>("drive_progress"),
+  driveSync: () => invoke<DriveSyncReport>("drive_sync"),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),

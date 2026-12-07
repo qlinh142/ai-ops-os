@@ -140,6 +140,14 @@ pub fn set_source(conn: &Connection, sheet_link: &str, folder_link: &str) -> Res
     source(conn)
 }
 
+/// Câu báo lỗi cho người dùng, bỏ tiền tố kỹ thuật.
+pub fn plain(e: &CoreError) -> String {
+    match e {
+        CoreError::Invalid(s) | CoreError::NotFound(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
 fn lock(db: &Mutex<Connection>) -> std::sync::MutexGuard<'_, Connection> {
     db.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -173,16 +181,19 @@ fn same_name(a: &str, b: &str) -> bool {
     strip(a) == strip(b)
 }
 
-/// Trong danh sách thư mục, chọn file trùng tên; ưu tiên file nằm trong thư mục con tên "Edit".
+fn in_edit(path: &str) -> bool {
+    path.split('/').any(|seg| excel::fold(seg) == "edit")
+}
+
+/// Trong danh sách thư mục, chọn file trùng tên. Thư mục có thư mục con tên "Edit" thì chỉ lấy video
+/// trong "Edit" (video thô ở "Source" không bao giờ bị tải nhầm); không có "Edit" thì lấy mọi nơi.
 fn pick_by_name<'a>(listing: &'a [(String, DriveFile)], name: &str) -> Option<&'a DriveFile> {
-    let hits: Vec<&(String, DriveFile)> = listing
+    let only_edit = listing.iter().any(|(path, _)| in_edit(path));
+    listing
         .iter()
-        .filter(|(_, f)| same_name(&f.name, name))
-        .collect();
-    hits.iter()
-        .find(|(path, _)| path.split('/').any(|seg| excel::fold(seg) == "edit"))
-        .or(hits.first())
+        .filter(|(path, f)| same_name(&f.name, name) && (!only_edit || in_edit(path)))
         .map(|(_, f)| f)
+        .next()
 }
 
 /// Một lần đồng bộ. `dest_dir`: thư mục trên máy chứa video tải về (được thêm vào kho nếu chưa có).
@@ -239,7 +250,7 @@ pub fn sync(
                 Ok(f) => f,
                 Err(e) => {
                     let who = w.name.clone().unwrap_or_else(|| format!("link {id}"));
-                    err(&mut report, format!("{who}: {e}"));
+                    err(&mut report, format!("{who}: {}", plain(&e)));
                     continue;
                 }
             },
@@ -259,7 +270,7 @@ pub fn sync(
                     listing = Some(match api.list_videos(folder_id) {
                         Ok(l) => l,
                         Err(e) => {
-                            err(&mut report, format!("Thư mục video: {e}"));
+                            err(&mut report, format!("Thư mục video: {}", plain(&e)));
                             Vec::new()
                         }
                     });
@@ -304,7 +315,7 @@ pub fn sync(
         progress(0, size);
         match api.download(file, &dest, &mut progress) {
             Ok(()) => report.downloaded.push(file.name.clone()),
-            Err(e) => err(&mut report, format!("{}: {e}", file.name)),
+            Err(e) => err(&mut report, format!("{}: {}", file.name, plain(&e))),
         }
     }
 

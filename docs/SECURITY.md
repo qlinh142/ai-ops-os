@@ -9,6 +9,7 @@ Sơ đồ luồng đăng nhập: [`so-do/4-dang-nhap-meta-ham-doi-ma.png`](so-do
 | Thành phần | Vai trò | Nằm ở đâu | Nếu lộ | Cách xử lý |
 | --- | --- | --- | --- | --- |
 | App ID (Meta), Client ID (Google) | Định danh app của công ty | Trong phần mềm, công khai | Gần như không sao | Không cần |
+| Khóa API Google (0.0.7) | Đọc Sheet và tải video công khai | Windows Credential Manager | Thấp: chỉ đọc file đã công khai, tốn hạn mức miễn phí của project | Xóa khóa, tạo khóa mới trong Google Cloud |
 | Mã tạm | Bằng chứng người dùng vừa bấm "Cho phép" | Đi qua phần mềm và hàm đổi mã vài giây | Rủi ro rất thấp: dùng 1 lần, hết hạn sau vài phút, cần khóa bí mật mới đổi được | Không cần |
 | App Secret (khóa bí mật Meta) | Chứng minh đúng là app công ty khi đổi mã lấy token | Chỉ trong kho bí mật của hàm cloud | Nghiêm trọng: mạo danh app để lừa người khác cấp quyền, Meta có thể khóa app | Đổi khóa mới trên Meta (vài phút) |
 | Token Meta (~60 ngày), refresh token Google | Chìa khóa đăng bài lên Page/kênh của một người | Kho khóa Windows trên máy người đó | Nghiêm trọng với tài khoản đó: đăng, xóa bài cho tới khi hết hạn | Gỡ quyền app trong cài đặt Facebook/Google, token chết ngay |
@@ -32,6 +33,9 @@ Token chỉ xin quyền đăng và quản lý bài: không đổi được mật
 | Bản cập nhật | Bản cập nhật giả chứa mã độc | Ký số mọi bản cập nhật (minisign), phần mềm từ chối gói sai chữ ký, không ghi phiên bản trong phần đã ký, hoặc cũ hơn bản đang chạy (chặn hạ cấp). Khóa công khai gắn vào phần mềm lúc dựng bản phát hành; khóa bí mật và mật khẩu được tạo ngay trên máy GitHub (workflow tao-khoa-ky) và chỉ nằm ở GitHub Secrets, không ai nhìn thấy, không nằm trong repo. Mất khóa thì không phát hành cập nhật được nữa (người dùng phải cài lại bằng tay); lộ khóa thì đổi khóa và phát hành bản cài tay |
 | Đăng nhập Google (YouTube) | Lấy trộm mã tạm qua cổng loopback | PKCE S256 + `state` ngẫu nhiên mỗi lần; cổng chỉ nghe 127.0.0.1, đóng sau một lần chuyển về hoặc 5 phút; mã ứng dụng Google (Client ID/secret loại Desktop app) chỉ đến từ GitHub Secrets lúc dựng, không nằm trong repo; secret không bao giờ nằm trong địa chỉ mở trình duyệt |
 | Hàm đổi mã (Firebase) | Gọi trái phép đường cấp chỗ tải video | Chỉ cấp khi token Threads hợp lệ (hỏi lại Threads); giới hạn 1 GB, địa chỉ ký hết hạn 1 giờ (ghi) và 3 giờ (đọc); file tự xóa sau 1 ngày; tối đa 3 phiên chạy; triển khai từ Cloud Shell, không có khóa tài khoản dịch vụ |
+| Khóa API Google (Drive, Sheets) | Lộ khóa: người khác dùng hạn mức của project để đọc file công khai | Giới hạn khóa đúng 2 API; chỉ đọc được file đã công khai, không mở được file riêng tư; cất trong Credential Manager, không trả giao diện, không ghi log; lộ thì xóa khóa trong Google Cloud và tạo khóa mới |
+| Thư mục Drive công khai (ADR-B-13) | Ai có link xem được video chưa đăng | Chỉ gửi link trong team; campaign cần giữ kín để ngoài thư mục chung; phần mềm chỉ đọc, không sửa Drive |
+| Video tải từ Drive | Link trỏ tới file lạ | Chỉ nhận link tên miền Google, mã file kiểm ký tự; chỉ tải `.mp4`/`video/mp4`, tối đa 4 GB; tên file trên máy được làm sạch, luôn nằm trong thư mục tải về |
 | Nhân viên | Trang đăng nhập Facebook giả | Mở trình duyệt thật tới đúng facebook.com, không tự vẽ khung đăng nhập; hướng dẫn kiểm tra địa chỉ trang |
 
 ## 4. Lộ trình bảo mật theo số người dùng
