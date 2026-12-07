@@ -9,6 +9,7 @@ pub mod clock;
 pub mod compat;
 pub mod compose;
 pub mod db;
+pub mod drive_sync;
 pub mod excel;
 
 pub mod library;

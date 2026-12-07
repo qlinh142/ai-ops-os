@@ -1,0 +1,83 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Quy trình video qua Google Drive</title><style>
+:root{--bg:#faf8f4;--ink:#1f1d1a;--mute:#6b665e;--you:#e6f0ee;--youb:#2f7d6d;--sys:#fbeee6;--sysb:#c96442;--ed:#e7eefb;--edb:#2d5fb8;--line:#cfc8bb;--warnb:#fdf1d8;--warn:#a86b06}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,"Segoe UI",sans-serif}
+section{width:1300px;padding:36px 40px 34px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.4px}.sub{color:var(--mute);margin:0 0 20px;font-size:16px}
+.row{display:flex;align-items:stretch}
+.card{flex:1;background:#fff;border-radius:14px;padding:14px 16px;border-top:6px solid;box-shadow:0 1px 0 var(--line);min-height:190px}
+.arr{width:34px;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:22px;flex:none}
+.card .n{font-size:12px;font-weight:700;letter-spacing:1px}
+.card h3{margin:4px 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:17px;font-size:13.5px;line-height:1.5;color:#3a3732}
+.who{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:20px;margin-left:6px;vertical-align:1px}
+.you{border-color:var(--youb)}.you .n{color:var(--youb)}.you .who{background:var(--you);color:var(--youb)}
+.ed{border-color:var(--edb)}.ed .n{color:var(--edb)}.ed .who{background:var(--ed);color:var(--edb)}
+.sys{border-color:var(--sysb)}.sys .n{color:var(--sysb)}.sys .who{background:var(--sys);color:var(--sysb)}
+.legend{display:flex;gap:18px;font-size:13px;color:var(--mute);margin:0 0 14px}
+.legend b{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.tree{background:#fff;border-radius:14px;padding:20px 26px;box-shadow:0 1px 0 var(--line);font-size:17px;line-height:1.9}
+.tree .f{font-weight:600}.tree .m{color:var(--mute);font-size:14px;margin-left:10px}
+.tree .i1{padding-left:28px}.tree .i2{padding-left:56px}.tree .i3{padding-left:84px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:20px;margin-left:8px}
+.t-ok{background:var(--you);color:var(--youb)}.t-no{background:#eee9df;color:#5c574f}.t-sys{background:var(--sys);color:var(--sysb)}
+.share{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+.step{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 1px 0 var(--line)}
+.step .n{font-size:13px;font-weight:700;color:var(--youb)}.step h3{margin:4px 0 12px;font-size:17px}
+.mock{border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px;background:#fdfcfa}
+.btn{display:inline-block;border:1px solid var(--line);border-radius:18px;padding:5px 14px;font-weight:600;font-size:13.5px;background:#fff}
+.hl{outline:3px solid var(--sysb);outline-offset:2px}
+.sel{display:flex;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin-top:6px;background:#fff}
+.note{margin-top:16px;background:var(--warnb);color:#5a4210;border-radius:12px;padding:12px 16px;font-size:14.5px}
+.small{font-size:12px;color:var(--mute);margin-top:10px}
+.sheet{border-collapse:collapse;width:100%;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 0 var(--line);font-size:14.5px}
+.sheet th{background:#e7eefb;color:#2d5fb8;text-align:left;padding:10px 12px;border:1px solid var(--line)}
+.sheet td{padding:10px 12px;border:1px solid var(--line);vertical-align:top}
+.sheet .lk{color:#2d5fb8;font-size:13px}
+.sheet .hd td{background:var(--sys);color:var(--sysb);font-size:12.5px;font-weight:600}
+</style></head><body>
+
+<section id="quy-trinh">
+<h1>Quy trình video: từ quay đến đăng</h1>
+<p class="sub">Chỉ cần <b>một link</b>: link file caption Excel trên Drive. Phần mềm chỉ đọc, không sửa gì trên Drive.</p>
+<div class="legend"><span><b style="background:var(--youb)"></b>Bạn làm</span><span><b style="background:var(--edb)"></b>Editor làm</span><span><b style="background:var(--sysb)"></b>Phần mềm tự làm</span></div>
+<div class="row">
+ <div class="card ed"><div class="n">1<span class="who">Editor</span></div><h3>Up video hoàn chỉnh</h3><ul><li>Vào thư mục video chung (đã chia sẻ công khai)</li><li>Video tự công khai theo thư mục</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">2<span class="who">Bạn</span></div><h3>Ghi vào file caption</h3><ul><li>Mỗi video một dòng</li><li>Tên video, Caption, Hashtag, Title</li><li><b>Link video</b> (link public)</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card sys"><div class="n">3<span class="who">Phần mềm</span></div><h3>Đồng bộ</h3><ul><li>Đọc file caption theo link</li><li>Tải từng video theo link về máy</li><li>Nối hashtag, tạo bài nháp</li></ul></div>
+ <div class="arr">→</div>
+ <div class="card you"><div class="n">4<span class="who">Bạn</span></div><h3>Duyệt và đăng</h3><ul><li>Sửa chỗ báo đỏ (Threads 500 ký tự, Instagram 5 hashtag)</li><li>Đưa vào Hàng đợi</li></ul></div>
+</div>
+</section>
+
+<section id="thu-muc">
+<h1>File caption (Excel trên Drive)</h1>
+<p class="sub">Dòng tiêu đề nằm trong 10 dòng đầu. Tên cột có dấu hay không đều được; cột khác (Ghi chú…) được bỏ qua.</p>
+<table class="sheet">
+<tr><th>Tên video</th><th>Caption</th><th>Hashtag</th><th>Title</th><th>Link video</th></tr>
+<tr><td>Ruza.mp4</td><td>Shopping cùng Nàng Thử &amp; Thích 🛍️ Lượn Phạm Ngọc Thạch…</td><td>#NangThuVaThich RUZA</td><td>Check in RUZA</td><td class="lk">https://drive.google.com/file/d/1ZV2…/view</td></tr>
+<tr><td>Daruma Shabu Shabu.mp4</td><td>Trời thu se se mà không làm một nồi Shabu Shabu…</td><td>shabu, wagyu</td><td></td><td class="lk">https://drive.google.com/file/d/1Ayb…/view</td></tr>
+<tr class="hd"><td>nên có (dùng khi thiếu link)</td><td>bắt buộc</td><td>nối vào cuối caption, tự thêm #</td><td>tiêu đề YouTube; trống thì lấy dòng đầu caption</td><td>phần mềm tải video theo link này</td></tr>
+</table>
+<div class="note">File caption và mọi video phải để <b>“Bất kỳ ai có đường liên kết · Người xem”</b>. Cách dễ nhất: để file caption và video trong <b>một thư mục chung đã chia sẻ công khai</b>, mọi file up vào sau tự công khai theo. Ai có link đều xem được video chưa đăng: chỉ gửi link trong team.</div>
+</section>
+
+<section id="chia-se">
+<h1>Chia sẻ thư mục chung (làm một lần)</h1>
+<p class="sub">Hình minh họa giản lược, giao diện Google Drive thật có thể khác một chút.</p>
+<div class="share">
+ <div class="step"><div class="n">BƯỚC 1</div><h3>Chuột phải thư mục → Chia sẻ</h3>
+  <div class="mock">📁 Nàng thử &amp; thích – Video đăng<div style="margin-top:10px;border:1px solid var(--line);border-radius:8px;background:#fff;width:220px">
+   <div style="padding:7px 12px">Mở bằng</div><div style="padding:7px 12px" class="hl">👤 Chia sẻ</div><div style="padding:7px 12px">Tải xuống</div><div style="padding:7px 12px">Đổi tên</div></div></div></div>
+ <div class="step"><div class="n">BƯỚC 2</div><h3>Quyền truy cập chung</h3>
+  <div class="mock"><b>Quyền truy cập chung</b>
+   <div class="sel hl"><span>🌐 Bất kỳ ai có đường liên kết</span><span>▾</span></div>
+   <div class="sel"><span>Vai trò</span><span><b>Người xem</b> ▾</span></div>
+   <div class="small">Không chọn "Người chỉnh sửa".</div></div></div>
+ <div class="step"><div class="n">BƯỚC 3</div><h3>Sao chép đường liên kết</h3>
+  <div class="mock"><span class="btn hl">🔗 Sao chép đường liên kết</span>&nbsp;<span class="btn">Xong</span>
+   <div class="small">Link file caption: mở file trên Drive, chép địa chỉ trên thanh trình duyệt, dán vào ô "Link file caption" của phần mềm. Link video: chuột phải video → Chia sẻ → Sao chép đường liên kết, dán vào cột Link video.</div></div></div>
+</div>
+</section>
+</body></html>

@@ -67,6 +67,15 @@ Mô hình B thay một phần các ADR-V1 bên dưới. ADR-V1 nào bị thay th
 - **Triển khai hàm:** chạy script trong Google Cloud Shell (đã đăng nhập sẵn), App Secret gõ vào Secret Manager qua lời nhắc; không tạo khóa tài khoản dịch vụ, không để App Secret ở GitHub.
 - **Phát hành:** thiếu cấu hình Meta thì bản vẫn phát hành, chỉ tắt nút kết nối Meta.
 
+### ADR-B-13 · Caption và video từ Google Drive công khai (0.0.7, 07/12/2026)
+- **Bối cảnh:** quy trình thật của chủ dự án: caption nằm trong file kịch bản chung trên Google Sheets; video thô và video edit nằm trong thư mục Drive theo campaign; mỗi dòng caption có link Drive tới video edit.
+- **Lựa chọn (chủ dự án chốt 07/12):** chia sẻ công khai **một thư mục gốc** ("Bất kỳ ai có liên kết · Người xem"); phần mềm đọc Sheet và tải video bằng **khóa API Google** (Drive API + Sheets API, giới hạn đúng 2 API), không OAuth, không xin quyền đọc Drive của người dùng.
+- **Cách dùng chốt lại (07/12, chủ dự án):** một thư mục Drive chứa video hoàn chỉnh và file caption (Excel .xlsx hoặc Google Sheet; cột Tên video, Caption, Hashtag, Title). Cách chính: người dùng chỉ dán **link file caption** (Excel .xlsx hoặc Google Sheet trên Drive, đổi khi cần); mỗi dòng có **link public của video**. Link thư mục video là tùy chọn, chỉ để tìm video theo tên cho dòng thiếu link (hoặc tự tìm file caption mới nhất khi không dán link file caption).
+- **Ghép video:** theo tên file với video trong thư mục và thư mục con; dòng có link video thì ghép theo mã file trong link. Nếu có thư mục con tên "Edit" thì chỉ lấy video trong "Edit". Cột Hashtag được nối vào cuối caption. Video tải về `Videos\Content Publisher - Drive\<tên> [<mã Drive>].mp4`; mã nằm trong tên nên không cần thêm cột vào bảng `videos`.
+- **Lý do:** quyền đọc Drive (`drive.readonly`) là quyền "hạn chế" của Google, phải qua kiểm tra bảo mật; khóa API với file công khai không cần. Google Drive for desktop vẫn dùng được (chọn thư mục Drive làm Kho video) nhưng không bắt buộc.
+- **Đánh đổi:** ai có link thư mục gốc xem được video chưa đăng. Campaign cần giữ kín để ngoài thư mục chung. Phương án riêng tư (tài khoản dịch vụ được share thư mục) để sau nếu cần.
+- **Khóa API:** người dùng dán vào phần mềm, cất trong Windows Credential Manager (CLAUDE.md luật 6), không trả lại giao diện, không ghi log.
+
 ### ADR-B-09 · Giới hạn nền tảng ở một file JSON dùng chung
 - **Lựa chọn:** `shared/platform-limits.json` giữ mọi giá trị trong bảng ADR-V1-08 kèm nguồn và ngày kiểm; lõi Rust nhúng file lúc build. Giao diện không giữ bản luật riêng, hỏi lõi để kiểm (nguyên tắc 3).
 

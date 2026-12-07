@@ -51,6 +51,8 @@ enum Col {
     Title,
     Platforms,
     Time,
+    Link,
+    Hashtag,
 }
 
 /// Bỏ dấu tiếng Việt, viết thường, chỉ giữ chữ và số: "Tên Video" → "tenvideo".
@@ -82,6 +84,10 @@ fn col_of(header: &str) -> Option<Col> {
         "tenvideo" | "video" | "tenfile" | "file" | "filevideo" | "tenfilevideo" => {
             Some(Col::Video)
         }
+        "linkdrivevideo" | "linkvideo" | "linkdrive" | "link" | "linkvideodrive" | "drive" => {
+            Some(Col::Link)
+        }
+        "hashtag" | "hashtags" | "tag" | "tags" => Some(Col::Hashtag),
         "caption" | "noidung" | "mota" | "content" | "captionchung" => Some(Col::Caption),
         "tieudeyoutube" | "tieude" | "title" | "youtubetitle" | "tieudeyt" => Some(Col::Title),
         "nentang" | "platform" | "platforms" | "kenh" | "kenhdang" => Some(Col::Platforms),
@@ -187,8 +193,145 @@ fn note(r: &mut ImportReport, row: usize, message: String) {
     }
 }
 
-/// Nhập một file. Mọi thay đổi nằm trong một giao dịch: lỗi giữa chừng thì không đổi gì.
-pub fn import(conn: &mut Connection, path: &Path) -> Result<ImportReport> {
+/// Một ô đã đọc: giá trị (giữ kiểu của Excel để đọc giờ) và link nếu ô có.
+#[derive(Debug, Clone)]
+pub struct GridCell {
+    pub data: Data,
+    pub link: Option<String>,
+}
+
+impl GridCell {
+    pub fn text(s: &str, link: Option<String>) -> Self {
+        GridCell {
+            data: Data::String(s.to_string()),
+            link,
+        }
+    }
+}
+
+/// Một trang tính (tab) cần nhập.
+#[derive(Debug, Clone)]
+pub struct Grid {
+    pub name: String,
+    pub rows: Vec<Vec<GridCell>>,
+}
+
+/// Một dòng hợp lệ (có caption) cần video: theo link Drive hoặc theo tên file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    pub drive_id: Option<String>,
+    pub name: Option<String>,
+}
+
+struct Header {
+    idx: usize,
+    caption: usize,
+    video: Option<usize>,
+    link: Option<usize>,
+    title: Option<usize>,
+    platforms: Option<usize>,
+    time: Option<usize>,
+    hashtag: Option<usize>,
+}
+
+/// Dòng tiêu đề trong 10 dòng đầu: cần cột Caption và (cột tên video hoặc cột link video).
+fn header(grid: &Grid) -> Option<Header> {
+    grid.rows.iter().take(10).enumerate().find_map(|(i, r)| {
+        let cols: Vec<Option<Col>> = r.iter().map(|c| col_of(&cell_text(&c.data))).collect();
+        let idx = |want: Col| cols.iter().position(|c| *c == Some(want));
+        let caption = idx(Col::Caption)?;
+        let (video, link) = (idx(Col::Video), idx(Col::Link));
+        (video.is_some() || link.is_some()).then_some(Header {
+            idx: i,
+            caption,
+            video,
+            link,
+            title: idx(Col::Title),
+            platforms: idx(Col::Platforms),
+            time: idx(Col::Time),
+            hashtag: idx(Col::Hashtag),
+        })
+    })
+}
+
+const NO_HEADER: &str =
+    "không thấy dòng tiêu đề có cột \"Caption\" và cột \"Tên video\" hoặc \"Link video\" (xem file mẫu)";
+
+fn row_values(h: &Header, r: &[GridCell]) -> (String, String, Option<String>) {
+    let get = |c: Option<usize>| c.and_then(|c| r.get(c));
+    let name = get(h.video).map(|c| cell_text(&c.data)).unwrap_or_default();
+    let caption = match get(Some(h.caption)).map(|c| &c.data) {
+        Some(Data::String(s)) => s.trim().to_string(),
+        Some(other) => cell_text(other),
+        None => String::new(),
+    };
+    let tags = hashtags(
+        &get(h.hashtag)
+            .map(|c| cell_text(&c.data))
+            .unwrap_or_default(),
+    );
+    let caption = join_hashtags(caption, &tags);
+    let drive_id = get(h.link).and_then(|c| {
+        c.link
+            .clone()
+            .or_else(|| Some(cell_text(&c.data)))
+            .and_then(|l| crate::platforms::gdrive::file_id(&l))
+    });
+    (name, caption, drive_id)
+}
+
+/// Cột Hashtag: "#a #b", "a, b" hay "a b" đều thành "#a #b".
+fn hashtags(s: &str) -> Vec<String> {
+    s.split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+        .map(|t| t.trim_start_matches('#'))
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("#{t}"))
+        .collect()
+}
+
+/// Nối hashtag vào cuối caption (dòng trống ở giữa), bỏ hashtag caption đã có.
+fn join_hashtags(caption: String, tags: &[String]) -> String {
+    let lower = caption.to_lowercase();
+    let extra: Vec<&str> = tags
+        .iter()
+        .filter(|t| {
+            !lower
+                .split(|c: char| c.is_whitespace())
+                .any(|w| w == t.to_lowercase())
+        })
+        .map(String::as_str)
+        .collect();
+    match (caption.is_empty(), extra.is_empty()) {
+        (_, true) => caption,
+        (true, false) => extra.join(" "),
+        (false, false) => format!("{caption}\n\n{}", extra.join(" ")),
+    }
+}
+
+/// Video mà các dòng có caption cần (để tải trước khi nhập). Không đụng DB.
+pub fn wanted(grids: &[Grid]) -> Vec<Wanted> {
+    let mut out = Vec::new();
+    for g in grids {
+        let Some(h) = header(g) else { continue };
+        for r in g.rows.iter().skip(h.idx + 1).take(MAX_ROWS) {
+            let (name, caption, drive_id) = row_values(&h, r);
+            if caption.is_empty() || (name.is_empty() && drive_id.is_none()) {
+                continue;
+            }
+            let w = Wanted {
+                drive_id,
+                name: (!name.is_empty()).then_some(name),
+            };
+            if !out.contains(&w) {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
+/// Đọc trang tính đầu của file Excel. Ô chứa chữ là link được giữ làm link.
+pub fn read_excel(path: &Path) -> Result<Grid> {
     if std::fs::metadata(path)?.len() > MAX_FILE_BYTES {
         return Err(CoreError::Invalid("file Excel quá lớn".into()));
     }
@@ -199,150 +342,191 @@ pub fn import(conn: &mut Connection, path: &Path) -> Result<ImportReport> {
         .worksheet_range_at(0)
         .ok_or_else(|| CoreError::Invalid("file Excel không có trang tính nào".into()))?
         .map_err(|_| CoreError::Invalid("không đọc được trang tính đầu tiên".into()))?;
-    let rows: Vec<&[Data]> = range.rows().collect();
+    Ok(Grid {
+        name: String::new(),
+        rows: range
+            .rows()
+            .take(MAX_ROWS + 20)
+            .map(|r| {
+                r.iter()
+                    .map(|d| {
+                        let t = cell_text(d);
+                        GridCell {
+                            link: t.starts_with("http").then_some(t),
+                            data: d.clone(),
+                        }
+                    })
+                    .collect()
+            })
+            .collect(),
+    })
+}
 
-    // Tìm dòng tiêu đề trong 10 dòng đầu: phải có cột tên video và cột caption.
-    let (header_idx, cols) = rows
+/// Nhập một file Excel. Mọi thay đổi nằm trong một giao dịch: lỗi giữa chừng thì không đổi gì.
+pub fn import(conn: &mut Connection, path: &Path) -> Result<ImportReport> {
+    let grid = read_excel(path)?;
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    import_grids(conn, &file_name, &[grid])
+}
+
+/// Nhập các tab có dòng tiêu đề hợp lệ (tab khác, như tab kịch bản, bị bỏ qua).
+/// Video tìm theo link Drive trước (video đã tải về), rồi theo tên file.
+pub fn import_grids(
+    conn: &mut Connection,
+    file_name: &str,
+    grids: &[Grid],
+) -> Result<ImportReport> {
+    let tabs: Vec<(&Grid, Header)> = grids
         .iter()
-        .take(10)
-        .enumerate()
-        .find_map(|(i, r)| {
-            let cols: Vec<Option<Col>> = r.iter().map(|c| col_of(&cell_text(c))).collect();
-            (cols.contains(&Some(Col::Video)) && cols.contains(&Some(Col::Caption)))
-                .then_some((i, cols))
-        })
-        .ok_or_else(|| {
-            CoreError::Invalid(
-                "không thấy dòng tiêu đề có cột \"Tên video\" và \"Caption\" (xem file mẫu)".into(),
-            )
-        })?;
-    let idx = |want: Col| cols.iter().position(|c| *c == Some(want));
-    let (c_video, c_caption) = (idx(Col::Video).unwrap(), idx(Col::Caption).unwrap());
-    let (c_title, c_platforms, c_time) = (idx(Col::Title), idx(Col::Platforms), idx(Col::Time));
-
+        .filter_map(|g| header(g).map(|h| (g, h)))
+        .collect();
+    if tabs.is_empty() {
+        return Err(CoreError::Invalid(NO_HEADER.into()));
+    }
+    let many = tabs.len() > 1;
     let mut report = ImportReport {
-        file_name: path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        file_name: file_name.to_string(),
         imported_at: now_iso(),
         ..Default::default()
     };
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     // Mỗi video chỉ một nháp từ Excel: dòng sau trùng video thì báo và bỏ qua, không ghi đè dòng trước.
-    let mut first_row: HashMap<String, usize> = HashMap::new();
-    for (i, r) in rows.iter().enumerate().skip(header_idx + 1).take(MAX_ROWS) {
-        let excel_row = i + 1;
-        let get = |c: Option<usize>| c.and_then(|c| r.get(c)).unwrap_or(&Data::Empty);
-        let name = cell_text(get(Some(c_video)));
-        let caption = match get(Some(c_caption)) {
-            Data::String(s) => s.trim().to_string(),
-            other => cell_text(other),
-        };
-        if name.is_empty() && caption.is_empty() {
-            continue;
-        }
-        report.rows += 1;
-        if name.is_empty() {
-            note(&mut report, excel_row, "Thiếu tên video.".into());
-            continue;
-        }
-        let Some(video) = library::find_by_name(&tx, &name)? else {
-            if report.missing_videos.len() < MAX_LISTED {
-                report.missing_videos.push(name);
+    let mut first_row: HashMap<String, String> = HashMap::new();
+    for (grid, h) in &tabs {
+        let rows = &grid.rows;
+        for (i, r) in rows.iter().enumerate().skip(h.idx + 1).take(MAX_ROWS) {
+            let excel_row = i + 1;
+            let place = if many {
+                format!("{} dòng {excel_row}", grid.name)
+            } else {
+                format!("dòng {excel_row}")
+            };
+            let (name, caption, drive_id) = row_values(h, r);
+            let get = |c: Option<usize>| {
+                c.and_then(|c| r.get(c))
+                    .map(|c| &c.data)
+                    .unwrap_or(&Data::Empty)
+            };
+            if name.is_empty() && caption.is_empty() && drive_id.is_none() {
+                continue;
             }
-            continue;
-        };
-        if let Some(first) = first_row.get(&video.id) {
-            note(
-                &mut report,
-                excel_row,
-                format!(
-                    "Video \"{}\" đã có ở dòng {first}, bỏ qua dòng này (mỗi video một bài).",
-                    video.file_name
-                ),
-            );
-            continue;
-        }
-        first_row.insert(video.id.clone(), excel_row);
-        if caption.is_empty() {
-            note(&mut report, excel_row, "Chưa có caption.".into());
-        }
-
-        let (mut platforms, bad) = parse_platforms(&cell_text(get(c_platforms)));
-        if !bad.is_empty() {
-            note(
-                &mut report,
-                excel_row,
-                format!("Bỏ qua nền tảng không rõ: {}.", bad.join(", ")),
-            );
-        }
-        if platforms.is_empty() {
-            // Không ghi nền tảng: chọn mọi nền tảng mà video hợp.
-            platforms = video
-                .compat
-                .iter()
-                .filter(|c| c.status != CompatStatus::Blocked)
-                .map(|c| c.platform)
-                .collect();
-        }
-        let mut title = cell_text(get(c_title));
-        if title.is_empty() && platforms.contains(&Platform::Youtube) {
-            // Để trống: lấy dòng đầu caption (giống khi soạn tay), caption không có chữ thì lấy tên file.
-            title = compose::suggest_title(&caption).unwrap_or_else(|| {
-                video
-                    .file_name
-                    .rsplit_once('.')
-                    .map(|(stem, _)| stem.to_string())
-                    .unwrap_or_else(|| video.file_name.clone())
-            });
-        }
-        let planned = match cell_time(get(c_time)) {
-            Ok(t) => t.map(to_iso),
-            Err(()) => {
-                note(
-                    &mut report,
-                    excel_row,
-                    "Giờ đăng không đọc được (dùng dạng 07/12/2026 08:30), đã bỏ qua giờ.".into(),
-                );
-                None
-            }
-        };
-        let input = DraftInput {
-            video_id: video.id.clone(),
-            caption,
-            youtube_title: (!title.is_empty()).then_some(title),
-            platforms,
-            planned_at: planned,
-        };
-        match compose::find_excel_draft(&tx, &video.id)? {
-            Some(id) => {
-                let cur = compose::get(&tx, &id)?;
-                let mut wanted = input.platforms.clone();
-                wanted.sort();
-                if cur.caption == input.caption
-                    && cur.youtube_title == input.youtube_title
-                    && cur.platforms == wanted
-                    && cur.planned_at == input.planned_at
-                {
-                    report.unchanged += 1;
+            report.rows += 1;
+            let row_note = |report: &mut ImportReport, m: String| {
+                if many {
+                    note(report, excel_row, format!("[{}] {m}", grid.name));
                 } else {
-                    compose::update(&tx, &id, &input)?;
-                    report.updated += 1;
+                    note(report, excel_row, m);
+                }
+            };
+            if name.is_empty() && drive_id.is_none() {
+                row_note(&mut report, "Thiếu tên video hoặc link video.".into());
+                continue;
+            }
+            let by_link = match &drive_id {
+                Some(id) => library::find_by_drive_id(&tx, id)?,
+                None => None,
+            };
+            let found = match by_link {
+                Some(v) => Some(v),
+                None => library::find_by_name(&tx, &name)?,
+            };
+            let Some(video) = found else {
+                if report.missing_videos.len() < MAX_LISTED {
+                    report.missing_videos.push(if name.is_empty() {
+                        format!("link Drive {}", drive_id.unwrap_or_default())
+                    } else {
+                        name
+                    });
+                }
+                continue;
+            };
+            if let Some(first) = first_row.get(&video.id) {
+                row_note(
+                    &mut report,
+                    format!(
+                        "Video \"{}\" đã có ở {first}, bỏ qua dòng này (mỗi video một bài).",
+                        video.file_name
+                    ),
+                );
+                continue;
+            }
+            first_row.insert(video.id.clone(), place);
+            if caption.is_empty() {
+                row_note(&mut report, "Chưa có caption.".into());
+            }
+
+            let (mut platforms, bad) = parse_platforms(&cell_text(get(h.platforms)));
+            if !bad.is_empty() {
+                row_note(
+                    &mut report,
+                    format!("Bỏ qua nền tảng không rõ: {}.", bad.join(", ")),
+                );
+            }
+            if platforms.is_empty() {
+                // Không ghi nền tảng: chọn mọi nền tảng mà video hợp.
+                platforms = video
+                    .compat
+                    .iter()
+                    .filter(|c| c.status != CompatStatus::Blocked)
+                    .map(|c| c.platform)
+                    .collect();
+            }
+            let mut title = cell_text(get(h.title));
+            if title.is_empty() && platforms.contains(&Platform::Youtube) {
+                // Để trống: lấy dòng đầu caption (giống khi soạn tay), caption không có chữ thì lấy tên file.
+                title = compose::suggest_title(&caption)
+                    .unwrap_or_else(|| library::display_stem(&video.file_name));
+            }
+            let planned = match cell_time(get(h.time)) {
+                Ok(t) => t.map(to_iso),
+                Err(()) => {
+                    row_note(
+                        &mut report,
+                        "Giờ đăng không đọc được (dùng dạng 07/12/2026 08:30), đã bỏ qua giờ."
+                            .into(),
+                    );
+                    None
+                }
+            };
+            let input = DraftInput {
+                video_id: video.id.clone(),
+                caption,
+                youtube_title: (!title.is_empty()).then_some(title),
+                platforms,
+                planned_at: planned,
+            };
+            match compose::find_excel_draft(&tx, &video.id)? {
+                Some(id) => {
+                    let cur = compose::get(&tx, &id)?;
+                    let mut wanted = input.platforms.clone();
+                    wanted.sort();
+                    if cur.caption == input.caption
+                        && cur.youtube_title == input.youtube_title
+                        && cur.platforms == wanted
+                        && cur.planned_at == input.planned_at
+                    {
+                        report.unchanged += 1;
+                    } else {
+                        compose::update(&tx, &id, &input)?;
+                        report.updated += 1;
+                    }
+                }
+                None => {
+                    compose::create(&tx, &input, "excel")?;
+                    report.created += 1;
                 }
             }
-            None => {
-                compose::create(&tx, &input, "excel")?;
-                report.created += 1;
-            }
         }
-    }
-    if rows.len() > header_idx + 1 + MAX_ROWS {
-        note(
-            &mut report,
-            0,
-            format!("File quá {MAX_ROWS} dòng, chỉ nhập {MAX_ROWS} dòng đầu."),
-        );
+        if rows.len() > h.idx + 1 + MAX_ROWS {
+            note(
+                &mut report,
+                0,
+                format!("Tab quá {MAX_ROWS} dòng, chỉ nhập {MAX_ROWS} dòng đầu."),
+            );
+        }
     }
     tx.commit()?;
     Ok(report)
@@ -458,6 +642,18 @@ mod tests {
             from_serial(46363.5).map(to_iso).as_deref(),
             Some("2026-12-07T05:00:00Z")
         );
+    }
+
+    #[test]
+    fn hashtag_column() {
+        assert_eq!(col_of("Hashtag"), Some(Col::Hashtag));
+        assert_eq!(hashtags("#a b, c;#d"), vec!["#a", "#b", "#c", "#d"]);
+        assert_eq!(
+            join_hashtags("Xin chào #a".into(), &hashtags("a b")),
+            "Xin chào #a\n\n#b"
+        );
+        assert_eq!(join_hashtags("".into(), &hashtags("a")), "#a");
+        assert_eq!(join_hashtags("X".into(), &[]), "X");
     }
 
     #[test]

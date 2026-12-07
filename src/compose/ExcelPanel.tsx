@@ -109,7 +109,7 @@ function summary(r: ImportReport): string {
   return `Đã nhập ${r.rows} dòng: ${r.created} bài mới, ${r.updated} bài cập nhật, ${r.unchanged} không đổi.`;
 }
 
-function ReportView({ report }: { report: ImportReport }) {
+export function ReportView({ report }: { report: ImportReport }) {
   return (
     <div className="mt-3 text-sm">
       <p className="text-mute">

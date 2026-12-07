@@ -17,6 +17,7 @@ import {
   type Video,
   PRIVACY_NAME,
 } from "../lib/api";
+import { DrivePanel } from "./DrivePanel";
 import { ExcelPanel } from "./ExcelPanel";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; drafts: Draft[]; videos: Video[] };
@@ -90,6 +91,7 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
         </p>
       )}
 
+      <DrivePanel onImported={() => void reload()} />
       <ExcelPanel onImported={() => void reload()} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
