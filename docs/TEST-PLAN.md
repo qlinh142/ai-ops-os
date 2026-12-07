@@ -14,6 +14,7 @@ Bản server: `future/v1-server/TEST-PLAN-v1-server.md`. Bản V2/V3: `future/TE
 9. **Tạm dừng:** bật công tắc → scheduler không gọi adapter.
 10. **Khóa app (P-064):** chưa mở khóa thì mọi lệnh dữ liệu bị từ chối; DB chỉ có bản băm `$argon2id$`, không có PIN hay mã khôi phục gốc; sai 5 lần thì PIN đúng cũng bị chặn đến hết giờ chờ, kể cả sau khi mở lại DB; mã khôi phục dùng một lần.
 11. **Soạn bài và Excel (P-020, P-014):** caption đúng giới hạn qua, vượt 1 ký tự bị chặn (Instagram, Threads, mô tả YouTube); hashtag thứ 6 Instagram bị chặn; tiêu đề YouTube trống lấy dòng đầu caption, quá 100 ký tự cắt kèm "…"; nhập cùng file Excel hai lần không tạo trùng; sửa caption trong file thì nháp được cập nhật; tên video không có trong kho được báo; giờ Việt Nam 08:30 thành 01:30 UTC.
+12. **Hàng đợi và scheduler (0.0.4, adapter giả):** bài đến giờ đăng đúng một lần; lỗi tạm thời trước mốc đăng thử lại tối đa 3 lần rồi `failed`; lỗi sau mốc (kể cả tạm thời) → `needs_review`, không gọi đăng lần hai; từ chối rõ ràng sau mốc → `failed`; tạm dừng và trễ quá 15 phút thì không gọi adapter; tài khoản đã ngắt hoặc chưa có adapter → `failed` mà không gọi đăng; mở lại sau khi tắt giữa chừng: chưa tới mốc → `failed`, đã tới mốc → `needs_review`; địa chỉ bài khi xác nhận phải đúng tên miền nền tảng.
 
 ## Eval AI metadata
 Giữ như bản server: 20 brief mẫu, 0 URL lạ là ngưỡng cứng.

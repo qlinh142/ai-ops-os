@@ -3,6 +3,9 @@
 
 mod commands;
 mod hello;
+mod publishing;
+mod queue_cmds;
+mod secrets;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -24,6 +27,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// Đã qua Windows Hello trong phiên này chưa. Lệnh nhạy cảm kiểm cờ này ở phía Rust.
     pub unlocked: AtomicBool,
+    /// Kho bí mật (Windows Credential Manager). Không lệnh nào trả giá trị trong đó.
+    pub secrets: Arc<dyn ai_ops_core::platforms::SecretStore>,
 }
 
 impl AppState {
@@ -148,10 +153,13 @@ pub fn run() {
             init_autostart(&handle, &db);
             spawn_daily_backup(db.clone(), dir.join("backups"));
             spawn_excel_watch(db.clone());
+            let secrets = secrets::store();
+            publishing::spawn_scheduler(db.clone(), secrets.clone());
             app.manage(AppState {
                 db,
                 data_dir: dir,
                 unlocked: AtomicBool::new(false),
+                secrets,
             });
             build_tray(&handle)?;
             // Windows tự mở lúc khởi động máy thì chạy ẩn ở khay; người dùng tự mở thì hiện cửa sổ.
@@ -198,6 +206,18 @@ pub fn run() {
             commands::excel_save_template,
             commands::update_check_file,
             commands::update_install,
+            queue_cmds::accounts_list,
+            queue_cmds::account_connect_youtube,
+            queue_cmds::account_disconnect,
+            queue_cmds::queue_list,
+            queue_cmds::queue_schedule,
+            queue_cmds::queue_cancel,
+            queue_cmds::queue_reschedule,
+            queue_cmds::queue_retry,
+            queue_cmds::queue_review_published,
+            queue_cmds::queue_review_not_published,
+            queue_cmds::queue_paused,
+            queue_cmds::queue_set_paused,
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được phần mềm");

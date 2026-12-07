@@ -29,6 +29,15 @@ export type DraftCheck = { counts: Counts; issues: Issue[]; suggested_title: str
 export type RowNote = { row: number; message: string };
 export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; missing_videos: string[]; notes: RowNote[] };
 export type ExcelSource = { path: string | null; last_report: ImportReport | null };
+export type TargetStatus = "draft" | "scheduled" | "publishing" | "published" | "failed" | "needs_review";
+export type QueueItem = {
+  target_id: string; post_id: string; video_file_name: string; platform: Platform; account_name: string;
+  status: TargetStatus; scheduled_at: string | null; published_at: string | null; external_url: string | null;
+  error_message: string | null; caption: string; title: string | null; missed: boolean;
+};
+export type Account = { id: string; platform: Platform; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: string | null; connected_at: string };
+export type AccountsView = { accounts: Account[]; youtube_ready: boolean };
+export type Privacy = "public" | "unlisted" | "private";
 export type AppInfo = { version: string; limits_verified_on: string };
 export type HelloResult = "verified" | "canceled" | "not_configured" | "unsupported" | "failed";
 export type BackupFile = { name: string; size_bytes: number };
@@ -67,6 +76,18 @@ export const api = {
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),
+  accounts: () => invoke<AccountsView>("accounts_list"),
+  connectYoutube: () => invoke<Account>("account_connect_youtube"),
+  disconnectAccount: (id: string) => invoke<unknown>("account_disconnect", { id }),
+  queue: () => invoke<QueueItem[]>("queue_list"),
+  schedule: (postId: string, at: string | null, youtubePrivacy: Privacy | null) => invoke<number>("queue_schedule", { postId, at, youtubePrivacy }),
+  cancelPost: (postId: string) => invoke<number>("queue_cancel", { postId }),
+  reschedule: (targetId: string, at: string) => invoke<unknown>("queue_reschedule", { targetId, at }),
+  retry: (targetId: string, at: string | null) => invoke<unknown>("queue_retry", { targetId, at }),
+  reviewPublished: (targetId: string, url: string) => invoke<unknown>("queue_review_published", { targetId, url }),
+  reviewNotPublished: (targetId: string, at: string | null) => invoke<unknown>("queue_review_not_published", { targetId, at }),
+  paused: () => invoke<boolean>("queue_paused"),
+  setPaused: (paused: boolean) => invoke<boolean>("queue_set_paused", { paused }),
   autostartStatus: () => invoke<boolean>("autostart_status"),
   setAutostart: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
   folders: () => invoke<Folder[]>("library_folders"),
@@ -134,3 +155,5 @@ export function localInputToIso(v: string): string | null {
 export function shortTime(iso: string): string {
   return new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
+
+export const PRIVACY_NAME: Record<Privacy, string> = { public: "Công khai", unlisted: "Không công khai (ai có link mới xem)", private: "Riêng tư" };

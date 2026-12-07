@@ -110,6 +110,42 @@ function demoImport(path: string) {
   return excelReport;
 }
 
+type Acc = { id: string; platform: string; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: null; connected_at: string };
+let accounts: Acc[] = [];
+let paused = false;
+type QItem = {
+  target_id: string; post_id: string; video_file_name: string; platform: string; account_name: string; status: string;
+  scheduled_at: string | null; published_at: string | null; external_url: string | null; error_message: string | null;
+  caption: string; title: string | null; missed: boolean;
+};
+let queue: QItem[] = [];
+
+function demoSchedule(postId: string, at: string | null) {
+  const d = drafts.find((x) => x.id === postId);
+  if (!d) throw "Không tìm thấy bài nháp.";
+  if (d.issues.some((i) => i.level === "error")) throw "Dữ liệu không hợp lệ: bài còn lỗi.";
+  for (const p of d.platforms) {
+    if (!accounts.some((a) => a.platform === p && a.enabled)) throw `Dữ liệu không hợp lệ: chưa kết nối tài khoản ${p}.`;
+  }
+  const when = at ?? new Date().toISOString();
+  for (const p of d.platforms) {
+    const acc = accounts.find((a) => a.platform === p)!;
+    queue.push({
+      target_id: crypto.randomUUID(), post_id: d.id, video_file_name: d.video_file_name, platform: p, account_name: acc.display_name,
+      status: at ? "scheduled" : "publishing", scheduled_at: when, published_at: null, external_url: null, error_message: null,
+      caption: d.caption, title: p === "youtube" ? d.youtube_title : null, missed: false,
+    });
+  }
+  drafts = drafts.filter((x) => x.id !== postId);
+  // Bản demo: bài "đăng ngay" xong sau 3 giây.
+  setTimeout(() => {
+    for (const q of queue) if (q.post_id === postId && q.status === "publishing") {
+      q.status = "published"; q.published_at = new Date().toISOString(); q.external_url = "https://youtu.be/demo";
+    }
+  }, 3000);
+  return d.platforms.length;
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -168,6 +204,22 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "excel_choose": if (videos.length === 0) throw "Kho video đang trống, thêm thư mục video trước."; return demoImport(String(args.path));
       case "excel_reimport": if (!excelPath) throw "Chưa chọn file Excel."; return demoImport(excelPath);
       case "excel_save_template": return "C:\\Users\\ban\\Downloads\\Mau-caption-Content-Publisher.xlsx";
+      case "accounts_list": return { accounts, youtube_ready: true };
+      case "account_connect_youtube": {
+        const a: Acc = { id: crypto.randomUUID(), platform: "youtube", external_account_id: "UCdemo", display_name: "Kênh demo", enabled: true, token_expires_at: null, connected_at: new Date().toISOString() };
+        accounts = [...accounts.filter((x) => x.platform !== "youtube"), a];
+        return a;
+      }
+      case "account_disconnect": accounts = accounts.filter((a) => a.id !== args.id); return null;
+      case "queue_list": return queue;
+      case "queue_paused": return paused;
+      case "queue_set_paused": paused = Boolean(args.paused); return paused;
+      case "queue_schedule": return demoSchedule(String(args.postId), (args.at as string | null) ?? null);
+      case "queue_cancel": queue = queue.filter((q) => q.post_id !== args.postId || q.status !== "scheduled"); return 1;
+      case "queue_reschedule": { const q = queue.find((x) => x.target_id === args.targetId); if (q) { q.scheduled_at = String(args.at); q.missed = false; } return null; }
+      case "queue_retry":
+      case "queue_review_not_published": { const q = queue.find((x) => x.target_id === args.targetId); if (q) { q.status = "scheduled"; q.error_message = null; q.scheduled_at = (args.at as string) ?? new Date().toISOString(); } return null; }
+      case "queue_review_published": { const q = queue.find((x) => x.target_id === args.targetId); if (q) { q.status = "published"; q.external_url = String(args.url); q.published_at = new Date().toISOString(); } return null; }
       default: throw `Lệnh ${cmd} chưa có trong bản demo.`;
     }
   })();

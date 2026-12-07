@@ -21,6 +21,8 @@ tauri-plugin-autostart = "2.5"
 time = "0.3"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2.5"
+open = "5"
 
 [target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
 windows = { version = "0.62", features = ["Security_Credentials_UI", "Foundation"] }

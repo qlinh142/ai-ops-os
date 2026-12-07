@@ -21,6 +21,12 @@ pub enum Status {
 }
 
 impl Status {
+    pub fn parse(s: &str) -> Option<Status> {
+        [Draft, Scheduled, Publishing, Published, Failed, NeedsReview]
+            .into_iter()
+            .find(|x| x.as_str() == s)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Status::Draft => "draft",
@@ -113,6 +119,14 @@ pub struct Transition<'a> {
 /// `UPDATE … WHERE id = ? AND status = ?`. Đổi 0 dòng nghĩa là trạng thái đã khác → `Conflict`.
 /// Ghi `audit_log` trong cùng giao dịch.
 pub fn transition(conn: &mut Connection, t: Transition<'_>) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transition_in(&tx, t)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Như `transition` nhưng chạy trong giao dịch của người gọi (để gộp nhiều target của một bài).
+pub fn transition_in(tx: &Connection, t: Transition<'_>) -> Result<()> {
     if !can_transition(t.from, t.to, t.by) {
         return Err(CoreError::IllegalTransition {
             from: t.from.as_str().into(),
@@ -137,14 +151,12 @@ pub fn transition(conn: &mut Connection, t: Transition<'_>) -> Result<()> {
         "UPDATE post_targets SET {} WHERE id = ?1 AND status = ?2",
         sets.join(", ")
     );
-
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let changed = tx.execute(&sql, rusqlite::params_from_iter(params))?;
     if changed != 1 {
         return Err(CoreError::Conflict);
     }
     audit::write(
-        &tx,
+        tx,
         AuditEntry {
             actor: t.by,
             action: "target.transition",
@@ -155,8 +167,192 @@ pub fn transition(conn: &mut Connection, t: Transition<'_>) -> Result<()> {
             reason: t.reason,
         },
     )?;
+    Ok(())
+}
+
+/// Một target mới cần tạo khi người dùng đặt lịch một bài nháp.
+pub struct NewTarget<'a> {
+    pub account_id: &'a str,
+    pub platform: &'a str,
+    pub format: &'a str,
+    pub title: Option<&'a str>,
+    pub caption: &'a str,
+    pub privacy_status: Option<&'a str>,
+}
+
+/// Đặt lịch một bài: tạo các target ở `draft` rồi chuyển `draft → scheduled` (người dùng), tất cả trong
+/// một giao dịch. Bài đã có target khác `draft` thì `Conflict` (không đặt lịch hai lần, ADR-V1-05).
+/// Trả về id các target theo thứ tự `rows`.
+pub fn schedule_post(
+    conn: &mut Connection,
+    post_id: &str,
+    scheduled_at: &str,
+    rows: &[NewTarget<'_>],
+) -> Result<Vec<String>> {
+    if rows.is_empty() {
+        return Err(CoreError::Invalid("chưa có nền tảng nào".into()));
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let busy: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM post_targets WHERE post_id = ?1 AND status <> 'draft')",
+        [post_id],
+        |r| r.get(0),
+    )?;
+    if busy {
+        return Err(CoreError::Conflict);
+    }
+    tx.execute(
+        "DELETE FROM post_targets WHERE post_id = ?1 AND status = 'draft'",
+        [post_id],
+    )?;
+    let now = now_iso();
+    let mut ids = Vec::with_capacity(rows.len());
+    for r in rows {
+        let id = crate::db::new_id();
+        tx.execute(
+            "INSERT INTO post_targets (id, post_id, platform_account_id, platform, format, title, caption,
+               privacy_status, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'draft', ?9, ?9)",
+            (
+                &id,
+                post_id,
+                r.account_id,
+                r.platform,
+                r.format,
+                r.title,
+                r.caption,
+                r.privacy_status,
+                &now,
+            ),
+        )?;
+        transition_in(
+            &tx,
+            Transition {
+                id: &id,
+                from: Draft,
+                to: Scheduled,
+                by: Actor::User,
+                patch: vec![(Column::ScheduledAt, Some(scheduled_at.to_string()))],
+                reason: None,
+            },
+        )?;
+        ids.push(id);
+    }
+    tx.commit()?;
+    Ok(ids)
+}
+
+/// Hủy lịch cả bài: mọi target `scheduled` về `draft` rồi xóa các target `draft` để bài quay lại Soạn bài.
+/// Target đã đăng, đang đăng, lỗi hoặc cần xem lại thì giữ nguyên. Trả về số target đã hủy.
+pub fn unschedule_post(conn: &mut Connection, post_id: &str) -> Result<usize> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let ids: Vec<String> = {
+        let mut st =
+            tx.prepare("SELECT id FROM post_targets WHERE post_id = ?1 AND status = 'scheduled'")?;
+        let rows = st.query_map([post_id], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for id in &ids {
+        transition_in(
+            &tx,
+            Transition {
+                id,
+                from: Scheduled,
+                to: Draft,
+                by: Actor::User,
+                patch: vec![(Column::ScheduledAt, None)],
+                reason: Some("hủy lịch"),
+            },
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM post_targets WHERE post_id = ?1 AND status = 'draft'",
+        [post_id],
+    )?;
+    tx.commit()?;
+    Ok(ids.len())
+}
+
+/// Đổi giờ một target còn `scheduled` (không phải bước chuyển trạng thái). Dùng cho bài lỡ giờ.
+pub fn reschedule(conn: &mut Connection, id: &str, scheduled_at: &str) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let before: Option<String> = tx
+        .query_row(
+            "SELECT scheduled_at FROM post_targets WHERE id = ?1 AND status = 'scheduled'",
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => CoreError::Conflict,
+            e => e.into(),
+        })?;
+    tx.execute(
+        "UPDATE post_targets SET scheduled_at = ?2, updated_at = ?3 WHERE id = ?1 AND status = 'scheduled'",
+        (id, scheduled_at, now_iso()),
+    )?;
+    audit::write(
+        &tx,
+        AuditEntry {
+            actor: Actor::User,
+            action: "target.rescheduled",
+            entity_type: "post_target",
+            entity_id: Some(id),
+            before: Some(serde_json::json!({ "scheduled_at": before })),
+            after: Some(serde_json::json!({ "scheduled_at": scheduled_at })),
+            reason: None,
+        },
+    )?;
     tx.commit()?;
     Ok(())
+}
+
+/// Ghi bước trung gian của target đang `publishing` (không đổi trạng thái).
+pub fn record_step(
+    conn: &Connection,
+    id: &str,
+    step: &str,
+    upload_id: Option<&str>,
+    container_id: Option<&str>,
+) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE post_targets SET step = ?2,
+           external_upload_id = COALESCE(?3, external_upload_id),
+           external_container_id = COALESCE(?4, external_container_id),
+           updated_at = ?5
+         WHERE id = ?1 AND status = 'publishing'",
+        (id, step, upload_id, container_id, now_iso()),
+    )?;
+    if changed != 1 {
+        return Err(CoreError::Conflict);
+    }
+    Ok(())
+}
+
+/// Ghi mốc đăng NGAY TRƯỚC lời gọi tạo bài (ADR-V1-05). Chỉ ghi được một lần, khi target đang `publishing`.
+pub fn mark_publish_requested(conn: &Connection, id: &str) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE post_targets SET publish_requested_at = ?2, updated_at = ?2
+         WHERE id = ?1 AND status = 'publishing' AND publish_requested_at IS NULL",
+        (id, now_iso()),
+    )?;
+    if changed != 1 {
+        return Err(CoreError::Conflict);
+    }
+    Ok(())
+}
+
+/// Các cột xóa khi người dùng cho đăng lại (failed/needs_review → scheduled).
+pub fn reset_columns(scheduled_at: &str) -> Vec<(Column, Option<String>)> {
+    vec![
+        (Column::ScheduledAt, Some(scheduled_at.to_string())),
+        (Column::Step, None),
+        (Column::ExternalUploadId, None),
+        (Column::ExternalContainerId, None),
+        (Column::PublishRequestedAt, None),
+        (Column::LastErrorCode, None),
+        (Column::LastErrorMessage, None),
+        (Column::LockedAt, None),
+    ]
 }
 
 #[cfg(test)]

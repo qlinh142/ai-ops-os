@@ -13,7 +13,9 @@ import {
   type DraftCheck,
   type DraftInput,
   type Platform,
+  type Privacy,
   type Video,
+  PRIVACY_NAME,
 } from "../lib/api";
 import { ExcelPanel } from "./ExcelPanel";
 
@@ -110,6 +112,11 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
               setEditing({ id: d.id, input: { video_id: d.video_id, caption: d.caption, youtube_title: d.youtube_title, platforms: d.platforms, planned_at: d.planned_at } });
               void reload();
             }}
+            onScheduled={(count) => {
+              setNotice(`Đã đưa ${count} bài vào Hàng đợi. Xem và theo dõi ở mục Hàng đợi.`);
+              setEditing(null);
+              void reload();
+            }}
             onDeleted={() => {
               setNotice("Đã xóa bài nháp.");
               setEditing(null);
@@ -174,6 +181,7 @@ function Editor(props: {
   videos: Video[];
   onSaved: (d: Draft, msg: string) => void;
   onDeleted: () => void;
+  onScheduled: (count: number) => void;
   onClose: () => void;
 }) {
   const [input, setInput] = useState<DraftInput>(props.initial);
@@ -183,6 +191,8 @@ function Editor(props: {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [query, setQuery] = useState("");
+  const [when, setWhen] = useState<"now" | "at">(props.initial.planned_at ? "at" : "now");
+  const [privacy, setPrivacy] = useState<Privacy>("public");
 
   const video = props.videos.find((v) => v.id === input.video_id) ?? null;
   const shown = useMemo(() => {
@@ -210,19 +220,46 @@ function Editor(props: {
     setInput((i) => ({ ...i, platforms: i.platforms.includes(p) ? i.platforms.filter((x) => x !== p) : [...i.platforms, p] }));
   }
 
+  async function persist(): Promise<Draft | null> {
+    const planned = plannedLocal ? localInputToIso(plannedLocal) : null;
+    if (plannedLocal && !planned) {
+      setError("Giờ đăng chưa đúng.");
+      return null;
+    }
+    const payload = { ...input, youtube_title: input.youtube_title?.trim() || null, planned_at: planned };
+    return props.id ? api.updateDraft(props.id, payload) : api.createDraft(payload);
+  }
+
   async function save() {
     setBusy(true);
     setError(null);
-    const planned = plannedLocal ? localInputToIso(plannedLocal) : null;
-    if (plannedLocal && !planned) {
-      setBusy(false);
-      return setError("Giờ đăng chưa đúng.");
-    }
-    const payload = { ...input, youtube_title: input.youtube_title?.trim() || null, planned_at: planned };
     try {
-      const d = props.id ? await api.updateDraft(props.id, payload) : await api.createDraft(payload);
-      const errors = d.issues.filter((i) => i.level === "error").length;
-      props.onSaved(d, errors ? `Đã lưu nháp. Còn ${errors} lỗi cần sửa trước khi đặt lịch.` : "Đã lưu nháp, bài sẵn sàng để đặt lịch.");
+      const d = await persist();
+      if (d) {
+        const errors = d.issues.filter((i) => i.level === "error").length;
+        props.onSaved(d, errors ? `Đã lưu nháp. Còn ${errors} lỗi cần sửa trước khi đặt lịch.` : "Đã lưu nháp, bài sẵn sàng để đặt lịch.");
+      }
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Lưu nháp rồi đưa vào hàng đợi. Lõi kiểm lại luật, tài khoản và giờ; lỗi thì báo, không tạo gì. */
+  async function enqueue() {
+    setBusy(true);
+    setError(null);
+    try {
+      const d = await persist();
+      if (!d) return;
+      const at = when === "at" ? d.planned_at : null;
+      if (when === "at" && !at) {
+        setError("Chọn giờ đăng ở ô “Giờ đăng dự kiến”, hoặc chọn Đăng ngay.");
+        return;
+      }
+      const count = await api.schedule(d.id, at, d.platforms.includes("youtube") ? privacy : null);
+      props.onScheduled(count);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -329,7 +366,7 @@ function Editor(props: {
         Giờ đăng dự kiến (giờ Việt Nam, tùy chọn)
       </label>
       <input id="planned" type="datetime-local" className="mt-1 min-h-11 rounded-lg border border-line px-3" value={plannedLocal} onChange={(e) => setPlannedLocal(e.target.value)} />
-      <p className="mt-1 text-xs text-mute">Đặt lịch đăng thật sẽ có ở bản Hàng đợi.</p>
+      <p className="mt-1 text-xs text-mute">Dùng khi chọn “Đăng theo giờ” ở dưới.</p>
 
       {check && check.issues.length > 0 && (
         <ul className="mt-4 flex flex-col gap-1" aria-label="Lỗi và lưu ý">
@@ -355,8 +392,40 @@ function Editor(props: {
         </p>
       )}
 
+      <fieldset className="mt-5 rounded-lg border border-line p-3">
+        <legend className="px-1 text-sm font-semibold">Đưa vào hàng đợi</legend>
+        <div className="flex flex-wrap gap-2">
+          {(["now", "at"] as const).map((w) => (
+            <label key={w} className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 ${when === w ? "border-brand bg-brand-soft" : "border-line"}`}>
+              <input type="radio" name="when" className="size-5 accent-brand" checked={when === w} onChange={() => setWhen(w)} />
+              {w === "now" ? "Đăng ngay" : "Đăng theo giờ dự kiến"}
+            </label>
+          ))}
+        </div>
+        {input.platforms.includes("youtube") && (
+          <label className="mt-3 block text-sm">
+            <span className="font-semibold">Hiển thị trên YouTube</span>
+            <select className="mt-1 min-h-11 w-full rounded-lg border border-line bg-surface px-3" value={privacy} onChange={(e) => setPrivacy(e.target.value as Privacy)}>
+              {(Object.keys(PRIVACY_NAME) as Privacy[]).map((p) => (
+                <option key={p} value={p}>
+                  {PRIVACY_NAME[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button
+          className="mt-3 min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disabled:opacity-60"
+          disabled={busy || !input.video_id || (check?.issues.some((i) => i.level === "error") ?? true)}
+          onClick={() => void enqueue()}
+        >
+          Lưu và đưa vào hàng đợi
+        </button>
+        <p className="mt-1 text-xs text-mute">Cần kết nối tài khoản các nền tảng đã chọn ở mục Tài khoản. Hết lỗi thì nút mới bấm được.</p>
+      </fieldset>
+
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        <button className="min-h-11 rounded-lg bg-brand px-5 font-semibold text-white disabled:opacity-60" disabled={busy || !input.video_id} onClick={() => void save()}>
+        <button className="min-h-11 rounded-lg border border-brand px-5 font-semibold text-brand disabled:opacity-60" disabled={busy || !input.video_id} onClick={() => void save()}>
           {busy ? "Đang lưu…" : "Lưu nháp"}
         </button>
         {props.id &&
