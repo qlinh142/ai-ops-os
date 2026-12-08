@@ -97,6 +97,83 @@ pub fn counts(caption: &str) -> Counts {
     }
 }
 
+/// Vị trí (theo ký tự) và độ dài các hashtag trong caption, cùng luật đếm với `counts`.
+fn hashtag_spans(chars: &[char]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let starts = i == 0 || chars[i - 1].is_whitespace();
+        if chars[i] == '#' && starts && chars.get(i + 1).is_some_and(|n| is_tag_char(*n)) {
+            let mut j = i + 1;
+            while j < chars.len() && is_tag_char(chars[j]) {
+                j += 1;
+            }
+            out.push((i, j - i));
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Caption gửi cho từng nền tảng (P-014, đã chốt 06/12: một caption chung, phần mềm tự chuyển).
+/// Instagram: giữ `max_hashtags` hashtag đầu, bỏ các hashtag sau (cả khoảng trắng đứng trước nó).
+/// Nền tảng khác: giữ nguyên.
+pub fn caption_for(caption: &str, platform: Platform) -> String {
+    if platform != Platform::Instagram {
+        return caption.to_string();
+    }
+    let max = limits::get().instagram.max_hashtags as usize;
+    let chars: Vec<char> = caption.chars().collect();
+    let spans = hashtag_spans(&chars);
+    if spans.len() <= max {
+        return caption.to_string();
+    }
+    let mut drop = vec![false; chars.len()];
+    for &(start, len) in &spans[max..] {
+        // Bỏ cả khoảng trắng ngang đứng ngay trước (giữ xuống dòng).
+        let mut s = start;
+        while s > 0 && (chars[s - 1] == ' ' || chars[s - 1] == '\t') {
+            s -= 1;
+        }
+        for d in drop.iter_mut().take(start + len).skip(s) {
+            *d = true;
+        }
+    }
+    let out: String = chars
+        .iter()
+        .zip(drop)
+        .filter(|(_, d)| !d)
+        .map(|(c, _)| *c)
+        .collect();
+    // Dòng chỉ còn khoảng trắng (toàn hashtag bị bỏ) thì xóa khoảng trắng; bỏ dòng trống thừa ở cuối.
+    let lines: Vec<&str> = out
+        .lines()
+        .map(|l| if l.trim().is_empty() { "" } else { l })
+        .collect();
+    lines.join("\n").trim_end().to_string()
+}
+
+/// Hashtag bị bỏ khi đăng Instagram (để báo trước cho người dùng).
+pub fn instagram_dropped_hashtags(caption: &str) -> Vec<String> {
+    let max = limits::get().instagram.max_hashtags as usize;
+    let chars: Vec<char> = caption.chars().collect();
+    hashtag_spans(&chars)
+        .into_iter()
+        .skip(max)
+        .map(|(s, l)| chars[s..s + l].iter().collect())
+        .collect()
+}
+
+fn warn(platform: Option<Platform>, message: String) -> Issue {
+    Issue {
+        platform,
+        level: Level::Warning,
+        message,
+    }
+}
+
 fn err(platform: Option<Platform>, message: String) -> Issue {
     Issue {
         platform,
@@ -155,21 +232,27 @@ pub fn validate(
             Platform::Facebook => {}
             Platform::Instagram => {
                 let ig = &l.instagram;
-                if c.chars > ig.caption_max_chars as usize {
+                // Kiểm theo caption thật sự gửi Instagram (đã bỏ hashtag thừa).
+                let ig_chars = caption_for(caption, Platform::Instagram).chars().count();
+                if ig_chars > ig.caption_max_chars as usize {
                     out.push(err(
                         some,
                         format!(
                             "Caption dài {} ký tự, Instagram chỉ nhận tối đa {}.",
-                            c.chars, ig.caption_max_chars
+                            ig_chars, ig.caption_max_chars
                         ),
                     ));
                 }
                 if c.hashtags > ig.max_hashtags as usize {
-                    out.push(err(
+                    let dropped = instagram_dropped_hashtags(caption);
+                    out.push(warn(
                         some,
                         format!(
-                            "Có {} hashtag, Instagram chỉ nhận tối đa {}.",
-                            c.hashtags, ig.max_hashtags
+                            "Có {} hashtag, Instagram chỉ nhận {}: khi đăng Instagram phần mềm giữ {} hashtag đầu, bỏ {}. Nền tảng khác vẫn đủ. Muốn giữ hashtag nào thì đưa lên trước.",
+                            c.hashtags,
+                            ig.max_hashtags,
+                            ig.max_hashtags,
+                            dropped.join(" ")
                         ),
                     ));
                 }
@@ -578,7 +661,35 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         let issues = validate(&tags, None, &[Platform::Instagram], None);
-        assert_eq!(issues.len(), 1, "hashtag thứ 6 bị chặn");
+        assert_eq!(issues.len(), 1, "hashtag thứ 6 được báo");
+        assert_eq!(
+            issues[0].level,
+            Level::Warning,
+            "không chặn, phần mềm tự bỏ khi đăng"
+        );
+        assert!(issues[0].message.contains("#t5"));
+    }
+
+    #[test]
+    fn instagram_keeps_first_hashtags_only() {
+        let cap = "Mua sắm vui #a #b\nĐịa chỉ: 103 B1\n#c #d #e #f #g\n\n#h";
+        let ig = caption_for(cap, Platform::Instagram);
+        assert_eq!(ig, "Mua sắm vui #a #b\nĐịa chỉ: 103 B1\n#c #d #e");
+        assert_eq!(counts(&ig).hashtags, 5);
+        assert_eq!(instagram_dropped_hashtags(cap), vec!["#f", "#g", "#h"]);
+        assert_eq!(
+            caption_for(cap, Platform::Threads),
+            cap,
+            "nền tảng khác giữ nguyên"
+        );
+        let few = "Hai tag #a #b";
+        assert_eq!(caption_for(few, Platform::Instagram), few);
+        // # giữa chữ không phải hashtag, không bị bỏ.
+        let mixed = "#1 #2 #3 #4 #5 số#6 #7";
+        assert_eq!(
+            caption_for(mixed, Platform::Instagram),
+            "#1 #2 #3 #4 #5 số#6"
+        );
     }
 
     #[test]
