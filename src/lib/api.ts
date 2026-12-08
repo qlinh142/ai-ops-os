@@ -29,7 +29,7 @@ export type DraftCheck = { counts: Counts; issues: Issue[]; suggested_title: str
 export type RowNote = { row: number; message: string };
 export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; missing_videos: string[]; notes: RowNote[] };
 export type ExcelSource = { path: string | null; last_report: ImportReport | null };
-export type DriveSyncReport = { synced_at: string; downloaded: string[]; download_errors: string[]; import: ImportReport };
+export type DriveSyncReport = { synced_at: string; downloaded: string[]; download_errors: string[]; paused?: number | null; import: ImportReport };
 export type DriveView = {
   sheet_id: string | null;
   folder_id: string | null;
@@ -40,7 +40,7 @@ export type DriveView = {
   download_dir: string;
   custom_download_dir: boolean;
 };
-export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video"; file_name: string; index: number; total: number; bytes: number; size: number };
+export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video" | "cho_google"; file_name: string; index: number; total: number; bytes: number; size: number };
 export type CalTarget = { target_id: string; platform: Platform; status: TargetStatus; external_url: string | null };
 export type CalPost = { post_id: string; video_file_name: string; caption: string; at: string; draft: boolean; targets: CalTarget[] };
 export type CalSettings = { slots: string[]; youtube_privacy: Privacy };

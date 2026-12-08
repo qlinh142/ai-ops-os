@@ -250,7 +250,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "excel_source": return { path: excelPath, last_report: excelReport };
       case "excel_choose": if (videos.length === 0) throw "Kho video đang trống, thêm thư mục video trước."; return demoImport(String(args.path));
       case "excel_reimport": if (!excelPath) throw "Chưa chọn file Excel."; return demoImport(excelPath);
-      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: null, has_api_key: driveKey, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null };
+      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: excelPath ? excelPath.split("\\").pop() ?? null : null, has_api_key: driveKey, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null };
       case "drive_set_download_dir": driveDir = String(args.path ?? "") || null; return null;
       case "drive_set_api_key": driveKey = String(args.key).trim() !== ""; return null;
       case "drive_set_source": {
@@ -264,7 +264,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "drive_progress": return { stage: "tai_video", file_name: "Ruza.mp4", index: 1, total: 2, bytes: 30, size: 100 };
       case "drive_sync": {
         const imp = videos.length > 0 ? demoImport("caption.xlsx") : { file_name: "Google Sheet", imported_at: new Date().toISOString(), rows: 0, created: 0, updated: 0, unchanged: 0, missing_videos: [], notes: [] };
-        driveReport = { synced_at: new Date().toISOString(), downloaded: ["Ruza.mp4", "Matrix Event.mp4"], download_errors: [], import: imp };
+        driveReport = { synced_at: new Date().toISOString(), downloaded: ["Ruza.mp4", "Matrix Event.mp4"], download_errors: ["brief.pdf: không phải video .mp4, bỏ qua."], paused: 12, import: imp };
         return driveReport;
       }
       case "excel_save_template": return "C:\\Users\\ban\\Downloads\\Mau-caption-Content-Publisher.xlsx";

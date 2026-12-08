@@ -13,6 +13,7 @@ function progressText(p: DriveProgress | null): string {
   if (!p) return "Đang bắt đầu…";
   if (p.stage === "doc_sheet") return "Đang đọc file caption…";
   if (p.stage === "doc_thu_muc") return "Đang xem thư mục Drive…";
+  if (p.stage === "cho_google") return `Google đang giới hạn lượt tải, chờ ${p.bytes} giây rồi tải tiếp (video ${p.index}/${p.total})…`;
   const pct = p.size > 0 ? Math.floor((p.bytes / p.size) * 100) : 0;
   return `Đang tải video ${p.index}/${p.total}: ${p.file_name} (${pct}%)`;
 }
@@ -160,32 +161,37 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
             </label>
           )}
 
-          <label className="grid gap-1">
-            <span className="font-semibold">Link file caption</span>
-            <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="Link Google Sheet hoặc file .xlsx trên Drive" />
-            <span className="text-mute">
-              Đổi khi cần (ví dụ file caption tháng mới). File Excel nằm trên máy thì để trống ô này, chọn file ở mục “Caption từ Excel” bên trên rồi bấm Đồng bộ ngay: phần mềm tải video theo cột Link video.
-            </span>
-          </label>
-          <label className="grid gap-1">
-            <span className="font-semibold">Link thư mục video (không bắt buộc)</span>
-            <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
-            <span className="text-mute">Chỉ cần khi có dòng không có link video: phần mềm tìm video theo cột Tên video trong thư mục này. Dán một lần.</span>
-          </label>
-          {linksChanged && (
-            <p>
-              <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => void saveLinks()}>
-                Lưu link
-              </button>
-            </p>
-          )}
-
-          {!view.sheet_id && !linksChanged && view.local_excel && (
-            <p className="text-mute">Đồng bộ sẽ dùng file Excel trên máy: {view.local_excel}.</p>
-          )}
-          {!view.sheet_id && !view.folder_id && !view.local_excel && !linksChanged && (
-            <p className="text-mute">Chưa có file caption: dán link file caption, hoặc chọn file Excel trên máy ở mục “Caption từ Excel” bên trên. Video trên Drive phải để “Bất kỳ ai có đường liên kết”.</p>
-          )}
+          <p>
+            <span className="text-mute">Nguồn caption: </span>
+            {view.sheet_id
+              ? "link file caption trên Drive (bên dưới)"
+              : view.local_excel
+                ? `file Excel trên máy, ${view.local_excel}. Video tải theo cột Link video.`
+                : "chưa có. Chọn file Excel ở khung bên trên, hoặc dán link file caption bên dưới."}
+          </p>
+          <details open={linksChanged || !!view.sheet_id || !!view.folder_id || !view.local_excel}>
+            <summary className="cursor-pointer text-mute underline">Dùng link Google Sheet hoặc thư mục Drive</summary>
+            <div className="mt-2 grid gap-3">
+              <label className="grid gap-1">
+                <span className="font-semibold">Link file caption</span>
+                <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="Link Google Sheet hoặc file .xlsx trên Drive" />
+                <span className="text-mute">Để trống nếu dùng file Excel trên máy.</span>
+              </label>
+              <label className="grid gap-1">
+                <span className="font-semibold">Link thư mục video (không bắt buộc)</span>
+                <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
+                <span className="text-mute">Chỉ cần khi có dòng không có link video: phần mềm tìm video theo cột Tên video trong thư mục này.</span>
+              </label>
+              {linksChanged && (
+                <p>
+                  <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => void saveLinks()}>
+                    Lưu link
+                  </button>
+                </p>
+              )}
+              <p className="text-mute">Video trên Drive phải để “Bất kỳ ai có đường liên kết”.</p>
+            </div>
+          </details>
           <div className="flex flex-wrap items-center gap-2">
             <p className="mr-auto break-all text-mute">Video tải về: {displayPath(view.download_dir)}</p>
             <button
@@ -224,22 +230,29 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
 }
 
 function SyncView({ report }: { report: DriveSyncReport }) {
+  const errors = report.download_errors;
   return (
     <div className="mt-3 text-sm">
       <p className="text-mute">
-        Đồng bộ gần nhất {shortTime(report.synced_at)}: tải về {report.downloaded.length} video.
+        Đồng bộ gần nhất {shortTime(report.synced_at)} ({report.import.file_name}): tải về {report.downloaded.length} video.
       </p>
-      {report.download_errors.length > 0 && (
-        <div className="mt-2 rounded-lg bg-warn-soft p-3">
-          <p className="font-semibold">{report.download_errors.length} video chưa tải được:</p>
+      {report.paused != null && (
+        <p role="status" className="mt-2 rounded-lg bg-warn-soft p-3">
+          Google tạm giới hạn lượt tải nên phần mềm dừng lại, còn <b>{report.paused} video</b> chưa tải. Đợi khoảng 15 đến 30 phút rồi bấm
+          <b> Đồng bộ ngay</b>: phần mềm chỉ tải phần còn thiếu.
+        </p>
+      )}
+      {errors.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-mute underline">{errors.length} video không tải được, xem lý do</summary>
           <ul className="mt-1 list-disc pl-5">
-            {report.download_errors.slice(0, 10).map((e) => (
+            {errors.map((e) => (
               <li key={e}>{e}</li>
             ))}
           </ul>
-        </div>
+        </details>
       )}
-      <ReportView report={report.import} />
+      <ReportView report={report.import} title={false} />
     </div>
   );
 }

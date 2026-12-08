@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use ai_ops_core::compose;
 use ai_ops_core::drive_sync::{self, DriveApi};
-use ai_ops_core::platforms::gdrive::{Cell, DriveFile, Tab};
+use ai_ops_core::platforms::gdrive::{Cell, DriveFile, Tab, RATE_LIMITED};
 use ai_ops_core::{CoreError, Result};
 
 const MP4: &str = concat!(
@@ -45,6 +45,9 @@ fn file(id: &str, name: &str, mime: &str) -> DriveFile {
 struct FakeGoogle {
     downloads: RefCell<Vec<String>>,
     listed: RefCell<usize>,
+    /// Số lần tải tiếp theo bị Google giới hạn (403).
+    limited: RefCell<usize>,
+    pauses: RefCell<Vec<u64>>,
 }
 
 impl DriveApi for FakeGoogle {
@@ -120,11 +123,18 @@ impl DriveApi for FakeGoogle {
         dest: &Path,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<()> {
+        if *self.limited.borrow() > 0 {
+            *self.limited.borrow_mut() -= 1;
+            return Err(CoreError::Invalid(format!("{RATE_LIMITED} (mã 403)")));
+        }
         self.downloads.borrow_mut().push(f.id.clone());
         std::fs::copy(if f.name.ends_with(".xlsx") { XLSX } else { MP4 }, dest)?;
         let n = f.size_bytes().unwrap();
         on_progress(n, n);
         Ok(())
+    }
+    fn pause(&self, secs: u64) {
+        self.pauses.borrow_mut().push(secs);
     }
 }
 
@@ -478,4 +488,63 @@ fn files_moved_into_new_folder_are_not_downloaded_again() {
     assert_eq!(*api.downloads.borrow(), vec![ID_EDIT.to_string()], "{r:?}");
     let drafts = compose::list(&db.lock().unwrap()).unwrap();
     assert!(drafts.iter().any(|d| d.video_file_name.contains(ID_RUZA)));
+}
+
+fn synced_source() -> Mutex<rusqlite::Connection> {
+    let conn = common::mem();
+    drive_sync::set_source(
+        &conn,
+        "https://docs.google.com/spreadsheets/d/1SheetSheetSheetSheetSheet00/edit",
+        "https://drive.google.com/drive/folders/1FolderFolderFolderFolder00",
+    )
+    .unwrap();
+    Mutex::new(conn)
+}
+
+#[test]
+fn rate_limit_waits_then_retries_same_video() {
+    let db = synced_source();
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    *api.limited.borrow_mut() = 2;
+    let mut waited = Vec::new();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |p| {
+        if p.stage == "cho_google" {
+            waited.push(p.bytes)
+        }
+    })
+    .unwrap();
+    assert_eq!(*api.pauses.borrow(), vec![20, 60]);
+    assert_eq!(waited, vec![20, 60], "giao diện được báo đang chờ");
+    assert_eq!(r.downloaded.len(), 2, "{r:?}");
+    assert_eq!(r.paused, None);
+}
+
+#[test]
+fn rate_limit_that_persists_stops_and_reports_remaining() {
+    let db = synced_source();
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    *api.limited.borrow_mut() = 100;
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(
+        *api.pauses.borrow(),
+        vec![20, 60, 120],
+        "chờ 3 lần rồi thôi"
+    );
+    assert!(api.downloads.borrow().is_empty());
+    assert_eq!(
+        r.paused,
+        Some(2),
+        "còn 2 video, dừng ngay không gọi tiếp: {r:?}"
+    );
+    assert!(
+        !r.download_errors.iter().any(|e| e.contains("giới hạn")),
+        "không liệt kê từng video bị giới hạn: {r:?}"
+    );
+    // Lần sau Google hết giới hạn: tải tiếp phần còn thiếu.
+    *api.limited.borrow_mut() = 0;
+    let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(r2.downloaded.len(), 2);
+    assert_eq!(r2.paused, None);
 }
