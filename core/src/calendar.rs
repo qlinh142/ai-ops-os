@@ -227,6 +227,99 @@ pub fn move_post(
     Ok(ids.len())
 }
 
+/// Bài trên lịch để mở màn sửa: nội dung (như bài nháp), giờ, chế độ YouTube đang dùng và sửa được nội dung không.
+#[derive(Debug, Clone, Serialize)]
+pub struct PostView {
+    pub draft: compose::Draft,
+    /// Giờ đăng chung (ISO UTC) của các nền tảng còn chờ, hoặc giờ dự kiến của bài nháp.
+    pub at: Option<String>,
+    pub youtube_privacy: Option<String>,
+    /// Mọi nền tảng còn `scheduled` và chưa gọi đăng: sửa được cả nội dung. Không thì chỉ đổi giờ.
+    pub content_editable: bool,
+    pub targets: Vec<CalTarget>,
+}
+
+pub fn post(conn: &Connection, post_id: &str) -> Result<PostView> {
+    let draft = compose::get(conn, post_id)?;
+    let mut st = conn.prepare(
+        "SELECT id, platform, status, external_url, scheduled_at, privacy_status, publish_requested_at
+         FROM post_targets WHERE post_id = ?1 AND status <> 'draft' ORDER BY platform",
+    )?;
+    let rows = st.query_map([post_id], |r| {
+        Ok((
+            CalTarget {
+                target_id: r.get(0)?,
+                platform: r.get(1)?,
+                status: r.get(2)?,
+                external_url: r.get(3)?,
+            },
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, Option<String>>(5)?,
+            r.get::<_, Option<String>>(6)?,
+        ))
+    })?;
+    let mut targets = Vec::new();
+    let mut at = None;
+    let mut privacy = None;
+    let mut editable = true;
+    for x in rows {
+        let (t, sched, priv_, requested) = x?;
+        if t.status != "scheduled" || requested.is_some() {
+            editable = false;
+        } else if at.is_none() {
+            at = sched;
+        }
+        if privacy.is_none() {
+            privacy = priv_;
+        }
+        targets.push(t);
+    }
+    if targets.is_empty() {
+        at = draft.planned_at.clone();
+    }
+    Ok(PostView {
+        draft,
+        at,
+        youtube_privacy: privacy,
+        content_editable: editable,
+        targets,
+    })
+}
+
+/// Sửa nội dung và giờ của bài đã lên lịch nhưng chưa nền tảng nào bắt đầu đăng: rút lịch (về nháp),
+/// lưu nội dung mới, đặt lịch lại. Nếu đặt lại lỗi (ví dụ caption mới vượt giới hạn) thì bài ở lại
+/// Bài nháp với nội dung mới, không mất, không đăng trùng.
+pub fn edit_scheduled(
+    conn: &mut Connection,
+    post_id: &str,
+    input: &compose::DraftInput,
+    at: &str,
+    youtube_privacy: Option<&str>,
+    now: OffsetDateTime,
+) -> Result<usize> {
+    let view = post(conn, post_id)?;
+    if view.targets.is_empty() {
+        return Err(CoreError::Invalid("bài này chưa lên lịch".into()));
+    }
+    if !view.content_editable {
+        return Err(CoreError::Invalid(
+            "bài đã bắt đầu đăng trên một nền tảng, chỉ đổi được giờ của nền tảng còn chờ".into(),
+        ));
+    }
+    let when = queue::check_time(at, now)?;
+    crate::targets::unschedule_post(conn, post_id)?;
+    let mut input = input.clone();
+    input.planned_at = Some(when.clone());
+    compose::update(conn, post_id, &input)?;
+    queue::schedule(conn, post_id, Some(&when), youtube_privacy, now)
+        .map(|v| v.len())
+        .map_err(|e| {
+            CoreError::Invalid(format!(
+                "đã lưu nội dung nhưng chưa đặt lại lịch, bài nằm ở Bài nháp: {e}"
+            ))
+        })
+}
+
 /// Một dòng của bản xếp lịch xem trước.
 #[derive(Debug, Clone, Serialize)]
 pub struct PlanItem {

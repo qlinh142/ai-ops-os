@@ -186,3 +186,75 @@ fn plan_fills_free_slots_in_row_order_and_apply_schedules() {
         Err(CoreError::Invalid(_))
     ));
 }
+
+#[test]
+fn edit_scheduled_post_content_and_time() {
+    let mut conn = common::mem();
+    connect(&conn, Platform::Youtube);
+    let a = draft(&conn, "A.mp4", &[Platform::Youtube], None);
+    ai_ops_core::queue::schedule(
+        &mut conn,
+        &a,
+        Some("2026-12-09T02:00:00Z"),
+        Some("private"),
+        NOW,
+    )
+    .unwrap();
+
+    let v = calendar::post(&conn, &a).unwrap();
+    assert!(v.content_editable);
+    assert_eq!(v.at.as_deref(), Some("2026-12-09T02:00:00Z"));
+    assert_eq!(v.youtube_privacy.as_deref(), Some("private"));
+
+    let mut input = DraftInput {
+        video_id: v.draft.video_id.clone(),
+        caption: "Caption mới\n#moi".into(),
+        youtube_title: Some("Tiêu đề mới".into()),
+        platforms: vec![Platform::Youtube],
+        planned_at: None,
+    };
+    assert_eq!(
+        calendar::edit_scheduled(
+            &mut conn,
+            &a,
+            &input,
+            "2026-12-10T05:00:00Z",
+            Some("public"),
+            NOW
+        )
+        .unwrap(),
+        1
+    );
+    let v = calendar::post(&conn, &a).unwrap();
+    assert_eq!(v.at.as_deref(), Some("2026-12-10T05:00:00Z"));
+    assert_eq!(v.youtube_privacy.as_deref(), Some("public"));
+    assert_eq!(v.draft.caption, "Caption mới\n#moi");
+    let title: String = conn
+        .query_row(
+            "SELECT title FROM post_targets WHERE post_id = ?1",
+            [&a],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(title, "Tiêu đề mới");
+
+    // Đã gọi đăng: không sửa nội dung được nữa.
+    conn.execute(
+        "UPDATE post_targets SET status = 'publishing', publish_requested_at = '2026-12-10T05:00:00Z' WHERE post_id = ?1",
+        [&a],
+    )
+    .unwrap();
+    assert!(!calendar::post(&conn, &a).unwrap().content_editable);
+    input.caption = "Lần nữa".into();
+    assert!(matches!(
+        calendar::edit_scheduled(
+            &mut conn,
+            &a,
+            &input,
+            "2026-12-11T05:00:00Z",
+            Some("public"),
+            NOW
+        ),
+        Err(CoreError::Invalid(_))
+    ));
+}

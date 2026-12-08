@@ -220,6 +220,8 @@ pub fn run() {
             calendar_cmds::calendar_plan,
             calendar_cmds::calendar_apply,
             calendar_cmds::calendar_move_post,
+            calendar_cmds::calendar_post,
+            calendar_cmds::calendar_edit_scheduled,
             drive_cmds::drive_get,
             drive_cmds::drive_set_api_key,
             drive_cmds::drive_set_source,

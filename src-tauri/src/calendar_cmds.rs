@@ -1,6 +1,7 @@
 //! Lệnh Tauri cho màn Lịch và Tự xếp lịch. Kiểm đầu vào rồi gọi `ai_ops_core::calendar`.
 
-use ai_ops_core::calendar::{self, ApplyItem, ApplyReport, CalPost, PlanItem, Settings};
+use ai_ops_core::calendar::{self, ApplyItem, ApplyReport, CalPost, PlanItem, PostView, Settings};
+use ai_ops_core::compose::DraftInput;
 use tauri::State;
 
 use crate::commands::{id_ok, lock, require_unlocked, with_db, CmdResult, CommandError};
@@ -85,6 +86,34 @@ pub async fn calendar_move_post(
     time_ok(&at)?;
     with_db(&state, move |c| {
         calendar::move_post(c, &post_id, &at, now())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn calendar_post(state: State<'_, AppState>, post_id: String) -> CmdResult<PostView> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    Ok(calendar::post(&*lock(&state)?, &post_id)?)
+}
+
+/// Sửa nội dung và giờ của bài đã lên lịch (chưa nền tảng nào bắt đầu đăng).
+#[tauri::command]
+pub async fn calendar_edit_scheduled(
+    state: State<'_, AppState>,
+    post_id: String,
+    input: DraftInput,
+    at: String,
+    youtube_privacy: Option<String>,
+) -> CmdResult<usize> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    time_ok(&at)?;
+    if youtube_privacy.as_ref().is_some_and(|p| p.len() > 20) {
+        return Err(CommandError("Chế độ YouTube không hợp lệ.".into()));
+    }
+    with_db(&state, move |c| {
+        calendar::edit_scheduled(c, &post_id, &input, &at, youtube_privacy.as_deref(), now())
     })
     .await
 }

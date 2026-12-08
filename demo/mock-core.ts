@@ -124,6 +124,7 @@ type QItem = {
   caption: string; title: string | null; missed: boolean;
 };
 let queue: QItem[] = [];
+const scheduledDrafts = new Map<string, Draft>();
 
 function demoSchedule(postId: string, at: string | null) {
   const d = drafts.find((x) => x.id === postId);
@@ -141,6 +142,7 @@ function demoSchedule(postId: string, at: string | null) {
       caption: d.caption, title: p === "youtube" ? d.youtube_title : null, missed: false,
     });
   }
+  scheduledDrafts.set(postId, d);
   drafts = drafts.filter((x) => x.id !== postId);
   // Bản demo: bài "đăng ngay" xong sau 3 giây.
   setTimeout(() => {
@@ -287,6 +289,26 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         return a;
       }
       case "account_disconnect": accounts = accounts.filter((a) => a.id !== args.id); return null;
+      case "calendar_post": {
+        const id = String(args.postId);
+        const ts = queue.filter((q) => q.post_id === id);
+        const d = drafts.find((x) => x.id === id) ?? scheduledDrafts.get(id);
+        if (!d) throw "Không tìm thấy bài.";
+        return {
+          draft: d, at: ts.find((q) => q.status === "scheduled")?.scheduled_at ?? d.planned_at, youtube_privacy: ts.length ? "public" : null,
+          content_editable: ts.every((q) => q.status === "scheduled"),
+          targets: ts.map((q) => ({ target_id: q.target_id, platform: q.platform, status: q.status, external_url: q.external_url })),
+        };
+      }
+      case "calendar_edit_scheduled": {
+        const id = String(args.postId);
+        const input = args.input as DraftInput;
+        const old = scheduledDrafts.get(id);
+        if (!old) throw "Không tìm thấy bài.";
+        queue = queue.filter((q) => q.post_id !== id);
+        drafts.push({ ...old, ...input });
+        return demoSchedule(id, String(args.at));
+      }
       case "calendar_range": return calRange(String(args.from), String(args.to));
       case "calendar_settings": return { slots: calSlots, youtube_privacy: calPrivacy };
       case "calendar_set_settings": calSlots = (args.slots as string[]).slice().sort(); calPrivacy = String(args.youtubePrivacy); return { slots: calSlots, youtube_privacy: calPrivacy };

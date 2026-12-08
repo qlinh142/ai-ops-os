@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { Editor } from "../compose/Editor";
 import {
   PLATFORM_NAME,
   PRIVACY_NAME,
@@ -12,6 +13,8 @@ import {
   type Draft,
   type PlanItem,
   type Platform,
+  type PostView,
+  type Video,
   type Privacy,
   type TargetStatus,
 } from "../lib/api";
@@ -126,6 +129,24 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
   }
   const sel = posts.find((p) => p.post_id === selected) ?? null;
 
+  if (sel) {
+    return (
+      <PostPage
+        post={sel}
+        privacy={settings.youtube_privacy}
+        onClose={() => setSelected(null)}
+        onDone={async (text) => {
+          setSelected(null);
+          setMessage({ ok: true, text });
+          await reload();
+        }}
+        onMove={move}
+        onChanged={reload}
+        setMessage={setMessage}
+      />
+    );
+  }
+
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3">
@@ -177,7 +198,7 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
         </span>
       </div>
       <p className="mt-2 text-sm text-mute">
-        {byStatus("published")} đã đăng · {byStatus("scheduled")} chờ đăng · {byStatus("draft")} nháp có giờ · {emptySlots} ô trống. Kéo bài sang ô khác để đổi giờ.
+        {byStatus("published")} đã đăng · {byStatus("scheduled")} chờ đăng · {byStatus("draft")} nháp có giờ · {emptySlots} ô trống. Bấm vào bài để sửa nội dung và giờ, hoặc kéo sang ô khác để đổi giờ.
       </p>
 
       {message && (
@@ -233,7 +254,7 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
                           }}
                         >
                           {here.map((p) => (
-                            <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(selected === p.post_id ? null : p.post_id)} />
+                            <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
                           ))}
                           {here.length === 0 && future && (
                             <button className="flex h-full min-h-11 w-full items-center justify-center rounded-lg text-mute hover:bg-bg hover:text-brand" onClick={() => setAdding(iso)}>
@@ -253,7 +274,7 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
                         {offSlot
                           .filter((p) => vnDay(Date.parse(p.at)) === d)
                           .map((p) => (
-                            <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(selected === p.post_id ? null : p.post_id)} />
+                            <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
                           ))}
                       </td>
                     ))}
@@ -265,7 +286,6 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
         );
       })}
 
-      {sel && <Detail post={sel} onClose={() => setSelected(null)} onMove={move} onChanged={reload} setMessage={setMessage} privacy={settings.youtube_privacy} />}
       {adding && (
         <AddPanel
           at={adding}
@@ -308,6 +328,81 @@ function Card({ post: p, active, onClick }: { post: CalPost; active: boolean; on
         <span className={`rounded-full px-2 text-[11px] font-semibold ${cls}`}>{label}</span>
       </span>
     </button>
+  );
+}
+
+/** Bấm một bài trên lịch: mở màn sửa nội dung và giờ. Bài đã bắt đầu đăng thì chỉ xem trạng thái và đổi giờ. */
+function PostPage(props: {
+  post: CalPost;
+  privacy: Privacy;
+  onClose: () => void;
+  onDone: (text: string) => Promise<void>;
+  onMove: (postId: string, at: string) => Promise<void>;
+  onChanged: () => Promise<void>;
+  setMessage: (m: Msg) => void;
+}) {
+  const [data, setData] = useState<{ view: PostView; videos: Video[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    Promise.all([api.calendarPost(props.post.post_id), api.videos("")]).then(
+      ([view, videos]) => setData({ view, videos }),
+      (e: unknown) => setError(errorText(e)),
+    );
+  }, [props.post.post_id]);
+
+  if (error) {
+    return (
+      <div role="alert" className="rounded-card bg-bad-soft p-4 text-bad">
+        <p className="font-semibold">Không mở được bài.</p>
+        <p className="mt-1 text-sm">{error}</p>
+        <button className="mt-3 min-h-11 rounded-lg border border-bad px-4 font-semibold" onClick={props.onClose}>
+          Quay lại lịch
+        </button>
+      </div>
+    );
+  }
+  if (!data) return <p className="text-mute">Đang mở bài…</p>;
+  const { view, videos } = data;
+  const d = view.draft;
+  const initial = { video_id: d.video_id, caption: d.caption, youtube_title: d.youtube_title, platforms: d.platforms, planned_at: d.planned_at };
+  const isDraft = view.targets.length === 0;
+
+  if (isDraft || view.content_editable) {
+    return (
+      <section className="mx-auto max-w-3xl">
+        {!isDraft && (
+          <ul className="mb-3 flex flex-wrap gap-2 text-sm" aria-label="Trạng thái từng nền tảng">
+            {view.targets.map((t) => (
+              <li key={t.target_id} className={`rounded-full px-2 py-0.5 font-semibold ${STATUS[t.status][0]}`}>
+                {PLATFORM_NAME[t.platform]}: {STATUS[t.status][1]}
+              </li>
+            ))}
+          </ul>
+        )}
+        <Editor
+          id={d.id}
+          initial={initial}
+          videos={videos}
+          scheduled={isDraft ? undefined : { postId: d.id, at: view.at, privacy: view.youtube_privacy }}
+          defaultPrivacy={props.privacy}
+          onSaved={(_, msg) => props.setMessage({ ok: true, text: msg })}
+          onScheduled={(count) => void props.onDone(`Đã lưu và lên lịch ${count} nền tảng.`)}
+          onDeleted={() => void props.onDone(isDraft ? "Đã xóa bài nháp." : "Đã hủy lịch, bài về Nội dung → Bài nháp.")}
+          onClose={props.onClose}
+        />
+      </section>
+    );
+  }
+  return (
+    <section className="mx-auto max-w-3xl">
+      <button className="min-h-11 px-2 font-semibold text-brand" onClick={props.onClose}>
+        ← Quay lại
+      </button>
+      <p className="mt-2 rounded-lg bg-warn-soft p-3 text-sm text-warn">
+        Bài đã bắt đầu đăng trên ít nhất một nền tảng nên không sửa nội dung được. Bạn vẫn đổi giờ được cho nền tảng còn chờ.
+      </p>
+      <Detail post={props.post} onClose={props.onClose} onMove={props.onMove} onChanged={props.onChanged} setMessage={props.setMessage} privacy={props.privacy} />
+    </section>
   );
 }
 

@@ -26,7 +26,14 @@ Màn **Lịch đăng bài** có hai tab. **Lịch tuần** hiện bài theo tu�
 ## Sửa lịch
 
 - **Kéo** bài sang ô khác để đổi giờ (chỉ bài còn Chờ đăng).
-- **Bấm vào bài** để xem từng nền tảng, đổi giờ bất kỳ, hoặc **Hủy lịch** (bài quay lại Nội dung).
+- **Bấm vào bài** để mở màn sửa: đổi video, caption, nền tảng, tiêu đề YouTube, giờ đăng và chế độ YouTube, rồi bấm **Lưu thay đổi**. Hoặc **Hủy lịch, đưa về bài nháp**. Bấm **← Quay lại** để về lịch.
+- Bài đã bắt đầu đăng trên một nền tảng thì không sửa nội dung được nữa (tránh đăng hai bản khác nhau); màn sửa chỉ hiện trạng thái từng nền tảng.
+
+![Sửa bài đã lên lịch](hinh/lich/5-sua-bai-da-len-lich.png)
+
+Ở **Nội dung → Bài nháp**, sau khi nhập Excel hoặc đồng bộ Drive, bấm vào từng bài để sửa chi tiết như trên, rồi **Lưu nháp** hoặc **Lưu và lên lịch**.
+
+![Sửa bài nháp](hinh/lich/6-sua-bai-nhap.png)
 - Ô trống bấm **+ Thêm** để chọn một bài nháp đăng vào giờ đó.
 - Bài đặt giờ lẻ (không trùng khung giờ) hiện ở hàng **Giờ khác**.
 

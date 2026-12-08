@@ -44,6 +44,7 @@ export type CalTarget = { target_id: string; platform: Platform; status: TargetS
 export type CalPost = { post_id: string; video_file_name: string; caption: string; at: string; draft: boolean; targets: CalTarget[] };
 export type CalSettings = { slots: string[]; youtube_privacy: Privacy };
 export type PlanItem = { post_id: string; video_file_name: string; caption: string; at: string | null; planned: boolean; problem: string | null };
+export type PostView = { draft: Draft; at: string | null; youtube_privacy: Privacy | null; content_editable: boolean; targets: CalTarget[] };
 export type ApplyReport = { scheduled: number; errors: string[] };
 export type TargetStatus = "draft" | "scheduled" | "publishing" | "published" | "failed" | "needs_review";
 export type QueueItem = {
@@ -109,6 +110,9 @@ export const api = {
   calendarSetSettings: (slots: string[], youtubePrivacy: Privacy) => invoke<CalSettings>("calendar_set_settings", { slots, youtubePrivacy }),
   calendarPlan: (fromTomorrow: boolean) => invoke<PlanItem[]>("calendar_plan", { fromTomorrow }),
   calendarApply: (items: { post_id: string; at: string }[]) => invoke<ApplyReport>("calendar_apply", { items }),
+  calendarPost: (postId: string) => invoke<PostView>("calendar_post", { postId }),
+  calendarEditScheduled: (postId: string, input: DraftInput, at: string, youtubePrivacy: Privacy | null) =>
+    invoke<number>("calendar_edit_scheduled", { postId, input, at, youtubePrivacy }),
   calendarMovePost: (postId: string, at: string) => invoke<number>("calendar_move_post", { postId, at }),
   queue: () => invoke<QueueItem[]>("queue_list"),
   schedule: (postId: string, at: string | null, youtubePrivacy: Privacy | null) => invoke<number>("queue_schedule", { postId, at, youtubePrivacy }),
