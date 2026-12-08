@@ -573,7 +573,11 @@ fn own_copy_with_same_name_and_size_is_not_downloaded() {
     let v = library::find_by_drive_id(&db.lock().unwrap(), ID_RUZA)
         .unwrap()
         .expect("đã ghép mã Drive vào video có sẵn");
-    assert!(v.source_path.starts_with(&*own.path().to_string_lossy()));
+    // Windows chuẩn hóa đường dẫn khi thêm thư mục (\\?\, tên ngắn), nên so tên file chứ không so cả đường dẫn.
+    assert_eq!(
+        v.file_name, "Ruza.mp4",
+        "đúng file người dùng tự tải, không phải bản tải mới"
+    );
     // Lần sau tìm thẳng theo mã, không cần so tên nữa.
     let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
     assert!(r2.reused.is_empty() && r2.downloaded.is_empty(), "{r2:?}");
