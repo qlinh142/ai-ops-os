@@ -2,6 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 
 import { PLATFORMS, PLATFORM_NAME, api, errorText, shortTime, type AccountsView, type PageView, type Platform } from "../lib/api";
 
+type Health = "bad" | "soon" | "ok" | "none";
+const BADGE: Record<Health, [string, string]> = {
+  bad: ["bg-bad-soft text-bad", "Cần kết nối lại"],
+  soon: ["bg-warn-soft text-warn", "Sắp hết hạn"],
+  ok: ["bg-ok-soft text-ok", "Đang hoạt động"],
+  none: ["bg-line text-mute", "Chưa kết nối"],
+};
+
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; view: AccountsView };
 
 type Kind = "youtube" | "meta" | "instagram" | "threads";
@@ -39,6 +47,8 @@ const WAITING: Record<Kind, string> = {
 
 /** P-040 Tài khoản: kết nối mỗi nền tảng một tài khoản. Đăng nhập trên trang chính thức, phần mềm không hỏi mật khẩu. */
 export function AccountsScreen() {
+  // Mốc so hạn đăng nhập: lấy lúc mở màn (đủ chính xác cho mức "sắp hết hạn trong 7 ngày").
+  const [now] = useState(() => Date.now());
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [busy, setBusy] = useState<Kind | null>(null);
   const [pages, setPages] = useState<PageView[] | null>(null);
@@ -130,6 +140,18 @@ export function AccountsScreen() {
     instagram: instagram_direct ? { kind: "instagram", label: "Kết nối Instagram" } : null,
     threads: { kind: "threads", label: "Kết nối Threads" },
   };
+  const health = (p: Platform): Health => {
+    const acc = accounts.find((a) => a.platform === p && a.enabled);
+    if (!acc) return "none";
+    if (!acc.token_expires_at) return "ok";
+    const t = Date.parse(acc.token_expires_at);
+    return t <= now ? "bad" : t - now < 7 * 86_400_000 ? "soon" : "ok";
+  };
+  // Nhóm theo việc cần làm: cần kết nối lại → sắp hết hạn → đang hoạt động → chưa kết nối.
+  const RANK: Record<Health, number> = { bad: 0, soon: 1, ok: 2, none: 3 };
+  const order = [...PLATFORMS].sort((a, b) => RANK[health(a)] - RANK[health(b)]);
+  const counts = { bad: 0, soon: 0, ok: 0, none: 0 };
+  for (const p of PLATFORMS) counts[health(p)]++;
   return (
     <section>
       <h1 className="text-2xl font-bold">Tài khoản</h1>
@@ -159,23 +181,30 @@ export function AccountsScreen() {
           {message.text}
         </p>
       )}
-      <ul className="mt-4 grid gap-3 md:grid-cols-2">
-        {PLATFORMS.map((p) => {
+      <p className="mt-3 text-sm">
+        <b>{counts.ok + counts.soon}</b> đang hoạt động
+        {counts.bad > 0 && <span className="font-semibold text-bad"> · {counts.bad} cần kết nối lại</span>}
+        {counts.soon > 0 && <span className="font-semibold text-warn"> · {counts.soon} sắp hết hạn</span>}
+        {counts.none > 0 && <span className="text-mute"> · {counts.none} chưa kết nối</span>}
+      </p>
+      <ul className="mt-3 grid gap-3 md:grid-cols-2">
+        {order.map((p) => {
           const acc = accounts.find((a) => a.platform === p && a.enabled);
+          const st = health(p);
           return (
-            <li key={p} className="rounded-card border border-line bg-surface p-4">
+            <li key={p} className={`rounded-card border bg-surface p-4 ${st === "bad" ? "border-bad" : st === "soon" ? "border-warn" : "border-line"}`}>
               <div className="flex items-center gap-2">
                 <h2 className="mr-auto text-lg font-semibold">{PLATFORM_NAME[p]}</h2>
-                {acc ? (
-                  <span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">Đã kết nối</span>
-                ) : (
-                  <span className="rounded-full bg-line px-2 py-0.5 text-xs font-semibold text-mute">Chưa kết nối</span>
-                )}
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${BADGE[st][0]}`}>{BADGE[st][1]}</span>
               </div>
               {acc ? (
                 <>
                   <p className="mt-2 font-medium">{acc.display_name}</p>
-                  <p className="text-xs text-mute">Kết nối lúc {shortTime(acc.connected_at)}</p>
+                  <p className="text-xs text-mute">
+                    Kết nối lúc {shortTime(acc.connected_at)}
+                    {acc.token_expires_at && ` · quyền đăng hết hạn ${shortTime(acc.token_expires_at)}`}
+                  </p>
+                  {st === "bad" && <p className="mt-2 rounded-lg bg-bad-soft p-2 text-sm text-bad">Hết hạn đăng nhập: bài lên {PLATFORM_NAME[p]} sẽ lỗi cho tới khi kết nối lại.</p>}
                   {confirm === acc.id ? (
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                       <span className="text-bad">Ngắt kết nối? Bài đã lên lịch cho tài khoản này sẽ không đăng được.</span>
@@ -193,11 +222,11 @@ export function AccountsScreen() {
                         if (!act || !ready[p]) return null;
                         return (
                           <button
-                            className="min-h-11 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-60"
+                            className={`min-h-11 rounded-lg px-4 text-sm font-semibold disabled:opacity-60 ${st === "ok" ? "border border-line" : "bg-brand text-white"}`}
                             disabled={busy !== null}
                             onClick={() => void connect(act.kind)}
                           >
-                            {busy === act.kind ? "Đang chờ đăng nhập…" : "Đổi tài khoản"}
+                            {busy === act.kind ? "Đang chờ đăng nhập…" : st === "ok" ? "Đổi tài khoản" : "Kết nối lại"}
                           </button>
                         );
                       })()}

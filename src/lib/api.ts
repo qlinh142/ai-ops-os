@@ -59,6 +59,9 @@ export type DriveView = {
   /** Tự tải tiếp khi Google hết chặn (người dùng bật/tắt). */
   auto_retry: boolean;
 };
+export type RelinkItem = { post_id: string; caption: string; old_file_name: string; new_path: string | null };
+export type RelinkPlan = { folder: string; matched: RelinkItem[]; unmatched: RelinkItem[]; already: number };
+export type MissingVideo = { post_id: string; caption: string; video_file_name: string; source_path: string; scheduled_at: string };
 export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video" | "cho_google"; file_name: string; index: number; total: number; bytes: number; size: number };
 export type CalTarget = { target_id: string; platform: Platform; status: TargetStatus; external_url: string | null; error_message?: string | null };
 export type CalPost = { post_id: string; video_file_name: string; caption: string; at: string; draft: boolean; targets: CalTarget[] };
@@ -149,6 +152,9 @@ export const api = {
   driveStop: (cancel: boolean) => invoke<null>("drive_stop", { cancel }),
   driveSetAutoRetry: (on: boolean) => invoke<null>("drive_set_auto_retry", { on }),
   driveOpenDir: () => invoke<null>("drive_open_dir"),
+  relinkPreview: (path: string) => invoke<RelinkPlan>("relink_preview", { path }),
+  relinkApply: (path: string) => invoke<number>("relink_apply", { path }),
+  videosMissing: () => invoke<MissingVideo[]>("videos_missing"),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),
@@ -162,7 +168,8 @@ export const api = {
   calendarRange: (from: string, to: string) => invoke<CalPost[]>("calendar_range", { from, to }),
   calendarSettings: () => invoke<CalSettings>("calendar_settings"),
   calendarSetSettings: (slots: string[], youtubePrivacy: Privacy) => invoke<CalSettings>("calendar_set_settings", { slots, youtubePrivacy }),
-  calendarPlan: (fromTomorrow: boolean) => invoke<PlanItem[]>("calendar_plan", { fromTomorrow }),
+  /** postIds: chỉ xếp các bài này (bàn giao từ Nội dung); bỏ trống = mọi bài nháp. */
+  calendarPlan: (fromTomorrow: boolean, postIds?: string[] | null) => invoke<PlanItem[]>("calendar_plan", { fromTomorrow, postIds: postIds ?? null }),
   calendarApply: (items: { post_id: string; at: string }[]) => invoke<ApplyReport>("calendar_apply", { items }),
   calendarPost: (postId: string) => invoke<PostView>("calendar_post", { postId }),
   calendarEditScheduled: (postId: string, input: DraftInput, at: string, youtubePrivacy: Privacy | null) =>

@@ -356,3 +356,18 @@ fn renamed_or_copied_video_counts_as_same_content() {
     .unwrap_err();
     assert!(err.to_string().contains("trùng"), "{err}");
 }
+
+#[test]
+fn plan_for_only_the_chosen_drafts() {
+    let conn = common::mem();
+    connect(&conn, Platform::Youtube);
+    let a = draft(&conn, "A.mp4", &[Platform::Youtube], None);
+    let b = draft(&conn, "B.mp4", &[Platform::Youtube], None);
+    let only = vec![b.clone()];
+    let plan = calendar::plan_for(&conn, NOW, false, Some(&only)).unwrap();
+    assert_eq!(plan.len(), 1);
+    assert_eq!(plan[0].post_id, b);
+    // B lấy ô trống đầu tiên (12:00 hôm nay), không phải ô sau A.
+    assert_eq!(plan[0].at.as_deref(), Some("2026-12-08T05:00:00Z"));
+    assert_eq!(calendar::plan(&conn, NOW, false).unwrap().len(), 2, "{a}");
+}

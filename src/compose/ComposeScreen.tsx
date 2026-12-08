@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type Draft, type DraftInput, type Platform, type Video } from "../lib/api";
-import { DrivePanel } from "./DrivePanel";
 import { Editor } from "./Editor";
-import { ExcelPanel } from "./ExcelPanel";
+import { RelinkButton } from "./RelinkButton";
+import { SourcePanel } from "./SourcePanel";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; drafts: Draft[]; videos: Video[] };
 
@@ -13,7 +13,7 @@ const EMPTY: DraftInput = { video_id: "", caption: "", youtube_title: null, plat
  * P-020 Soạn bài: chọn video, viết caption chung, chọn nền tảng, lưu nháp. Mọi luật nền tảng kiểm ở lõi
  * (lệnh compose_check); giao diện chỉ hiển thị bộ đếm và lỗi lõi trả về.
  */
-export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) {
+export function ComposeScreen({ onOpenLibrary, onSchedule }: { onOpenLibrary: () => void; onSchedule: (postIds: string[]) => void }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [editing, setEditing] = useState<{ id: string | null; input: DraftInput } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -31,12 +31,7 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
     void reload();
   }, [reload]);
 
-  // Đồng bộ Drive cũng cập nhật báo cáo của khung Excel (cùng file): báo khung Excel đọc lại.
-  const [driveRuns, setDriveRuns] = useState(0);
-  const afterDrive = () => {
-    setDriveRuns((n) => n + 1);
-    void reload();
-  };
+  const onSourceImported = useCallback(() => void reload(), [reload]);
 
   if (load.kind === "loading") return <p className="text-mute">Đang tải bài nháp…</p>;
   if (load.kind === "error") {
@@ -54,8 +49,7 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
   if (load.videos.length === 0) {
     return (
       <section>
-        <ExcelPanel onImported={() => void reload()} refresh={driveRuns} />
-        <DrivePanel onImported={afterDrive} />
+        <SourcePanel onImported={onSourceImported} />
         <div className="mx-auto mt-6 max-w-xl rounded-card border border-line bg-surface p-6 text-center">
           <h2 className="text-xl font-bold">Chưa có bài nháp</h2>
           <p className="mt-2 text-mute">
@@ -108,12 +102,12 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
 
   return (
     <section>
-      <ExcelPanel onImported={() => void reload()} refresh={driveRuns} />
-      <DrivePanel onImported={afterDrive} />
+      <SourcePanel onImported={onSourceImported} />
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <h2 className="mr-auto text-xl font-bold">Bài nháp ({load.drafts.length})</h2>
+        <RelinkButton onDone={() => void reload()} />
         <button
-          className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white"
+          className="min-h-11 rounded-lg border border-line px-4 font-semibold"
           onClick={() => {
             setNotice(null);
             setEditing({ id: null, input: { ...EMPTY, video_id: load.videos[0]?.id ?? "" } });
@@ -131,6 +125,7 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
       <div className="mt-4">
         <DraftList
           drafts={load.drafts}
+          onSchedule={onSchedule}
           onChanged={(msg) => {
             setNotice(msg);
             void reload();
@@ -145,37 +140,84 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
   );
 }
 
-function issueSummary(d: Draft) {
-  const errors = d.issues.filter((i) => i.level === "error").length;
-  const warnings = d.issues.length - errors;
-  if (errors) return <span className="rounded-full bg-bad-soft px-2 py-0.5 text-xs font-semibold text-bad">{errors} lỗi</span>;
-  if (warnings) return <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn">{warnings} lưu ý</span>;
-  return <span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">Sẵn sàng</span>;
-}
-
 const SHORT: Record<Platform, string> = { facebook: "FB", instagram: "IG", threads: "Threads", youtube: "YT" };
 
+/** Bài đưa lên lịch được ngay: có nền tảng và không có lỗi (cảnh báo vẫn được). Cùng luật với ô "Sẵn sàng" ở Lịch đăng. */
+export const isReady = (d: Draft) => d.platforms.length > 0 && !d.issues.some((i) => i.level === "error");
+
+/** Lỗi chính hiện ngay trên hàng (UX_GUIDE mục 5): "Threads: …", kèm "+N lỗi khác". */
+function StatusCell({ d }: { d: Draft }) {
+  const errors = d.issues.filter((i) => i.level === "error");
+  const warnings = d.issues.filter((i) => i.level === "warning");
+  if (d.platforms.length === 0) {
+    return <span className="text-xs font-semibold text-warn">⚠ Chưa chọn nền tảng</span>;
+  }
+  if (errors.length > 0) {
+    const first = errors[0];
+    return (
+      <span className="grid text-xs">
+        <span className="font-semibold text-bad">✕ Cần chỉnh sửa</span>
+        <span className="text-bad">
+          {first?.platform ? `${PLATFORM_NAME[first.platform]}: ` : ""}
+          {first?.message}
+          {errors.length > 1 && <span className="text-mute"> · +{errors.length - 1} lỗi khác</span>}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span className="grid text-xs">
+      <span className="font-semibold text-ok">✓ Sẵn sàng</span>
+      {warnings.length > 0 && (
+        <span className="text-warn" title={warnings.map((w) => w.message).join("\n")}>
+          {warnings.length} lưu ý
+        </span>
+      )}
+    </span>
+  );
+}
+
 /**
- * Danh sách bài nháp: tick chọn nhiều bài (hoặc chọn tất cả) để đổi nền tảng một lần; bấm nhãn nền tảng
- * trên từng thẻ để bật/tắt riêng bài đó. Lõi kiểm và báo bài nào không đổi được.
+ * Bài nháp (UX_GUIDE mục 5): hàng ngang, mặc định không chọn bài nào. Nút chính "Tự xếp lịch N bài" chỉ đếm bài
+ * hợp lệ (bài đã chọn, hoặc mọi bài nếu chưa chọn) và chuyển thẳng sang Lịch đăng. "Áp dụng thay đổi" (đổi nền tảng
+ * hàng loạt) là nút phụ, chỉ bật khi đã đổi gì đó. Bấm nhãn nền tảng trên từng hàng để bật/tắt riêng bài đó.
  */
-function DraftList({ drafts, onOpen, onChanged }: { drafts: Draft[]; onOpen: (d: Draft) => void; onChanged: (msg: string) => void }) {
+function DraftList({
+  drafts,
+  onOpen,
+  onChanged,
+  onSchedule,
+}: {
+  drafts: Draft[];
+  onOpen: (d: Draft) => void;
+  onChanged: (msg: string) => void;
+  onSchedule: (postIds: string[]) => void;
+}) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [bulk, setBulk] = useState<Platform[]>([...PLATFORMS]);
+  const [bulk, setBulk] = useState<Platform[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [onlyProblems, setOnlyProblems] = useState(false);
 
   if (drafts.length === 0) {
     return (
       <div className="rounded-card border border-line bg-surface p-5 text-mute">
-        Chưa có bài nháp. Bấm “Bài mới” hoặc nhập caption từ file Excel.
+        Chưa có bài nháp. Bấm <b>Đồng bộ ngay</b> ở Nguồn nội dung, hoặc bấm <b>Bài mới</b>.
       </div>
     );
   }
 
   const ids = drafts.map((d) => d.id);
-  const chosen = ids.filter((id) => picked.has(id));
+  const chosen = drafts.filter((d) => picked.has(d.id));
   const allPicked = chosen.length === drafts.length;
+  const scope = chosen.length > 0 ? chosen : drafts;
+  const ready = scope.filter(isReady);
+  const notReady = scope.length - ready.length;
+  // Nền tảng chung của các bài đang chọn: ô đánh dấu khi mọi bài đều có nền tảng đó.
+  const common = PLATFORMS.filter((p) => chosen.length > 0 && chosen.every((d) => d.platforms.includes(p)));
+  const target = bulk ?? common;
+  const dirty = bulk !== null && bulk.join(",") !== common.join(",");
+  const shown = onlyProblems ? drafts.filter((d) => !isReady(d)) : drafts;
 
   async function apply(target: string[], platforms: Platform[], label: string) {
     setBusy(true);
@@ -183,7 +225,7 @@ function DraftList({ drafts, onOpen, onChanged }: { drafts: Draft[]; onOpen: (d:
     try {
       const r = await api.composeSetPlatforms(target, platforms);
       if (r.errors.length) setError(`${r.errors.length} bài không đổi được: ${r.errors.slice(0, 3).join("; ")}`);
-      onChanged(`${label}: đã đổi ${r.updated} bài.`);
+      onChanged(`${label}: đã cập nhật ${r.updated} bài.`);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -197,101 +239,139 @@ function DraftList({ drafts, onOpen, onChanged }: { drafts: Draft[]; onOpen: (d:
       setError("Mỗi bài cần ít nhất một nền tảng.");
       return;
     }
-    void apply([d.id], next, `${PLATFORM_NAME[p]} ${d.platforms.includes(p) ? "tắt" : "bật"} cho ${d.video_file_name}`);
+    void apply([d.id], next, `${PLATFORM_NAME[p]} ${d.platforms.includes(p) ? "tắt" : "bật"} cho ${prettyName(d.video_file_name)}`);
+  }
+
+  function pick(next: Set<string>) {
+    setPicked(next);
+    setBulk(null);
   }
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
-        <label className="flex min-h-11 items-center gap-2 font-semibold">
-          <input
-            type="checkbox"
-            className="h-5 w-5"
-            checked={allPicked}
-            onChange={() => setPicked(allPicked ? new Set() : new Set(ids))}
-          />
-          {chosen.length > 0 ? `Đã chọn ${chosen.length}/${drafts.length} bài` : `Chọn tất cả (${drafts.length})`}
-        </label>
+      <div className="sticky top-0 z-10 mb-3 grid gap-2 rounded-card border border-line bg-surface p-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex min-h-11 items-center gap-2 font-semibold">
+            <input type="checkbox" className="h-5 w-5" checked={allPicked} onChange={() => pick(allPicked ? new Set() : new Set(ids))} />
+            {chosen.length}/{drafts.length} đã chọn
+          </label>
+          {!allPicked && (
+            <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => pick(new Set(ids))}>
+              Chọn tất cả {drafts.length}
+            </button>
+          )}
+          {chosen.length > 0 && (
+            <button className="min-h-11 px-2 underline" onClick={() => pick(new Set())}>
+              Bỏ chọn
+            </button>
+          )}
+          <span className="ml-auto flex flex-wrap items-center gap-2">
+            {notReady > 0 && (
+              <button
+                className="min-h-11 rounded-lg px-2 font-semibold text-warn underline"
+                onClick={() => setOnlyProblems(!onlyProblems)}
+                title="Xem các bài chưa đưa lên lịch được và lý do"
+              >
+                {onlyProblems ? "Hiện mọi bài" : `${notReady} bài chưa sẵn sàng`}
+              </button>
+            )}
+            <button
+              className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50"
+              disabled={busy || ready.length === 0}
+              onClick={() => onSchedule(ready.map((d) => d.id))}
+              title="Mở Lịch đăng, xem trước giờ đăng cho các bài này rồi mới đặt lịch"
+            >
+              Tự xếp lịch {ready.length} bài →
+            </button>
+          </span>
+        </div>
         {chosen.length > 0 && (
-          <>
+          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-2">
             <span className="text-mute">Đăng lên:</span>
             {PLATFORMS.map((p) => (
               <label key={p} className="flex min-h-11 items-center gap-1">
                 <input
                   type="checkbox"
                   className="h-5 w-5"
-                  checked={bulk.includes(p)}
-                  onChange={() => setBulk(bulk.includes(p) ? bulk.filter((x) => x !== p) : [...bulk, p])}
+                  checked={target.includes(p)}
+                  onChange={() => setBulk(target.includes(p) ? target.filter((x) => x !== p) : [...target, p])}
                 />
                 {PLATFORM_NAME[p]}
               </label>
             ))}
             <button
-              className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white disabled:opacity-50"
-              disabled={busy || bulk.length === 0}
-              onClick={() => void apply(chosen, bulk, `Nền tảng cho ${chosen.length} bài`).then(() => setPicked(new Set()))}
+              className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+              disabled={busy || !dirty || target.length === 0}
+              onClick={() =>
+                void apply(
+                  chosen.map((d) => d.id),
+                  target,
+                  `Nền tảng ${target.map((p) => SHORT[p]).join(", ")} cho ${chosen.length} bài`,
+                ).then(() => setBulk(null))
+              }
             >
-              Áp dụng cho {chosen.length} bài
+              Áp dụng thay đổi
             </button>
-            <button className="min-h-11 px-2 underline" onClick={() => setPicked(new Set())}>
-              Bỏ chọn
-            </button>
-          </>
+          </div>
         )}
-        <span className="basis-full text-mute">
-          Bấm nhãn nền tảng trên từng bài để bật/tắt riêng. Lên lịch hàng loạt ở Lịch đăng bài → Tự xếp lịch.
-        </span>
       </div>
       {error && (
         <p role="alert" className="mb-3 rounded-lg bg-bad-soft p-3 text-sm text-bad">
           {error}
         </p>
       )}
-      <ul className="grid gap-2 md:grid-cols-2" aria-label="Bài nháp">
-        {drafts.map((d) => (
-          <li key={d.id} className={`flex gap-2 rounded-card border p-3 ${picked.has(d.id) ? "border-brand bg-brand-soft" : "border-line bg-surface"}`}>
+      {onlyProblems && <p className="mb-2 text-sm text-mute">Đang hiện {shown.length} bài chưa sẵn sàng. Bấm Sửa để xem và sửa lỗi.</p>}
+      <ul className="grid min-w-0 grid-cols-1 gap-2" aria-label="Bài nháp">
+        {shown.map((d) => (
+          <li
+            key={d.id}
+            className={`flex min-w-0 flex-wrap items-center gap-3 rounded-card border p-3 ${picked.has(d.id) ? "border-brand bg-brand-soft/40" : "border-line bg-surface"}`}
+          >
             <input
               type="checkbox"
-              className="mt-1 h-5 w-5 flex-none"
+              className="h-5 w-5 flex-none"
               aria-label={`Chọn ${d.video_file_name}`}
               checked={picked.has(d.id)}
               onChange={() => {
                 const next = new Set(picked);
                 if (next.has(d.id)) next.delete(d.id);
                 else next.add(d.id);
-                setPicked(next);
+                pick(next);
               }}
             />
-            <div className="min-w-0 flex-1">
-              <button className="w-full text-left hover:underline" onClick={() => onOpen(d)}>
-                <div className="flex items-center gap-2">
-                  <span className="mr-auto truncate font-semibold" title={d.video_file_name}>{d.video_file_name ? prettyName(d.video_file_name) : "(không thấy video)"}</span>
-                  {issueSummary(d)}
-                </div>
-                <p className="mt-1 line-clamp-2 text-sm text-mute">{d.caption || "(chưa có caption)"}</p>
-              </button>
-              <div className="mt-2 flex flex-wrap items-center gap-1 text-xs">
-                {PLATFORMS.map((p) => {
-                  const on = d.platforms.includes(p);
-                  return (
-                    <button
-                      key={p}
-                      aria-pressed={on}
-                      title={`${on ? "Tắt" : "Bật"} ${PLATFORM_NAME[p]} cho bài này`}
-                      disabled={busy}
-                      className={`min-h-8 rounded-full border px-2 font-semibold ${on ? "border-brand bg-brand text-white" : "border-line text-mute line-through"}`}
-                      onClick={() => toggleOne(d, p)}
-                    >
-                      {SHORT[p]}
-                    </button>
-                  );
-                })}
-                <span className="ml-1 text-mute">
-                  {d.source === "excel" && "từ Excel"}
-                  {d.planned_at && ` · dự kiến ${shortTime(d.planned_at)}`}
-                </span>
-              </div>
-            </div>
+            <button className="min-w-0 flex-1 basis-60 text-left" onClick={() => onOpen(d)}>
+              <span className="block truncate font-semibold" title={d.video_file_name}>
+                {d.video_file_name ? prettyName(d.video_file_name) : "(không thấy video)"}
+              </span>
+              <span className="block truncate text-sm text-mute">{d.caption.split("\n")[0] || "(chưa có caption)"}</span>
+              <span className="block text-xs text-mute">
+                {d.source === "excel" ? "từ Excel" : "tạo tay"}
+                {d.planned_at && ` · giờ dự kiến ${shortTime(d.planned_at)}`}
+              </span>
+            </button>
+            <span className="flex flex-wrap gap-1 text-xs">
+              {PLATFORMS.map((p) => {
+                const on = d.platforms.includes(p);
+                return (
+                  <button
+                    key={p}
+                    aria-pressed={on}
+                    title={`${on ? "Tắt" : "Bật"} ${PLATFORM_NAME[p]} cho bài này`}
+                    disabled={busy}
+                    className={`min-h-8 rounded-full border px-2 font-semibold ${on ? "border-line bg-surface text-ink" : "border-dashed border-line text-mute line-through"}`}
+                    onClick={() => toggleOne(d, p)}
+                  >
+                    {SHORT[p]}
+                  </button>
+                );
+              })}
+            </span>
+            <span className="w-48 flex-none">
+              <StatusCell d={d} />
+            </span>
+            <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => onOpen(d)}>
+              Sửa
+            </button>
           </li>
         ))}
       </ul>

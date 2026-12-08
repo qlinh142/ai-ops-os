@@ -7,6 +7,7 @@ mod drive_cmds;
 mod hello;
 mod publishing;
 mod queue_cmds;
+mod relink_cmds;
 mod secrets;
 
 use std::path::PathBuf;
@@ -236,6 +237,9 @@ pub fn run() {
             drive_cmds::drive_stop,
             drive_cmds::drive_set_auto_retry,
             drive_cmds::drive_open_dir,
+            relink_cmds::relink_preview,
+            relink_cmds::relink_apply,
+            relink_cmds::videos_missing,
             commands::update_check_file,
             commands::update_install,
             queue_cmds::accounts_list,

@@ -195,12 +195,22 @@ export function Editor(props: {
         onChange={(e) => setInput((i) => ({ ...i, video_id: e.target.value }))}
       >
         {video && !shown.includes(video) && <option value={video.id}>{video.file_name}</option>}
+        {input.video_id !== "" && !video && (
+          <option value={input.video_id} disabled>
+            Chọn video…
+          </option>
+        )}
         {shown.map((v) => (
           <option key={v.id} value={v.id}>
             {v.file_name}
           </option>
         ))}
       </select>
+      {input.video_id !== "" && !video && (
+        <p role="alert" className="mt-1 text-sm text-bad">
+          Video cũ của bài không còn trên máy (đã chuyển, đổi tên hoặc xóa). Chọn lại video ở trên.
+        </p>
+      )}
       {video && <CompatBadges compat={video.compat} />}
 
       <label className="mt-4 block text-sm font-semibold" htmlFor="caption">
