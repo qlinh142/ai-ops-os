@@ -278,7 +278,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:60;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.19: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.20: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -291,7 +291,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.19 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.20 (demo)", limits_verified_on: "2026-12-06" };
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
       case "unlock_pin":
@@ -432,7 +432,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "calendar_range": return calRange(String(args.from), String(args.to));
       case "calendar_settings": return { slots: calSlots, youtube_privacy: calPrivacy };
       case "calendar_set_settings": calSlots = (args.slots as string[]).slice().sort(); calPrivacy = String(args.youtubePrivacy); return { slots: calSlots, youtube_privacy: calPrivacy };
-      case "calendar_plan": return calPlan(Boolean(args.fromTomorrow));
+      case "calendar_plan": { const only = args.postIds as string[] | null; const all = calPlan(Boolean(args.fromTomorrow)); return only ? all.filter((p) => only.includes(p.post_id)) : all; }
       case "calendar_apply": { let n = 0; const errors: string[] = []; for (const it of args.items as { post_id: string; at: string }[]) { try { demoSchedule(it.post_id, it.at); n++; } catch (e) { errors.push(String(e)); } } return { scheduled: n, errors }; }
       case "calendar_move_post": { let n = 0; for (const q of queue) if (q.post_id === args.postId && q.status === "scheduled") { q.scheduled_at = String(args.at); n++; } return n; }
       case "queue_list": return queue;

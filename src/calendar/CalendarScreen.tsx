@@ -65,14 +65,23 @@ type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "
 type Msg = { ok: boolean; text: string } | null;
 
 /** Màn Lịch: mỗi ngày một ô, bài xếp theo giờ đăng. Kéo bài sang ngày khác (giữ giờ); "+ Thêm" chọn bài nháp và giờ. */
-export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
+export function CalendarScreen({
+  onOpenCompose,
+  planIds = null,
+  onPlanConsumed = () => undefined,
+}: {
+  onOpenCompose: () => void;
+  /** Bài vừa chọn ở Nội dung (bàn giao): mở sẵn Tự xếp lịch và xem trước cho đúng các bài này. */
+  planIds?: string[] | null;
+  onPlanConsumed?: () => void;
+}) {
   const [start, setStart] = useState(() => monday(vnDay(Date.now())));
   const [weeks, setWeeks] = useState(1);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [message, setMessage] = useState<Msg>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState<number | null>(null); // ngày (giờ VN) đang thêm bài
-  const [showPlan, setShowPlan] = useState(false);
+  const [showPlan, setShowPlan] = useState(planIds !== null);
 
   const end = start + weeks * 7 * DAY;
   const reload = useCallback(
@@ -148,7 +157,10 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
         <h2 className="mr-auto text-xl font-bold">Lịch tuần</h2>
         <button
           className={`min-h-11 rounded-lg px-4 font-semibold ${showPlan ? "border border-line" : "bg-brand text-white"}`}
-          onClick={() => setShowPlan((v) => !v)}
+          onClick={() => {
+            if (showPlan) onPlanConsumed();
+            setShowPlan((v) => !v);
+          }}
         >
           {showPlan ? "Đóng Tự xếp lịch" : "Tự xếp lịch"}
         </button>
@@ -157,9 +169,11 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
       {showPlan && (
         <PlanPanel
           settings={settings}
+          only={planIds}
           onDone={async (text) => {
             setMessage({ ok: true, text });
             setShowPlan(false);
+            onPlanConsumed();
             await reload();
           }}
           onSettings={(s) => setLoad({ ...load, settings: s })}
@@ -743,7 +757,14 @@ function AddPanel(props: {
   );
 }
 
-function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Promise<void>; onSettings: (s: CalSettings) => void; onOpenCompose: () => void }) {
+function PlanPanel(props: {
+  settings: CalSettings;
+  /** Chỉ xếp các bài này (bàn giao từ Nội dung); null = mọi bài nháp. */
+  only: string[] | null;
+  onDone: (text: string) => Promise<void>;
+  onSettings: (s: CalSettings) => void;
+  onOpenCompose: () => void;
+}) {
   const [slots, setSlots] = useState<string[]>(props.settings.slots);
   const [newSlot, setNewSlot] = useState("08:00");
   const [skip, setSkip] = useState<Set<string>>(new Set());
@@ -776,7 +797,7 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
     setMsg(null);
     setBusy(true);
     try {
-      setPlan(await api.calendarPlan(fromTomorrow));
+      setPlan(await api.calendarPlan(fromTomorrow, props.only));
       setSkip(new Set());
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
@@ -795,6 +816,12 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
       setMsg({ ok: false, text: errorText(e) });
     }
   }
+
+  // Bàn giao từ Nội dung: xem trước ngay cho các bài vừa chọn, người dùng chỉ còn kiểm và bấm Đặt lịch.
+  useEffect(() => {
+    if (!props.only) return;
+    api.calendarPlan(false, props.only).then(setPlan, (e: unknown) => setMsg({ ok: false, text: errorText(e) }));
+  }, [props.only]);
 
   const placed = (plan ?? []).filter((p) => p.at !== null);
   const ok = placed.filter((p) => !skip.has(p.post_id));
@@ -816,7 +843,7 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
 
   return (
     <div className="mt-4 rounded-card border border-line bg-surface p-4 text-sm">
-      <p className="font-semibold">Tự xếp lịch</p>
+      <p className="font-semibold">Tự xếp lịch{props.only ? ` ${props.only.length} bài bạn vừa chọn ở Nội dung` : ""}</p>
       <p className="mt-1 text-mute">
         Phần mềm lấy bài nháp theo thứ tự trong file Excel, bài có cột Giờ đăng giữ giờ đó, bài khác lấp lần lượt vào các khung giờ còn trống. Xem trước rồi mới đặt lịch.
       </p>

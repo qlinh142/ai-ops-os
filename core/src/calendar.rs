@@ -405,6 +405,17 @@ fn problem(conn: &Connection, d: &compose::Draft) -> Result<Option<String>> {
 /// Bài có giờ dự kiến (cột Giờ đăng) còn ở tương lai giữ giờ đó; bài khác lấp ô giờ trống kế tiếp,
 /// bắt đầu từ hôm nay hoặc ngày mai. Không ghi gì vào DB.
 pub fn plan(conn: &Connection, now: OffsetDateTime, from_tomorrow: bool) -> Result<Vec<PlanItem>> {
+    plan_for(conn, now, from_tomorrow, None)
+}
+
+/// Như `plan`, chỉ xếp các bài nháp trong `only` (0.0.20: người dùng chọn bài ở Nội dung rồi bấm
+/// "Tự xếp lịch N bài"). `None` = mọi bài nháp.
+pub fn plan_for(
+    conn: &Connection,
+    now: OffsetDateTime,
+    from_tomorrow: bool,
+    only: Option<&[String]>,
+) -> Result<Vec<PlanItem>> {
     let s = settings(conn)?;
     let slots = slot_times(&s);
     if slots.is_empty() {
@@ -427,7 +438,10 @@ pub fn plan(conn: &Connection, now: OffsetDateTime, from_tomorrow: bool) -> Resu
         rows.collect::<rusqlite::Result<_>>()?
     };
     let mut drafts = Vec::new();
-    for id in ids {
+    for id in ids
+        .into_iter()
+        .filter(|id| only.is_none_or(|o| o.contains(id)))
+    {
         drafts.push(compose::get(conn, &id)?);
     }
     // Giờ dự kiến hợp lệ chiếm chỗ trước, để ô tự xếp không trùng với chúng.

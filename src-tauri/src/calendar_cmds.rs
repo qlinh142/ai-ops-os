@@ -54,9 +54,21 @@ pub fn calendar_set_settings(
 }
 
 #[tauri::command]
-pub fn calendar_plan(state: State<'_, AppState>, from_tomorrow: bool) -> CmdResult<Vec<PlanItem>> {
+pub fn calendar_plan(
+    state: State<'_, AppState>,
+    from_tomorrow: bool,
+    post_ids: Option<Vec<String>>,
+) -> CmdResult<Vec<PlanItem>> {
     require_unlocked(&state)?;
-    Ok(calendar::plan(&*lock(&state)?, now(), from_tomorrow)?)
+    if post_ids.as_ref().is_some_and(|ids| ids.len() > 1000) {
+        return Err(CommandError("Quá nhiều bài trong một lần xếp.".into()));
+    }
+    Ok(calendar::plan_for(
+        &*lock(&state)?,
+        now(),
+        from_tomorrow,
+        post_ids.as_deref(),
+    )?)
 }
 
 #[tauri::command]
