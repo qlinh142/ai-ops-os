@@ -117,6 +117,41 @@ pub fn source(conn: &Connection) -> Result<DriveSource> {
     })
 }
 
+/// Thư mục người dùng chọn cho video tải từ Drive; `None` = dùng thư mục mặc định.
+pub fn download_dir(conn: &Connection) -> Result<Option<String>> {
+    let dir: Option<String> = conn.query_row(
+        "SELECT drive_download_dir FROM settings WHERE id = 1",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(dir.filter(|d| !d.is_empty()))
+}
+
+/// Đổi thư mục tải về. Chuỗi rỗng = về mặc định. Thư mục phải là đường dẫn đầy đủ và đã có trên máy.
+/// Video đã tải ở thư mục cũ vẫn nằm trong kho; lần đồng bộ sau không tải lại (tìm theo mã Drive).
+pub fn set_download_dir(conn: &Connection, path: &str) -> Result<Option<String>> {
+    let path = path.trim();
+    let value = if path.is_empty() {
+        None
+    } else {
+        let p = Path::new(path);
+        if !p.is_absolute() {
+            return Err(CoreError::Invalid(
+                "cần đường dẫn đầy đủ tới thư mục".into(),
+            ));
+        }
+        if !p.is_dir() {
+            return Err(CoreError::NotFound(format!("thư mục {path}")));
+        }
+        Some(p.canonicalize()?.to_string_lossy().into_owned())
+    };
+    conn.execute(
+        "UPDATE settings SET drive_download_dir = ?1 WHERE id = 1",
+        [&value],
+    )?;
+    Ok(value)
+}
+
 /// Lưu link Sheet và link thư mục (để trống = bỏ). Chỉ nhận link Google hợp lệ.
 pub fn set_source(conn: &Connection, sheet_link: &str, folder_link: &str) -> Result<DriveSource> {
     let parse = |link: &str, what: &str| -> Result<Option<String>> {

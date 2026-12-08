@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 
 import { api, displayPath, errorText, shortTime, type DriveProgress, type DriveSyncReport, type DriveView } from "../lib/api";
@@ -69,6 +70,22 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
     }
+  }
+
+  async function setDir(path: string) {
+    setMessage(null);
+    try {
+      await api.driveSetDownloadDir(path);
+      setMessage({ ok: true, text: path ? "Đã đổi thư mục tải về. Video đã tải ở thư mục cũ vẫn dùng được, không tải lại." : "Đã về thư mục mặc định." });
+      load();
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) });
+    }
+  }
+
+  async function chooseDir() {
+    const picked = await open({ directory: true, multiple: false, title: "Chọn thư mục lưu video tải từ Drive" });
+    if (typeof picked === "string") await setDir(picked);
   }
 
   async function sync() {
@@ -169,7 +186,25 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
           {!view.sheet_id && !view.folder_id && !view.local_excel && !linksChanged && (
             <p className="text-mute">Chưa có file caption: dán link file caption, hoặc chọn file Excel trên máy ở mục “Caption từ Excel” bên trên. Video trên Drive phải để “Bất kỳ ai có đường liên kết”.</p>
           )}
-          <p className="break-all text-mute">Video tải về: {displayPath(view.download_dir)}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="mr-auto break-all text-mute">Video tải về: {displayPath(view.download_dir)}</p>
+            <button
+              className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+              disabled={busy || view.running}
+              onClick={() => void chooseDir()}
+            >
+              Đổi thư mục…
+            </button>
+            {view.custom_download_dir && (
+              <button
+                className="min-h-11 rounded-lg px-3 text-sm underline disabled:opacity-50"
+                disabled={busy || view.running}
+                onClick={() => void setDir("")}
+              >
+                Về mặc định
+              </button>
+            )}
+          </div>
         </div>
       )}
 

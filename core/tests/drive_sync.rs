@@ -426,3 +426,36 @@ fn nothing_to_sync_says_what_to_do() {
     let e = drive_sync::sync(&db, &FakeGoogle::default(), dir.path(), &mut |_| {}).unwrap_err();
     assert!(drive_sync::plain(&e).contains("chọn file Excel trên máy"));
 }
+
+#[test]
+fn download_dir_is_checked_and_resettable() {
+    let conn = common::mem();
+    assert_eq!(
+        drive_sync::download_dir(&conn).unwrap(),
+        None,
+        "mặc định chưa chọn"
+    );
+    assert!(
+        drive_sync::set_download_dir(&conn, "tuong-doi").is_err(),
+        "phải là đường dẫn đầy đủ"
+    );
+    let tmp = std::env::temp_dir().join(format!("cp-drive-dir-{}", std::process::id()));
+    assert!(
+        drive_sync::set_download_dir(&conn, &tmp.to_string_lossy()).is_err(),
+        "thư mục chưa có"
+    );
+    std::fs::create_dir_all(&tmp).unwrap();
+    let saved = drive_sync::set_download_dir(&conn, &tmp.to_string_lossy()).unwrap();
+    assert_eq!(
+        saved,
+        Some(tmp.canonicalize().unwrap().to_string_lossy().into_owned())
+    );
+    assert_eq!(drive_sync::download_dir(&conn).unwrap(), saved);
+    assert_eq!(drive_sync::set_download_dir(&conn, "  ").unwrap(), None);
+    assert_eq!(
+        drive_sync::download_dir(&conn).unwrap(),
+        None,
+        "chuỗi rỗng về mặc định"
+    );
+    std::fs::remove_dir_all(&tmp).unwrap();
+}

@@ -27,6 +27,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0006_calendar",
         include_str!("../migrations/0006_calendar.sql"),
     ),
+    (
+        "0007_drive_dir",
+        include_str!("../migrations/0007_drive_dir.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

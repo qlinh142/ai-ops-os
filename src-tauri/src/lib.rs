@@ -225,6 +225,7 @@ pub fn run() {
             drive_cmds::drive_get,
             drive_cmds::drive_set_api_key,
             drive_cmds::drive_set_source,
+            drive_cmds::drive_set_download_dir,
             drive_cmds::drive_progress,
             drive_cmds::drive_sync,
             commands::update_check_file,

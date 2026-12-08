@@ -38,6 +38,7 @@ export type DriveView = {
   has_api_key: boolean;
   running: boolean;
   download_dir: string;
+  custom_download_dir: boolean;
 };
 export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video"; file_name: string; index: number; total: number; bytes: number; size: number };
 export type CalTarget = { target_id: string; platform: Platform; status: TargetStatus; external_url: string | null };
@@ -104,6 +105,7 @@ export const api = {
   driveGet: () => invoke<DriveView>("drive_get"),
   driveSetApiKey: (key: string) => invoke<null>("drive_set_api_key", { key }),
   driveSetSource: (sheetLink: string, folderLink: string) => invoke<unknown>("drive_set_source", { sheetLink, folderLink }),
+  driveSetDownloadDir: (path: string) => invoke<null>("drive_set_download_dir", { path }),
   driveProgress: () => invoke<DriveProgress | null>("drive_progress"),
   driveSync: () => invoke<DriveSyncReport>("drive_sync"),
   backups: () => invoke<BackupFile[]>("backup_list"),

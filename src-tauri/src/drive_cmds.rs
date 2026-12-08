@@ -20,9 +20,22 @@ pub struct DriveView {
     running: bool,
     /// Thư mục trên máy chứa video tải về.
     download_dir: String,
+    /// Người dùng đã tự chọn thư mục (không phải mặc định).
+    custom_download_dir: bool,
 }
 
-fn download_dir(app: &tauri::AppHandle, state: &AppState) -> std::path::PathBuf {
+/// Thư mục chứa video tải về: thư mục người dùng chọn, nếu không thì Videos\Content Publisher - Drive.
+fn download_dir(
+    app: &tauri::AppHandle,
+    state: &State<'_, AppState>,
+) -> CmdResult<std::path::PathBuf> {
+    if let Some(dir) = drive_sync::download_dir(&*lock(state)?)? {
+        return Ok(dir.into());
+    }
+    Ok(default_download_dir(app, state))
+}
+
+fn default_download_dir(app: &tauri::AppHandle, state: &AppState) -> std::path::PathBuf {
     app.path()
         .video_dir()
         .map(|d| d.join("Content Publisher - Drive"))
@@ -37,8 +50,25 @@ pub fn drive_get(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult
         source,
         has_api_key: state.secrets.get(API_KEY_SECRET)?.is_some(),
         running: state.drive_running.load(Ordering::SeqCst),
-        download_dir: download_dir(&app, &state).to_string_lossy().into_owned(),
+        download_dir: download_dir(&app, &state)?.to_string_lossy().into_owned(),
+        custom_download_dir: drive_sync::download_dir(&*lock(&state)?)?.is_some(),
     })
+}
+
+/// Đổi thư mục chứa video tải từ Drive. Chuỗi rỗng = về mặc định. Không đổi khi đang đồng bộ.
+#[tauri::command]
+pub fn drive_set_download_dir(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    if path.len() > 1024 {
+        return Err(CommandError("Đường dẫn quá dài.".into()));
+    }
+    if state.drive_running.load(Ordering::SeqCst) {
+        return Err(CommandError(
+            "Đang đồng bộ, chờ lần này xong rồi đổi thư mục.".into(),
+        ));
+    }
+    drive_sync::set_download_dir(&*lock(&state)?, &path)?;
+    Ok(())
 }
 
 /// Khóa API Google: 20–200 ký tự chữ, số, `-`, `_`. Chuỗi rỗng thì xóa khóa.
@@ -102,12 +132,12 @@ pub async fn drive_sync(
     let api_key = state.secrets.get(API_KEY_SECRET)?.ok_or_else(|| {
         CommandError("Chưa có khóa API Google. Dán khóa ở mục Google Drive trước.".into())
     })?;
+    let dest = download_dir(&app, &state)?;
     if state.drive_running.swap(true, Ordering::SeqCst) {
         return Err(CommandError("Đang đồng bộ, chờ lần này xong.".into()));
     }
     let db = state.db.clone();
     let progress = state.drive_progress.clone();
-    let dest = download_dir(&app, &state);
     let result = tauri::async_runtime::spawn_blocking(move || {
         let api = drive_sync::Google { api_key };
         drive_sync::sync(&db, &api, &dest, &mut |p| {

@@ -69,6 +69,7 @@ type DraftInput = Pick<Draft, "video_id" | "caption" | "youtube_title" | "platfo
 let drafts: Draft[] = [];
 let excelPath: string | null = null;
 let driveKey = false;
+let driveDir: string | null = null;
 let driveSheet: string | null = null;
 let driveFolder: string | null = null;
 let driveReport: unknown = null;
@@ -249,7 +250,8 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "excel_source": return { path: excelPath, last_report: excelReport };
       case "excel_choose": if (videos.length === 0) throw "Kho video đang trống, thêm thư mục video trước."; return demoImport(String(args.path));
       case "excel_reimport": if (!excelPath) throw "Chưa chọn file Excel."; return demoImport(excelPath);
-      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: null, has_api_key: driveKey, running: false, download_dir: "C:\\Users\\ban\\Videos\\Content Publisher - Drive" };
+      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: null, has_api_key: driveKey, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null };
+      case "drive_set_download_dir": driveDir = String(args.path ?? "") || null; return null;
       case "drive_set_api_key": driveKey = String(args.key).trim() !== ""; return null;
       case "drive_set_source": {
         const s = String(args.sheetLink).trim();
