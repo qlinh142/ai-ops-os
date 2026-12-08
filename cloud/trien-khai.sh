@@ -12,24 +12,45 @@ gcloud config set project "$PROJECT" >/dev/null
 gcloud services enable cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com secretmanager.googleapis.com iamcredentials.googleapis.com \
   firebasestorage.googleapis.com storage.googleapis.com
+# Project mới: Cloud Build chạy bằng tài khoản dịch vụ Compute mặc định, cần quyền build (nếu thiếu, triển khai báo lỗi build-service-account).
+NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
+gcloud projects add-iam-policy-binding "$PROJECT" --condition=None --quiet \
+  --member="serviceAccount:${NUM}-compute@developer.gserviceaccount.com" \
+  --role=roles/cloudbuild.builds.builder >/dev/null
 
 echo "== 2. Thông tin Meta App (không bí mật). Nền tảng chưa dùng thì bấm Enter để bỏ trống."
 read -rp "INSTAGRAM_APP_ID (Instagram app ID, mục Instagram > API setup with Instagram login): " INSTAGRAM_APP_ID
 read -rp "THREADS_APP_ID (Threads App ID trong mục Threads của Meta App): " THREADS_APP_ID
-read -rp "META_APP_ID (App ID của Meta App, chỉ cần khi kết nối Facebook): " META_APP_ID
+read -rp "META_APP_ID (App ID chính của Meta App, dùng cho Facebook và Instagram Unified login): " META_APP_ID
 EXCHANGE_URL="https://${REGION}-${PROJECT}.cloudfunctions.net/doima"
 printf 'META_APP_ID=%s\nINSTAGRAM_APP_ID=%s\nTHREADS_APP_ID=%s\nEXCHANGE_URL=%s\n' \
   "$META_APP_ID" "$INSTAGRAM_APP_ID" "$THREADS_APP_ID" "$EXCHANGE_URL" > functions/.env
 
 echo "== 3. Khóa bí mật (dán khi được hỏi, màn hình không hiện ký tự)"
 # Nền tảng bỏ trống: đặt khóa là "-" (hàm hiểu là chưa thiết lập), để triển khai không đòi khóa.
+# Khóa đã lưu từ lần chạy trước thì bấm Enter để giữ. Chỉ in số ký tự để kiểm tra, không in khóa.
 secret() {
-  if [ -n "$2" ]; then
-    echo "Dán $1:"
-    npx -y firebase-tools@15 functions:secrets:set "$1" --project "$PROJECT"
-  else
+  if [ -z "$2" ]; then
     printf -- '-' | npx -y firebase-tools@15 functions:secrets:set "$1" --project "$PROJECT" --data-file=- >/dev/null
+    return
   fi
+  local old v
+  old=$(gcloud secrets versions access latest --secret="$1" 2>/dev/null || true)
+  while true; do
+    if [ -n "$old" ] && [ "$old" != "-" ]; then
+      read -rsp "Dán $1 rồi Enter (bỏ trống = giữ khóa đã lưu, ${#old} ký tự): " v; echo
+      [ -z "$v" ] && { echo "  Giữ khóa cũ."; return; }
+    else
+      read -rsp "Dán $1 rồi Enter (màn hình không hiện ký tự): " v; echo
+      [ -z "$v" ] && { echo "  Chưa nhận được gì, dán lại (chuột phải > Paste hoặc Ctrl+Shift+V)."; continue; }
+    fi
+    if [ "${#v}" -ne 32 ]; then
+      read -rp "  Nhận ${#v} ký tự, khóa Meta thường dài 32. Vẫn dùng? (y/N): " ok
+      [ "$ok" = "y" ] || continue
+    fi
+    printf '%s' "$v" | npx -y firebase-tools@15 functions:secrets:set "$1" --project "$PROJECT" --data-file=- >/dev/null
+    echo "  Đã lưu $1 (${#v} ký tự)."; return
+  done
 }
 secret INSTAGRAM_APP_SECRET "$INSTAGRAM_APP_ID"
 secret THREADS_APP_SECRET "$THREADS_APP_ID"

@@ -161,7 +161,9 @@ export const doima = onRequest(
         contentType: "video/mp4",
       });
       const [videoUrl] = await file.getSignedUrl({ version: "v4", action: "read", expires: Date.now() + 3 * 60 * 60 * 1000 });
-      res.json({ upload_url: uploadUrl, video_url: videoUrl });
+      // Phần mềm xóa ngay khi nền tảng đã nhận xong video; quy tắc tự xóa sau 1 ngày vẫn dọn nếu lỡ.
+      const [deleteUrl] = await file.getSignedUrl({ version: "v4", action: "delete", expires: Date.now() + 3 * 60 * 60 * 1000 });
+      res.json({ upload_url: uploadUrl, video_url: videoUrl, delete_url: deleteUrl });
       return;
     }
 
