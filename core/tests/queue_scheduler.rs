@@ -26,7 +26,7 @@ fn video(conn: &Connection) -> String {
     let id = ai_ops_core::db::new_id();
     conn.execute(
         "INSERT INTO videos (id, folder_id, source_path, file_name, size_bytes, duration_ms, width, height, source_modified_at, first_seen_at, last_seen_at)
-         VALUES (?1, ?2, ?3, 'a.mp4', 1000000, 30000, 1080, 1920, ?4, ?4, ?4)",
+         VALUES (?1, ?2, ?3, 'a.mp4', 1000000 + (SELECT COUNT(*) FROM videos), 30000, 1080, 1920, ?4, ?4, ?4)",
         rusqlite::params![id, folder, format!("/v/{id}.mp4"), now],
     )
     .unwrap();

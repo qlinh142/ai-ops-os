@@ -9,7 +9,7 @@ type State = { kind: "loading" } | { kind: "error"; message: string } | { kind: 
  * P-014 Nhập caption từ Excel: chọn file theo mẫu, phần mềm tự nhập lại khi file đổi (lõi kiểm mỗi 10 phút).
  * Mọi việc đọc file, khớp tên video, đổi giờ đều ở lõi; ở đây chỉ hiển thị báo cáo lõi trả về.
  */
-export function ExcelPanel({ onImported }: { onImported: () => void }) {
+export function ExcelPanel({ onImported, refresh = 0 }: { onImported: () => void; refresh?: number }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -21,7 +21,7 @@ export function ExcelPanel({ onImported }: { onImported: () => void }) {
     );
   }
 
-  useEffect(load, []);
+  useEffect(load, [refresh]);
 
   async function run(task: () => Promise<ImportReport>) {
     setBusy(true);
@@ -50,7 +50,9 @@ export function ExcelPanel({ onImported }: { onImported: () => void }) {
   async function template() {
     setMessage(null);
     try {
-      const path = await api.excelSaveTemplate();
+      const dir = await open({ directory: true, multiple: false, title: "Chọn thư mục lưu file mẫu" });
+      if (typeof dir !== "string") return;
+      const path = await api.excelSaveTemplate(dir);
       setMessage({ ok: true, text: `Đã lưu file mẫu: ${path}` });
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
@@ -94,6 +96,17 @@ export function ExcelPanel({ onImported }: { onImported: () => void }) {
           {displayPath(path)}
         </p>
       )}
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer font-semibold text-brand">Quy tắc để không đăng trùng</summary>
+        <ol className="mt-1 list-decimal space-y-1 pl-5 text-mute">
+          <li>
+            <b>Bắt buộc:</b> luôn điền cột Link video (link Google Drive). Phần mềm khớp theo link, tên file đặt thế nào cũng không lỗi và không gây đăng trùng.
+          </li>
+          <li>Mỗi video chỉ một dòng. Muốn đăng lại video cũ thì tạo bài tay ở Nội dung.</li>
+          <li>Giữ nguyên dòng video đã đăng. Phần mềm bỏ qua video đã lên lịch hoặc đã đăng, kể cả bản đổi tên, chuyển thư mục hay chép thêm.</li>
+          <li>Caption mỗi dòng viết khác nhau, nhất là dòng đầu. Phần mềm cảnh báo caption giống hệt dòng khác hoặc bài đã đăng.</li>
+        </ol>
+      </details>
       {busy && <p className="mt-2 text-sm text-mute">Đang nhập…</p>}
       {message && (
         <p role={message.ok ? "status" : "alert"} className={message.ok ? "mt-2 text-sm text-ok" : "mt-2 text-sm text-bad"}>
@@ -106,35 +119,47 @@ export function ExcelPanel({ onImported }: { onImported: () => void }) {
 }
 
 function summary(r: ImportReport): string {
-  return `Đã nhập ${r.rows} dòng: ${r.created} bài mới, ${r.updated} bài cập nhật, ${r.unchanged} không đổi.`;
+  const parts = [`${r.created} bài mới`];
+  if (r.updated > 0) parts.push(`${r.updated} bài cập nhật`);
+  if (r.unchanged > 0) parts.push(`${r.unchanged} không đổi`);
+  if (r.already_posted) parts.push(`${r.already_posted} bỏ qua vì video đã lên lịch hoặc đã đăng (chống đăng trùng)`);
+  return `Đọc ${r.rows} dòng: ${parts.join(", ")}.`;
 }
 
-export function ReportView({ report }: { report: ImportReport }) {
+/** Báo cáo nhập gọn: một dòng tóm tắt, chi tiết từng dòng gập lại để màn hình không rối. */
+export function ReportView({ report, title = true }: { report: ImportReport; title?: boolean }) {
+  const missing = report.missing_videos;
+  const issues = missing.length + report.notes.length;
   return (
     <div className="mt-3 text-sm">
       <p className="text-mute">
-        Lần nhập gần nhất {shortTime(report.imported_at)} ({report.file_name}). {summary(report)}
+        {title && <>Lần nhập gần nhất {shortTime(report.imported_at)} ({report.file_name}). </>}
+        {summary(report)}
+        {missing.length > 0 && <> {missing.length} dòng chưa có video trên máy.</>}
       </p>
-      {report.missing_videos.length > 0 && (
-        <div className="mt-2 rounded-lg bg-warn-soft p-3">
-          <p className="font-semibold">Không tìm thấy {report.missing_videos.length} video trong Thư mục video:</p>
-          <ul className="mt-1 list-disc pl-5">
-            {report.missing_videos.slice(0, 10).map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
-          {report.missing_videos.length > 10 && <p className="mt-1">…và {report.missing_videos.length - 10} video khác.</p>}
-          <p className="mt-1">Kiểm tra tên trong cột Tên video, hoặc quét lại ở tab Thư mục video.</p>
-        </div>
-      )}
-      {report.notes.length > 0 && (
-        <ul className="mt-2 list-disc pl-5 text-mute">
-          {report.notes.slice(0, 10).map((n) => (
-            <li key={`${n.row}-${n.message}`}>
-              Dòng {n.row}: {n.message}
-            </li>
-          ))}
-        </ul>
+      {issues > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-mute underline">Xem {issues} dòng cần kiểm tra</summary>
+          {missing.length > 0 && (
+            <div className="mt-2">
+              <p className="font-semibold">Chưa có video (chưa tải về, hoặc tên trong Excel khác tên file):</p>
+              <ul className="mt-1 list-disc pl-5">
+                {missing.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {report.notes.length > 0 && (
+            <ul className="mt-2 list-disc pl-5 text-mute">
+              {report.notes.map((n) => (
+                <li key={`${n.row}-${n.message}`}>
+                  Dòng {n.row}: {n.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
       )}
     </div>
   );

@@ -29,6 +29,54 @@ pub fn check_time(at: &str, now: OffsetDateTime) -> Result<String> {
     Ok(to_iso(t.max(now)))
 }
 
+/// Hai dòng video `v` và `me` là cùng một nội dung: cùng dòng, hoặc cùng dung lượng và cùng thời lượng
+/// (file đổi tên, chuyển thư mục, chép thêm bản, tải lại từ Drive). Hai video khác nhau trùng đúng từng byte
+/// dung lượng và thời lượng gần như không xảy ra.
+pub(crate) const SAME_CONTENT: &str = "(v.id = me.id OR (v.size_bytes = me.size_bytes
+     AND (v.duration_ms IS NULL OR me.duration_ms IS NULL OR v.duration_ms = me.duration_ms)))";
+
+/// Chống đăng trùng: video này (hoặc bản chép, đổi tên của nó) đã có bài khác chờ đăng, đang đăng, đã đăng hoặc cần xem lại trên nền tảng `p`?
+/// Trả về trạng thái tìm thấy. Target `failed` không tính (chắc chắn chưa lên mạng xã hội, đăng lại được).
+pub fn duplicate_on(
+    conn: &Connection,
+    video_id: &str,
+    p: Platform,
+    except_post: Option<&str>,
+) -> Result<Option<Status>> {
+    use rusqlite::OptionalExtension;
+    let s: Option<String> = conn
+        .query_row(
+            &format!(
+                "SELECT t.status FROM post_targets t JOIN posts p ON p.id = t.post_id
+                 JOIN videos v ON v.id = p.video_id JOIN videos me ON me.id = ?1
+                 WHERE {SAME_CONTENT} AND t.platform = ?2 AND p.id <> ?3
+                   AND t.status IN ('scheduled', 'publishing', 'published', 'needs_review')
+             ORDER BY CASE t.status WHEN 'published' THEN 0 WHEN 'publishing' THEN 1
+                          WHEN 'needs_review' THEN 2 ELSE 3 END
+                 LIMIT 1"
+            ),
+            (video_id, p.as_str(), except_post.unwrap_or("")),
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(s.as_deref().and_then(Status::parse))
+}
+
+/// Câu báo trùng dùng chung cho đặt lịch, Tự xếp lịch và nhập Excel.
+pub fn duplicate_message(p: Platform, s: Status) -> String {
+    let what = match s {
+        Status::Published => "đã đăng",
+        Status::Publishing => "đang đăng",
+        Status::NeedsReview => "có bài cần xem lại",
+        _ => "đã có lịch đăng",
+    };
+    format!(
+        "Video này {what} trên {} ở bài khác. Bỏ {} khỏi bài này hoặc hủy bài cũ để tránh đăng trùng",
+        p.label(),
+        p.label()
+    )
+}
+
 /// Đặt lịch một bài nháp lên mọi nền tảng đã chọn. `at = None` là đăng ngay.
 pub fn schedule(
     conn: &mut Connection,
@@ -49,6 +97,11 @@ pub fn schedule(
         Some(a) => check_time(a, now)?,
         None => to_iso(now),
     };
+    for &p in &draft.platforms {
+        if let Some(st) = duplicate_on(conn, &draft.video_id, p, Some(post_id))? {
+            return Err(CoreError::Invalid(duplicate_message(p, st)));
+        }
+    }
     let mut accs = Vec::new();
     for &p in &draft.platforms {
         let acc = accounts::enabled_for(conn, p)?

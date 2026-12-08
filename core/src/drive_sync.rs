@@ -30,7 +30,15 @@ pub trait DriveApi {
         dest: &Path,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<()>;
+    /// Chờ trước khi thử lại khi Google giới hạn. Bản giả trong test không chờ thật.
+    fn pause(&self, secs: u64) {
+        std::thread::sleep(std::time::Duration::from_secs(secs));
+    }
 }
+
+/// Google giới hạn số lần gọi: chờ lần lượt các khoảng này rồi thử lại cùng video. Hết lượt thì
+/// dừng tải các video còn lại (gọi tiếp chỉ làm Google chặn lâu hơn); lần đồng bộ sau tải tiếp.
+const RATE_LIMIT_WAITS: [u64; 3] = [20, 60, 120];
 
 /// Bản thật: khóa API lấy từ kho bí mật, không lưu ở đây lâu hơn một lần đồng bộ.
 pub struct Google {
@@ -70,6 +78,9 @@ pub struct SyncReport {
     pub downloaded: Vec<String>,
     /// Video không tải được, kèm lý do.
     pub download_errors: Vec<String>,
+    /// Google giới hạn số lần gọi nên dừng giữa chừng: còn bấy nhiêu video chưa tải, đồng bộ lại sau.
+    #[serde(default)]
+    pub paused: Option<usize>,
     pub import: ImportReport,
 }
 
@@ -115,6 +126,41 @@ pub fn source(conn: &Connection) -> Result<DriveSource> {
                 .unwrap_or(p)
         }),
     })
+}
+
+/// Thư mục người dùng chọn cho video tải từ Drive; `None` = dùng thư mục mặc định.
+pub fn download_dir(conn: &Connection) -> Result<Option<String>> {
+    let dir: Option<String> = conn.query_row(
+        "SELECT drive_download_dir FROM settings WHERE id = 1",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(dir.filter(|d| !d.is_empty()))
+}
+
+/// Đổi thư mục tải về. Chuỗi rỗng = về mặc định. Thư mục phải là đường dẫn đầy đủ và đã có trên máy.
+/// Video đã tải ở thư mục cũ vẫn nằm trong kho; lần đồng bộ sau không tải lại (tìm theo mã Drive).
+pub fn set_download_dir(conn: &Connection, path: &str) -> Result<Option<String>> {
+    let path = path.trim();
+    let value = if path.is_empty() {
+        None
+    } else {
+        let p = Path::new(path);
+        if !p.is_absolute() {
+            return Err(CoreError::Invalid(
+                "cần đường dẫn đầy đủ tới thư mục".into(),
+            ));
+        }
+        if !p.is_dir() {
+            return Err(CoreError::NotFound(format!("thư mục {path}")));
+        }
+        Some(p.canonicalize()?.to_string_lossy().into_owned())
+    };
+    conn.execute(
+        "UPDATE settings SET drive_download_dir = ?1 WHERE id = 1",
+        [&value],
+    )?;
+    Ok(value)
 }
 
 /// Lưu link Sheet và link thư mục (để trống = bỏ). Chỉ nhận link Google hợp lệ.
@@ -346,7 +392,11 @@ pub fn sync_file(
         }
         None => Vec::new(),
     };
-    fetch_and_import(db, api, dest_dir, &file_name, &[grid], listing, on_progress)
+    let report = fetch_and_import(db, api, dest_dir, &file_name, &[grid], listing, on_progress)?;
+    // Cùng file với mục "Caption từ Excel": cập nhật báo cáo ở đó, để khung Excel không còn báo cũ
+    // ("không tìm thấy video") sau khi video đã tải về.
+    excel::save_result(&lock(db), path, &report.import)?;
+    Ok(report)
 }
 
 fn fetch_and_import(
@@ -374,6 +424,9 @@ fn fetch_and_import(
         .collect();
     let wanted = excel::wanted(grids);
     let folder = library::add_folder(&lock(db), &dest_dir.to_string_lossy())?;
+    // Quét thư mục trước khi tính video thiếu: video đã có sẵn ở đây (lần trước dừng giữa chừng, hoặc
+    // người dùng chuyển file từ thư mục cũ sang) được nhận theo mã Drive trong tên file, không tải lại.
+    library::scan(&mut lock(db), &folder.id)?;
 
     // Xác định video cần tải (chưa có trong kho).
     let mut to_fetch: Vec<DriveFile> = Vec::new();
@@ -422,20 +475,39 @@ fn fetch_and_import(
         if dest.exists() {
             continue; // đã tải ở lần trước, chỉ chưa quét
         }
-        let name = file.name.clone();
-        let mut step = |bytes: u64, size: u64| {
-            on_progress(SyncProgress {
-                stage: "tai_video",
-                file_name: name.clone(),
-                index: i + 1,
-                total,
-                bytes,
-                size,
-            })
+        let size = file.size_bytes().unwrap_or(0);
+        let tick = |stage: &'static str, bytes: u64, size: u64| SyncProgress {
+            stage,
+            file_name: file.name.clone(),
+            index: i + 1,
+            total,
+            bytes,
+            size,
         };
-        step(0, file.size_bytes().unwrap_or(0));
-        match api.download(file, &dest, &mut step) {
+        on_progress(tick("tai_video", 0, size));
+        let mut waits = RATE_LIMIT_WAITS.iter();
+        let outcome = loop {
+            let got = api.download(file, &dest, &mut |b, s| {
+                on_progress(tick("tai_video", b, s))
+            });
+            match got {
+                Err(e) if gdrive::is_rate_limited(&e) => match waits.next() {
+                    Some(&secs) => {
+                        // `bytes` mang số giây chờ để giao diện hiện "chờ … giây".
+                        on_progress(tick("cho_google", secs, 0));
+                        api.pause(secs);
+                    }
+                    None => break Err(e),
+                },
+                other => break other,
+            }
+        };
+        match outcome {
             Ok(()) => report.downloaded.push(file.name.clone()),
+            Err(e) if gdrive::is_rate_limited(&e) => {
+                report.paused = Some(total - i);
+                break;
+            }
             Err(e) => err(&mut report, format!("{}: {}", file.name, plain(&e))),
         }
     }

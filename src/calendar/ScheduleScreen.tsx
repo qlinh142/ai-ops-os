@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { HistoryScreen } from "../history/HistoryScreen";
 import { QueueScreen } from "../queue/QueueScreen";
 import { api } from "../lib/api";
 import { CalendarScreen } from "./CalendarScreen";
 
-type Tab = "week" | "list";
+type Tab = "week" | "list" | "history";
 
 /**
  * Màn Lịch (gộp Lịch và Hàng đợi, 08/12): tab Lịch tuần để xem, xếp và kéo đổi giờ; tab Danh sách gồm mọi bài
- * đã lên lịch, bài cần xử lý (lỡ giờ khi máy tắt, lỗi, cần kiểm tra) và nút Tạm dừng.
+ * đã lên lịch, bài cần xử lý (lỡ giờ khi máy tắt, lỗi, cần kiểm tra) và nút Tạm dừng; tab Lịch sử đăng tra mọi bài đã đăng.
  */
 export function ScheduleScreen({ onOpenContent }: { onOpenContent: () => void }) {
   const [tab, setTab] = useState<Tab>("week");
@@ -35,6 +36,7 @@ export function ScheduleScreen({ onOpenContent }: { onOpenContent: () => void })
   const tabs: { id: Tab; label: string }[] = [
     { id: "week", label: "Lịch tuần" },
     { id: "list", label: attention > 0 ? `Danh sách · ${attention} cần xử lý` : "Danh sách" },
+    { id: "history", label: "Lịch sử đăng" },
   ];
   return (
     <section>
@@ -66,7 +68,9 @@ export function ScheduleScreen({ onOpenContent }: { onOpenContent: () => void })
         ))}
       </div>
       <div className="mt-4" role="tabpanel">
-        {tab === "week" ? <CalendarScreen onOpenCompose={onOpenContent} /> : <QueueScreen onOpenCompose={onOpenContent} />}
+        {tab === "week" && <CalendarScreen onOpenCompose={onOpenContent} />}
+        {tab === "list" && <QueueScreen onOpenCompose={onOpenContent} />}
+        {tab === "history" && <HistoryScreen />}
       </div>
     </section>
   );

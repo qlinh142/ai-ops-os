@@ -23,7 +23,7 @@ fn video(conn: &Connection, name: &str) -> String {
     let id = ai_ops_core::db::new_id();
     conn.execute(
         "INSERT INTO videos (id, folder_id, source_path, file_name, size_bytes, duration_ms, width, height, source_modified_at, first_seen_at, last_seen_at)
-         VALUES (?1, ?2, ?3, ?4, 1000000, 30000, 1080, 1920, ?5, ?5, ?5)",
+         VALUES (?1, ?2, ?3, ?4, 1000000 + (SELECT COUNT(*) FROM videos), 30000, 1080, 1920, ?5, ?5, ?5)",
         rusqlite::params![id, folder, format!("/v/{id}.mp4"), name, now],
     )
     .unwrap();
@@ -114,7 +114,10 @@ fn plan_fills_free_slots_in_row_order_and_apply_schedules() {
     assert_eq!(at(&a).at.as_deref(), Some("2026-12-08T05:00:00Z"));
     assert!(at(&b).planned);
     assert_eq!(at(&b).at.as_deref(), Some("2026-12-08T12:00:00Z"));
-    assert_eq!(at(&c).problem.as_deref(), Some("Chưa kết nối Facebook"));
+    assert_eq!(
+        at(&c).problem.as_deref(),
+        Some("Chưa kết nối Facebook: kết nối ở Tài khoản, hoặc bỏ Facebook khỏi bài ở Nội dung")
+    );
     assert_eq!(at(&c).at, None);
     assert_eq!(
         at(&d).at.as_deref(),
@@ -257,4 +260,99 @@ fn edit_scheduled_post_content_and_time() {
         ),
         Err(CoreError::Invalid(_))
     ));
+}
+
+#[test]
+fn same_video_cannot_be_scheduled_twice_on_same_platform() {
+    let mut conn = common::mem();
+    connect(&conn, Platform::Youtube);
+    connect(&conn, Platform::Threads);
+    let a = draft(&conn, "A.mp4", &[Platform::Youtube], None);
+    let video_id = compose::get(&conn, &a).unwrap().video_id;
+    // Bài thứ hai cùng video (ví dụ nhập lại Excel bản cũ hoặc soạn tay).
+    let b = compose::create(
+        &conn,
+        &DraftInput {
+            video_id: video_id.clone(),
+            caption: "Lần hai\n#noel".into(),
+            youtube_title: None,
+            platforms: vec![Platform::Youtube, Platform::Threads],
+            planned_at: None,
+        },
+        "manual",
+    )
+    .unwrap()
+    .id;
+    ai_ops_core::queue::schedule(
+        &mut conn,
+        &a,
+        Some("2026-12-09T02:00:00Z"),
+        Some("public"),
+        NOW,
+    )
+    .unwrap();
+
+    let err = ai_ops_core::queue::schedule(
+        &mut conn,
+        &b,
+        Some("2026-12-10T02:00:00Z"),
+        Some("public"),
+        NOW,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("trùng"), "{err}");
+    let plan = calendar::plan(&conn, NOW, false).unwrap();
+    let item = plan.iter().find(|i| i.post_id == b).unwrap();
+    assert!(
+        item.problem.as_deref().unwrap_or("").contains("YouTube"),
+        "{item:?}"
+    );
+    assert!(item.at.is_none());
+
+    // Bỏ YouTube khỏi bài hai thì đăng Threads được (nền tảng khác không trùng).
+    let mut input = DraftInput {
+        video_id,
+        caption: "Lần hai\n#noel".into(),
+        youtube_title: None,
+        platforms: vec![Platform::Threads],
+        planned_at: None,
+    };
+    compose::update(&conn, &b, &input).unwrap();
+    ai_ops_core::queue::schedule(&mut conn, &b, Some("2026-12-10T02:00:00Z"), None, NOW).unwrap();
+
+    // Sửa bài đã lên lịch (rút lịch rồi đặt lại chính nó) không bị coi là trùng với chính nó.
+    input.caption = "Lần hai sửa\n#noel".into();
+    calendar::edit_scheduled(&mut conn, &b, &input, "2026-12-11T02:00:00Z", None, NOW).unwrap();
+}
+
+#[test]
+fn renamed_or_copied_video_counts_as_same_content() {
+    let mut conn = common::mem();
+    connect(&conn, Platform::Youtube);
+    let a = draft(&conn, "Review son.mp4", &[Platform::Youtube], None);
+    let b = draft(&conn, "Review son - Copy.mp4", &[Platform::Youtube], None);
+    // Bản chép: cùng dung lượng, cùng thời lượng với video của bài A.
+    conn.execute(
+        "UPDATE videos SET size_bytes = (SELECT v.size_bytes FROM videos v JOIN posts p ON p.video_id = v.id WHERE p.id = ?1)
+         WHERE id = (SELECT video_id FROM posts WHERE id = ?2)",
+        (&a, &b),
+    )
+    .unwrap();
+    ai_ops_core::queue::schedule(
+        &mut conn,
+        &a,
+        Some("2026-12-09T02:00:00Z"),
+        Some("public"),
+        NOW,
+    )
+    .unwrap();
+    let err = ai_ops_core::queue::schedule(
+        &mut conn,
+        &b,
+        Some("2026-12-10T02:00:00Z"),
+        Some("public"),
+        NOW,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("trùng"), "{err}");
 }

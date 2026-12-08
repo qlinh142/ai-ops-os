@@ -31,7 +31,7 @@ fn video(conn: &Connection, name: &str, duration_ms: i64) -> String {
     let id = ai_ops_core::db::new_id();
     conn.execute(
         "INSERT INTO videos (id, folder_id, source_path, file_name, size_bytes, duration_ms, width, height, source_modified_at, first_seen_at, last_seen_at)
-         VALUES (?1, ?2, ?3, ?4, 1000000, ?5, 1080, 1920, ?6, ?6, ?6)",
+         VALUES (?1, ?2, ?3, ?4, 1000000 + (SELECT COUNT(*) FROM videos), ?5, 1080, 1920, ?6, ?6, ?6)",
         rusqlite::params![id, folder, format!("/v/{name}"), name, duration_ms, now],
     )
     .unwrap();
@@ -288,4 +288,122 @@ fn real_caption_file_format() {
     // Nhập lại: không đổi gì, không lật qua lại giữa hai dòng trùng.
     let r2 = excel::import(&mut conn, Path::new(fx)).unwrap();
     assert_eq!((r2.created, r2.updated, r2.unchanged), (0, 0, 2));
+}
+
+#[test]
+fn set_platforms_for_many_drafts_skips_scheduled() {
+    let mut conn = common::mem();
+    let target = common::seed_target(&conn, "facebook", "scheduled");
+    let locked: String = conn
+        .query_row(
+            "SELECT post_id FROM post_targets WHERE id = ?1",
+            [&target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let v1 = video(&conn, "a.mp4", 30_000);
+    let v2 = video(&conn, "b.mp4", 30_000);
+    let all = [
+        Platform::Facebook,
+        Platform::Instagram,
+        Platform::Threads,
+        Platform::Youtube,
+    ];
+    let a = compose::create(&conn, &input(&v1, "a", &all), "manual").unwrap();
+    let b = compose::create(&conn, &input(&v2, "b", &all), "manual").unwrap();
+
+    let ids = vec![a.id.clone(), b.id.clone(), locked.clone()];
+    let r =
+        compose::set_platforms(&mut conn, &ids, &[Platform::Threads, Platform::Youtube]).unwrap();
+    assert_eq!(r.updated, 2);
+    assert_eq!(r.errors.len(), 1, "bài đã lên lịch được báo lại: {r:?}");
+    for id in [&a.id, &b.id] {
+        assert_eq!(
+            compose::get(&conn, id).unwrap().platforms,
+            vec![Platform::Threads, Platform::Youtube]
+        );
+    }
+    assert!(
+        compose::set_platforms(&mut conn, &ids, &[]).is_err(),
+        "phải còn ít nhất 1 nền tảng"
+    );
+    assert!(compose::set_platforms(&mut conn, &[], &[Platform::Threads]).is_err());
+}
+
+#[test]
+fn excel_reimport_skips_videos_already_scheduled_or_published() {
+    let mut conn = common::mem();
+    video(&conn, "Review son.mp4", 30_000);
+    video(&conn, "unbox.mp4", 30_000);
+    video(&conn, "review son 2.mp4", 30_000);
+    excel::import(&mut conn, Path::new(FX)).unwrap();
+    let unbox = compose::list(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.video_file_name == "unbox.mp4")
+        .unwrap();
+    ai_ops_core::accounts::upsert(
+        &conn,
+        Platform::Threads,
+        "ext",
+        "Kênh",
+        "cp/threads",
+        &[],
+        None,
+    )
+    .unwrap();
+    compose::set_platforms(
+        &mut conn,
+        std::slice::from_ref(&unbox.id),
+        &[Platform::Threads],
+    )
+    .unwrap();
+    let at = ai_ops_core::clock::to_iso(time::OffsetDateTime::now_utc() + time::Duration::days(2));
+    ai_ops_core::queue::schedule(
+        &mut conn,
+        &unbox.id,
+        Some(&at),
+        None,
+        time::OffsetDateTime::now_utc(),
+    )
+    .unwrap();
+
+    // Nhập lại: bài unbox đã lên lịch nên không tạo nháp mới cho video này (tránh đăng trùng).
+    let r = excel::import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!(r.already_posted, 1, "{r:?}");
+    assert_eq!(r.created, 0, "{r:?}");
+    let same_video: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM posts p JOIN videos v ON v.id = p.video_id WHERE v.file_name = 'unbox.mp4'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(same_video, 1);
+}
+
+#[test]
+fn excel_warns_about_same_caption_and_same_name() {
+    let mut conn = common::mem();
+    video(&conn, "Review son.mp4", 30_000);
+    video(&conn, "Review son [1AbCdEfGhIjK].mp4", 30_000);
+    video(&conn, "unbox.mp4", 30_000);
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/excel/trung-caption.xlsx"
+    ));
+    let r = excel::import(&mut conn, path).unwrap();
+    assert_eq!(r.created, 2, "caption trùng chỉ cảnh báo: {r:?}");
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.row == 2 && n.message.contains("Kho có 2 video")),
+        "{r:?}"
+    );
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.row == 3 && n.message.contains("Caption giống hệt dòng 2")),
+        "{r:?}"
+    );
 }

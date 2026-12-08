@@ -392,6 +392,27 @@ pub fn find_by_drive_id(conn: &Connection, drive_id: &str) -> Result<Option<Vide
 
 /// Tìm video sẵn sàng theo tên file, không phân biệt hoa thường, có hoặc không có đuôi `.mp4`.
 /// Video tải từ Drive (`<tên> [<mã>].mp4`) cũng khớp theo tên gốc. Trùng tên thì lấy file sửa gần nhất.
+/// Số video sẵn sàng khớp tên như `find_by_name` (tên đúng, hoặc tên gốc của video tải từ Drive).
+pub fn count_by_name(conn: &Connection, name: &str) -> Result<usize> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Ok(0);
+    }
+    let with_ext = if is_mp4_name(n) {
+        n.to_string()
+    } else {
+        format!("{n}.mp4")
+    };
+    let stem = &with_ext[..with_ext.len() - 4];
+    let c: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM videos WHERE status = 'ready'
+           AND (file_name = ?1 COLLATE NOCASE OR file_name LIKE ?2 ESCAPE '\\')",
+        [with_ext.clone(), format!("{} [%].mp4", like_escape(stem))],
+        |r| r.get(0),
+    )?;
+    Ok(c as usize)
+}
+
 pub fn find_by_name(conn: &Connection, name: &str) -> Result<Option<Video>> {
     let n = name.trim();
     if n.is_empty() {

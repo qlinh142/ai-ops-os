@@ -27,9 +27,10 @@ export type DraftInput = { video_id: string; caption: string; youtube_title: str
 export type Draft = DraftInput & { id: string; video_file_name: string; source: "manual" | "excel"; updated_at: string; counts: Counts; issues: Issue[] };
 export type DraftCheck = { counts: Counts; issues: Issue[]; suggested_title: string | null };
 export type RowNote = { row: number; message: string };
-export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; missing_videos: string[]; notes: RowNote[] };
+export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; already_posted?: number; missing_videos: string[]; notes: RowNote[] };
+export type BulkReport = { updated: number; errors: string[] };
 export type ExcelSource = { path: string | null; last_report: ImportReport | null };
-export type DriveSyncReport = { synced_at: string; downloaded: string[]; download_errors: string[]; import: ImportReport };
+export type DriveSyncReport = { synced_at: string; downloaded: string[]; download_errors: string[]; paused?: number | null; import: ImportReport };
 export type DriveView = {
   sheet_id: string | null;
   folder_id: string | null;
@@ -38,8 +39,9 @@ export type DriveView = {
   has_api_key: boolean;
   running: boolean;
   download_dir: string;
+  custom_download_dir: boolean;
 };
-export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video"; file_name: string; index: number; total: number; bytes: number; size: number };
+export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video" | "cho_google"; file_name: string; index: number; total: number; bytes: number; size: number };
 export type CalTarget = { target_id: string; platform: Platform; status: TargetStatus; external_url: string | null };
 export type CalPost = { post_id: string; video_file_name: string; caption: string; at: string; draft: boolean; targets: CalTarget[] };
 export type CalSettings = { slots: string[]; youtube_privacy: Privacy };
@@ -52,6 +54,11 @@ export type QueueItem = {
   status: TargetStatus; scheduled_at: string | null; published_at: string | null; external_url: string | null;
   error_message: string | null; caption: string; title: string | null; missed: boolean;
 };
+export type HistoryEntry = {
+  target_id: string; post_id: string; video_file_name: string; platform: Platform; account_name: string;
+  status: "published" | "needs_review"; at: string | null; external_url: string | null; caption: string; title: string | null;
+};
+export type HistoryPage = { entries: HistoryEntry[]; total: number; by_platform: [Platform, number][] };
 export type Account = { id: string; platform: Platform; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: string | null; connected_at: string };
 export type AccountsView = {
   accounts: Account[];
@@ -93,6 +100,7 @@ export const api = {
   updateCheckFile: (path: string) => invoke<UpdateFound>("update_check_file", { path }),
   updateInstall: (path: string) => invoke<unknown>("update_install", { path }),
   composeCheck: (input: DraftInput) => invoke<DraftCheck>("compose_check", { input }),
+  composeSetPlatforms: (ids: string[], platforms: Platform[]) => invoke<BulkReport>("compose_set_platforms", { ids, platforms }),
   drafts: () => invoke<Draft[]>("compose_list"),
   createDraft: (input: DraftInput) => invoke<Draft>("compose_create", { input }),
   updateDraft: (id: string, input: DraftInput) => invoke<Draft>("compose_update", { id, input }),
@@ -100,10 +108,11 @@ export const api = {
   excelSource: () => invoke<ExcelSource>("excel_source"),
   excelChoose: (path: string) => invoke<ImportReport>("excel_choose", { path }),
   excelReimport: () => invoke<ImportReport>("excel_reimport"),
-  excelSaveTemplate: () => invoke<string>("excel_save_template"),
+  excelSaveTemplate: (dir?: string) => invoke<string>("excel_save_template", { dir: dir ?? null }),
   driveGet: () => invoke<DriveView>("drive_get"),
   driveSetApiKey: (key: string) => invoke<null>("drive_set_api_key", { key }),
   driveSetSource: (sheetLink: string, folderLink: string) => invoke<unknown>("drive_set_source", { sheetLink, folderLink }),
+  driveSetDownloadDir: (path: string) => invoke<null>("drive_set_download_dir", { path }),
   driveProgress: () => invoke<DriveProgress | null>("drive_progress"),
   driveSync: () => invoke<DriveSyncReport>("drive_sync"),
   backups: () => invoke<BackupFile[]>("backup_list"),
@@ -126,6 +135,7 @@ export const api = {
     invoke<number>("calendar_edit_scheduled", { postId, input, at, youtubePrivacy }),
   calendarMovePost: (postId: string, at: string) => invoke<number>("calendar_move_post", { postId, at }),
   queue: () => invoke<QueueItem[]>("queue_list"),
+  history: (query: string, platform: Platform | null, offset: number) => invoke<HistoryPage>("history_list", { query, platform, offset }),
   schedule: (postId: string, at: string | null, youtubePrivacy: Privacy | null) => invoke<number>("queue_schedule", { postId, at, youtubePrivacy }),
   cancelPost: (postId: string) => invoke<number>("queue_cancel", { postId }),
   reschedule: (targetId: string, at: string) => invoke<unknown>("queue_reschedule", { targetId, at }),
@@ -209,4 +219,9 @@ export function displayPath(p: string): string {
   if (p.startsWith("\\\\?\\UNC\\")) return "\\\\" + p.slice(8);
   if (p.startsWith("\\\\?\\")) return p.slice(4);
   return p;
+}
+
+/** Tên video cho người đọc: bỏ mã Drive trong ngoặc vuông và đuôi .mp4 ("Ruza [1ZV2…].mp4" → "Ruza"). */
+export function prettyName(fileName: string): string {
+  return fileName.replace(/\s*\[[A-Za-z0-9_-]{10,}\]/, "").replace(/\.mp4$/i, "");
 }

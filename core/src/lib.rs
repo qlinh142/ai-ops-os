@@ -12,6 +12,7 @@ pub mod compose;
 pub mod db;
 pub mod drive_sync;
 pub mod excel;
+pub mod history;
 
 pub mod library;
 pub mod limits;

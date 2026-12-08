@@ -378,6 +378,56 @@ pub fn update(conn: &Connection, id: &str, input: &DraftInput) -> Result<Draft> 
     get(conn, id)
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct BulkReport {
+    pub updated: usize,
+    /// "tên video: lý do" cho bài không đổi được; các bài khác vẫn đổi.
+    pub errors: Vec<String>,
+}
+
+/// Đổi nền tảng cho nhiều bài nháp cùng lúc (tick chọn nhiều bài, hoặc bấm nền tảng trên một thẻ).
+/// Bài đã lên lịch hoặc đã đăng thì bỏ qua và báo lại, không chặn các bài khác.
+pub fn set_platforms(
+    conn: &mut Connection,
+    ids: &[String],
+    platforms: &[Platform],
+) -> Result<BulkReport> {
+    if ids.is_empty() || ids.len() > 1000 {
+        return Err(CoreError::Invalid("chọn từ 1 đến 1000 bài".into()));
+    }
+    if platforms.is_empty() {
+        return Err(CoreError::Invalid("chọn ít nhất một nền tảng".into()));
+    }
+    let json = platforms_json(platforms);
+    let now = now_iso();
+    let tx = conn.transaction()?;
+    let mut report = BulkReport::default();
+    for id in ids {
+        let name = get(&tx, id)
+            .map(|d| d.video_file_name)
+            .unwrap_or_else(|_| "bài không còn".into());
+        if locked(&tx, id)? {
+            report.errors.push(format!(
+                "{name}: đã lên lịch hoặc đã đăng, đổi ở Lịch đăng bài"
+            ));
+            continue;
+        }
+        let n = tx.execute(
+            "UPDATE posts SET platforms = ?2, updated_at = ?3 WHERE id = ?1",
+            (id, &json, &now),
+        )?;
+        if n == 0 {
+            report
+                .errors
+                .push(format!("{name}: không tìm thấy bài nháp"));
+        } else {
+            report.updated += 1;
+        }
+    }
+    tx.commit()?;
+    Ok(report)
+}
+
 pub fn delete(conn: &mut Connection, id: &str) -> Result<()> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     if locked(&tx, id)? {

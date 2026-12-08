@@ -109,7 +109,7 @@ fn google_error(status: u16, body: &str) -> CoreError {
         (403, r) if r.contains("downloadQuotaExceeded") => {
             "Google tạm chặn tải file này vì bị tải quá nhiều. Thử lại sau vài giờ."
         }
-        (429, _) | (403, _) => "Google đang giới hạn số lần gọi. Thử lại sau ít phút.",
+        (429, _) | (403, _) => RATE_LIMITED,
         _ => "Google báo lỗi khi đọc file.",
     };
     CoreError::Invalid(format!("{msg} (mã {status})"))
@@ -155,6 +155,13 @@ pub fn file_info(api_key: &str, id: &str) -> Result<DriveFile> {
     }
     serde_json::from_str(&body)
         .map_err(|_| CoreError::Invalid("Google Drive trả dữ liệu lạ".into()))
+}
+
+/// Lời báo khi Google giới hạn số lần gọi (403/429 không rõ lý do khác). Đồng bộ nhận ra để chờ rồi thử lại.
+pub const RATE_LIMITED: &str = "Google đang giới hạn số lần gọi. Thử lại sau ít phút.";
+
+pub fn is_rate_limited(e: &CoreError) -> bool {
+    matches!(e, CoreError::Invalid(s) if s.starts_with(RATE_LIMITED))
 }
 
 /// Tải file công khai về `dest`. Ghi vào file tạm `<dest>.tai` rồi đổi tên khi đủ byte, nên không bao giờ

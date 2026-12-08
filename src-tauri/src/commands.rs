@@ -533,6 +533,29 @@ pub fn compose_update(
     Ok(compose::update(&*lock(&state)?, &id, &input)?)
 }
 
+/// Đổi nền tảng cho nhiều bài nháp (chọn nhiều bài, hoặc bấm nền tảng trên một thẻ).
+#[tauri::command]
+pub fn compose_set_platforms(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    platforms: Vec<ai_ops_core::compat::Platform>,
+) -> CmdResult<compose::BulkReport> {
+    require_unlocked(&state)?;
+    if ids.len() > 1000 || platforms.len() > 8 {
+        return Err(CommandError(
+            "Quá nhiều bài hoặc nền tảng trong một lần.".into(),
+        ));
+    }
+    for id in &ids {
+        id_ok(id)?;
+    }
+    Ok(compose::set_platforms(
+        &mut *lock(&state)?,
+        &ids,
+        &platforms,
+    )?)
+}
+
 #[tauri::command]
 pub fn compose_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     require_unlocked(&state)?;
@@ -572,11 +595,21 @@ const TEMPLATE: &[u8] = include_bytes!("../../shared/mau-caption.xlsx");
 
 /// Lưu file Excel mẫu vào thư mục Tải về (không ghi đè file đã có). Trả đường dẫn.
 #[tauri::command]
-pub fn excel_save_template(app: tauri::AppHandle) -> CmdResult<String> {
-    let dir = app
-        .path()
-        .download_dir()
-        .map_err(|_| CommandError("Không tìm thấy thư mục Tải về của Windows.".into()))?;
+pub fn excel_save_template(app: tauri::AppHandle, dir: Option<String>) -> CmdResult<String> {
+    // Thư mục người dùng chọn (hộp chọn thư mục có sẵn, không cần thêm quyền lưu file); không chọn thì Tải về.
+    let dir = match dir.filter(|d| !d.trim().is_empty()) {
+        Some(d) => {
+            let p = std::path::PathBuf::from(&d);
+            if d.len() > 1024 || !p.is_absolute() || !p.is_dir() {
+                return Err(CommandError("Thư mục lưu không hợp lệ.".into()));
+            }
+            p
+        }
+        None => app
+            .path()
+            .download_dir()
+            .map_err(|_| CommandError("Không tìm thấy thư mục Tải về của Windows.".into()))?,
+    };
     let mut path = dir.join("Mau-caption-Content-Publisher.xlsx");
     let mut n = 2;
     while path.exists() && n < 100 {

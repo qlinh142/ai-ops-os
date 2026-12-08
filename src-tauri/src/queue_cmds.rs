@@ -263,3 +263,19 @@ pub async fn account_connect_instagram(state: State<'_, AppState>) -> CmdResult<
     .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
     .map_err(CommandError)
 }
+
+/// Lịch sử đăng bài (chỉ đọc). Từ khóa tối đa 200 ký tự, trang 100 dòng.
+#[tauri::command]
+pub fn history_list(
+    state: State<'_, AppState>,
+    query: String,
+    platform: Option<ai_ops_core::compat::Platform>,
+    offset: usize,
+) -> CmdResult<ai_ops_core::history::Page> {
+    require_unlocked(&state)?;
+    if query.len() > 800 || offset > 1_000_000 {
+        return Err(CommandError("Bộ lọc không hợp lệ.".into()));
+    }
+    let conn = lock(&state)?;
+    Ok(ai_ops_core::history::list(&conn, &query, platform, offset)?)
+}
