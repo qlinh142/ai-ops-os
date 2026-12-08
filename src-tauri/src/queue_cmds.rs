@@ -24,18 +24,27 @@ pub struct AccountsView {
     accounts: Vec<Account>,
     /// Bản dựng có mã ứng dụng Google chưa (không có thì nút Kết nối YouTube tắt).
     youtube_ready: bool,
-    /// Bản dựng có cấu hình Meta và địa chỉ hàm đổi mã chưa.
+    /// Bản dựng kết nối được Facebook chưa (Meta App + cấu hình đăng nhập + hàm đổi mã).
     meta_ready: bool,
+    /// Instagram kết nối được chưa (qua Facebook hoặc Instagram Login riêng).
+    instagram_ready: bool,
+    /// Instagram có nút kết nối riêng (Instagram Login, không cần Page).
+    instagram_direct: bool,
+    threads_ready: bool,
 }
 
 #[tauri::command]
 pub fn accounts_list(state: State<'_, AppState>) -> CmdResult<AccountsView> {
     require_unlocked(&state)?;
     let conn = lock(&state)?;
+    let ready = crate::publishing::meta_ready();
     Ok(AccountsView {
         accounts: accounts::list(&conn)?,
         youtube_ready: crate::publishing::google_app().is_some(),
-        meta_ready: crate::publishing::meta_app().is_some(),
+        meta_ready: ready.facebook,
+        instagram_ready: ready.instagram,
+        instagram_direct: crate::publishing::meta_app().is_some_and(|m| m.instagram_ready()),
+        threads_ready: ready.threads,
     })
 }
 
@@ -239,4 +248,18 @@ pub fn queue_set_paused(state: State<'_, AppState>, paused: bool) -> CmdResult<b
     require_unlocked(&state)?;
     let conn = lock(&state)?;
     Ok(queue::set_paused(&conn, paused)?)
+}
+
+/// Instagram riêng (Instagram Login, không cần Facebook Page). Trả tài khoản, không trả token.
+#[tauri::command]
+pub async fn account_connect_instagram(state: State<'_, AppState>) -> CmdResult<Account> {
+    require_unlocked(&state)?;
+    let db = state.db.clone();
+    let secrets = state.secrets.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::publishing::connect_instagram(&db, secrets.as_ref())
+    })
+    .await
+    .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+    .map_err(CommandError)
 }

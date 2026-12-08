@@ -1,7 +1,7 @@
 import nacl from "tweetnacl";
 import { describe, expect, it } from "vitest";
 
-import { b64urlDecode, b64urlEncode, parseState, sealedRedirect } from "./core";
+import { b64urlDecode, b64urlEncode, igShort, parseState, sealedRedirect, uploadCheckUrl } from "./core";
 
 function state(p: unknown, k: Uint8Array, n = "abcdefghijklmnopqrstuv") {
   return Buffer.from(JSON.stringify({ p, k: b64urlEncode(k), n })).toString("base64url");
@@ -34,5 +34,18 @@ describe("sealedRedirect", () => {
     expect(plain).not.toBeNull();
     expect(JSON.parse(new TextDecoder().decode(plain ?? new Uint8Array()))).toEqual({ kind: "meta", user_token: "EAAB", n: "abcdefghijklmnopqrstuv" });
     expect(nacl.box.open(raw.slice(56), raw.slice(32, 56), raw.slice(0, 32), nacl.box.keyPair().secretKey)).toBeNull();
+  });
+});
+
+describe("Instagram", () => {
+  it("đọc kết quả đổi mã cả hai dạng", () => {
+    expect(igShort({ access_token: "IGQ", user_id: 1789 })).toEqual({ token: "IGQ", userId: "1789" });
+    expect(igShort({ data: [{ access_token: "IGQ", user_id: "1789" }] })).toEqual({ token: "IGQ", userId: "1789" });
+    expect(() => igShort({})).toThrow();
+  });
+  it("chỉ kiểm token với Threads hoặc Instagram", () => {
+    expect(uploadCheckUrl(undefined)).toContain("graph.threads.net");
+    expect(uploadCheckUrl("instagram")).toContain("graph.instagram.com");
+    expect(uploadCheckUrl("https://evil.example")).toBeNull();
   });
 });

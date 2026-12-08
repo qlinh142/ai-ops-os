@@ -23,7 +23,8 @@ pub fn google_app() -> Option<ClientApp> {
     })
 }
 
-/// Cấu hình Meta gắn lúc dựng (GitHub Secrets META_APP_ID, META_LOGIN_CONFIG_ID, THREADS_APP_ID, EXCHANGE_URL).
+/// Cấu hình Meta gắn lúc dựng (GitHub Secrets EXCHANGE_URL bắt buộc; META_APP_ID + META_LOGIN_CONFIG_ID cho
+/// Facebook, INSTAGRAM_APP_ID cho Instagram riêng, THREADS_APP_ID cho Threads: có phần nào bật phần đó).
 /// Không có App Secret: nó chỉ nằm ở hàm đổi mã trên cloud.
 pub fn meta_app() -> Option<MetaApp> {
     let get =
@@ -33,11 +34,29 @@ pub fn meta_app() -> Option<MetaApp> {
         return None;
     }
     Some(MetaApp {
-        app_id: get(option_env!("CP_META_APP_ID"))?,
-        login_config_id: get(option_env!("CP_META_LOGIN_CONFIG_ID"))?,
-        threads_app_id: get(option_env!("CP_THREADS_APP_ID"))?,
+        app_id: get(option_env!("CP_META_APP_ID")),
+        login_config_id: get(option_env!("CP_META_LOGIN_CONFIG_ID")),
+        instagram_app_id: get(option_env!("CP_INSTAGRAM_APP_ID")),
+        threads_app_id: get(option_env!("CP_THREADS_APP_ID")),
         exchange_url,
     })
+}
+
+/// Nền tảng Meta nào kết nối được với bản dựng này.
+pub struct MetaReady {
+    pub facebook: bool,
+    pub instagram: bool,
+    pub threads: bool,
+}
+
+pub fn meta_ready() -> MetaReady {
+    let m = meta_app();
+    let f = |g: fn(&MetaApp) -> bool| m.as_ref().is_some_and(g);
+    MetaReady {
+        facebook: f(MetaApp::facebook_ready),
+        instagram: f(MetaApp::facebook_ready) || f(MetaApp::instagram_ready),
+        threads: f(MetaApp::threads_ready),
+    }
 }
 
 /// Mở phần mềm: gỡ target kẹt, rồi mỗi 20 giây kiểm bài đến giờ. Đăng xong một bài thì kiểm ngay bài kế.
@@ -61,6 +80,7 @@ pub fn spawn_scheduler(db: Arc<Mutex<Connection>>, store: Arc<dyn SecretStore>) 
         });
         let ig: Arc<dyn Publisher> = Arc::new(Instagram {
             store: store.clone(),
+            exchange_url: meta_app().map(|m| m.exchange_url),
         });
         let th: Option<Arc<dyn Publisher>> = meta_app().map(|m| {
             Arc::new(Threads {
@@ -286,17 +306,32 @@ pub fn connect_youtube(
     )
 }
 
+#[derive(Clone, Copy)]
+enum MetaLogin {
+    Facebook,
+    Instagram,
+    Threads,
+}
+
 /// Đăng nhập Meta qua hàm đổi mã; trả token đã giải mã (chỉ trong bộ nhớ).
-fn meta_round_trip(threads: bool) -> Result<Delivered, String> {
-    let app = meta_app().ok_or(
-        "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Báo người quản trị phần mềm.",
-    )?;
+fn meta_round_trip(which: MetaLogin) -> Result<Delivered, String> {
+    let not_ready =
+        "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Báo người quản trị phần mềm.";
+    let app = meta_app().ok_or(not_ready)?;
+    let ready = match which {
+        MetaLogin::Facebook => app.facebook_ready(),
+        MetaLogin::Instagram => app.instagram_ready(),
+        MetaLogin::Threads => app.threads_ready(),
+    };
+    if !ready {
+        return Err(not_ready.into());
+    }
     let (listener, port) = bind()?;
     let pending = meta_login::begin(port);
-    let url = if threads {
-        meta_login::threads_auth_url(&app, &pending)
-    } else {
-        meta_login::facebook_auth_url(&app, &pending)
+    let url = match which {
+        MetaLogin::Facebook => meta_login::facebook_auth_url(&app, &pending),
+        MetaLogin::Instagram => meta_login::instagram_auth_url(&app, &pending),
+        MetaLogin::Threads => meta_login::threads_auth_url(&app, &pending),
     };
     let delivered = wait_callback(listener, "/cb", &url, |q| match query_param(q, "d") {
         None => (
@@ -320,7 +355,7 @@ fn meta_round_trip(threads: bool) -> Result<Delivered, String> {
 /// Facebook + Instagram: đăng nhập, trả danh sách Page (kèm Instagram gắn với Page) để người dùng chọn.
 /// Token Page giữ trong bộ nhớ của vỏ, không gửi lên giao diện.
 pub fn connect_meta() -> Result<Vec<PageChoice>, String> {
-    match meta_round_trip(false)? {
+    match meta_round_trip(MetaLogin::Facebook)? {
         Delivered::Meta { user_token, .. } => {
             let pages = meta::pages(&user_token).map_err(|e| e.message)?;
             if pages.is_empty() {
@@ -344,6 +379,7 @@ pub fn save_page(
     let json = serde_json::to_string(&StoredToken {
         token: p.page_token.clone(),
         expires_at: None,
+        instagram_login: false,
     })
     .map_err(|e| e.to_string())?;
     let mut out = vec![save_account(
@@ -384,7 +420,7 @@ pub fn connect_threads(
     db: &Mutex<Connection>,
     store: &dyn SecretStore,
 ) -> Result<accounts::Account, String> {
-    match meta_round_trip(true)? {
+    match meta_round_trip(MetaLogin::Threads)? {
         Delivered::Threads {
             token, expires_in, ..
         } => {
@@ -394,6 +430,7 @@ pub fn connect_threads(
             let json = serde_json::to_string(&StoredToken {
                 token,
                 expires_at: Some(exp.unix_timestamp()),
+                instagram_login: false,
             })
             .map_err(|e| e.to_string())?;
             let scopes: Vec<String> = meta_login::THREADS_SCOPES
@@ -405,6 +442,51 @@ pub fn connect_threads(
                 store,
                 NewAccount {
                     platform: Platform::Threads,
+                    external_id: &id,
+                    name: &format!("@{username}"),
+                    secret_json: &json,
+                    scopes: &scopes,
+                    expires_at: Some(&ai_ops_core::clock::to_iso(exp)),
+                },
+            )
+        }
+        _ => Err("Kết quả đăng nhập không đúng loại.".into()),
+    }
+}
+
+/// Instagram riêng (Instagram Login): tài khoản chuyên nghiệp, không cần Facebook Page.
+pub fn connect_instagram(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+) -> Result<accounts::Account, String> {
+    match meta_round_trip(MetaLogin::Instagram)? {
+        Delivered::Instagram {
+            token, expires_in, ..
+        } => {
+            let (id, username) = meta::instagram_me(&token).map_err(|e| e.message)?;
+            if id.is_empty() {
+                return Err(
+                    "Instagram không trả mã tài khoản. Tài khoản cần là tài khoản chuyên nghiệp (Business hoặc Creator)."
+                        .into(),
+                );
+            }
+            let now = time::OffsetDateTime::now_utc();
+            let exp = now + time::Duration::seconds(expires_in.max(0));
+            let json = serde_json::to_string(&StoredToken {
+                token,
+                expires_at: Some(exp.unix_timestamp()),
+                instagram_login: true,
+            })
+            .map_err(|e| e.to_string())?;
+            let scopes: Vec<String> = meta_login::INSTAGRAM_SCOPES
+                .split(',')
+                .map(String::from)
+                .collect();
+            save_account(
+                db,
+                store,
+                NewAccount {
+                    platform: Platform::Instagram,
                     external_id: &id,
                     name: &format!("@{username}"),
                     secret_json: &json,

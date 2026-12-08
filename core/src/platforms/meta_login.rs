@@ -1,4 +1,5 @@
-//! Đăng nhập Meta (Facebook + Instagram qua Facebook Login for Business; Threads qua Threads Login) bằng
+//! Đăng nhập Meta (Facebook + Instagram qua Facebook Login for Business; Instagram riêng qua Instagram Login,
+//! không cần Page; Threads qua Threads Login) bằng
 //! hàm đổi mã trên cloud (ADR-B-08, ARCHITECTURE mục 5). App Secret chỉ nằm ở hàm.
 //!
 //! Luồng: phần mềm sinh cặp khóa X25519 tạm và `nonce`, mở cổng loopback, đưa {cổng, khóa công khai, nonce}
@@ -18,17 +19,33 @@ use crate::{CoreError, Result};
 
 pub const GRAPH_VERSION: &str = "v27.0";
 
-/// Cấu hình gắn lúc dựng (không bí mật): mã app Meta, cấu hình Facebook Login for Business, mã app Threads,
-/// địa chỉ hàm đổi mã.
-#[derive(Debug, Clone)]
+/// Cấu hình gắn lúc dựng (không bí mật): mã app Meta và cấu hình Facebook Login for Business (cho Facebook),
+/// mã app Instagram (Instagram Login), mã app Threads, địa chỉ hàm đổi mã. Thiếu phần nào thì nền tảng đó
+/// chưa kết nối được, các nền tảng khác vẫn dùng được.
+#[derive(Debug, Clone, Default)]
 pub struct MetaApp {
-    pub app_id: String,
-    pub login_config_id: String,
-    pub threads_app_id: String,
+    pub app_id: Option<String>,
+    pub login_config_id: Option<String>,
+    pub instagram_app_id: Option<String>,
+    pub threads_app_id: Option<String>,
     pub exchange_url: String,
 }
 
 impl MetaApp {
+    /// Facebook (và Instagram gắn Page) kết nối được.
+    pub fn facebook_ready(&self) -> bool {
+        self.app_id.is_some() && self.login_config_id.is_some()
+    }
+    /// Instagram kết nối riêng được (Instagram Login).
+    pub fn instagram_ready(&self) -> bool {
+        self.instagram_app_id.is_some()
+    }
+    pub fn threads_ready(&self) -> bool {
+        self.threads_app_id.is_some()
+    }
+    pub fn instagram_redirect(&self) -> String {
+        format!("{}/instagram", self.exchange_url.trim_end_matches('/'))
+    }
     pub fn meta_redirect(&self) -> String {
         format!("{}/meta", self.exchange_url.trim_end_matches('/'))
     }
@@ -76,19 +93,32 @@ pub fn begin(port: u16) -> Pending {
 pub fn facebook_auth_url(app: &MetaApp, p: &Pending) -> String {
     format!(
         "https://www.facebook.com/{GRAPH_VERSION}/dialog/oauth?client_id={}&redirect_uri={}&config_id={}&response_type=code&override_default_response_type=true&state={}",
-        enc(&app.app_id),
+        enc(app.app_id.as_deref().unwrap_or_default()),
         enc(&app.meta_redirect()),
-        enc(&app.login_config_id),
+        enc(app.login_config_id.as_deref().unwrap_or_default()),
         enc(&p.state)
     )
 }
 
 pub const THREADS_SCOPES: &str = "threads_basic,threads_content_publish";
 
+pub const INSTAGRAM_SCOPES: &str = "instagram_business_basic,instagram_business_content_publish";
+
+/// Trang đăng nhập Instagram (Instagram API with Instagram Login): tài khoản chuyên nghiệp, không cần Page.
+pub fn instagram_auth_url(app: &MetaApp, p: &Pending) -> String {
+    format!(
+        "https://www.instagram.com/oauth/authorize?client_id={}&redirect_uri={}&scope={}&response_type=code&state={}",
+        enc(app.instagram_app_id.as_deref().unwrap_or_default()),
+        enc(&app.instagram_redirect()),
+        enc(INSTAGRAM_SCOPES),
+        enc(&p.state)
+    )
+}
+
 pub fn threads_auth_url(app: &MetaApp, p: &Pending) -> String {
     format!(
         "https://threads.net/oauth/authorize?client_id={}&redirect_uri={}&scope={}&response_type=code&state={}",
-        enc(&app.threads_app_id),
+        enc(app.threads_app_id.as_deref().unwrap_or_default()),
         enc(&app.threads_redirect()),
         enc(THREADS_SCOPES),
         enc(&p.state)
@@ -103,6 +133,13 @@ pub enum Delivered {
     Meta { n: String, user_token: String },
     /// Token Threads dài hạn (60 ngày, tự gia hạn được không cần App Secret).
     Threads {
+        n: String,
+        user_id: String,
+        token: String,
+        expires_in: i64,
+    },
+    /// Token Instagram dài hạn (60 ngày, tự gia hạn được không cần App Secret).
+    Instagram {
         n: String,
         user_id: String,
         token: String,
@@ -123,6 +160,7 @@ impl Delivered {
         match self {
             Delivered::Meta { n, .. }
             | Delivered::Threads { n, .. }
+            | Delivered::Instagram { n, .. }
             | Delivered::Error { n, .. } => n,
         }
     }
@@ -179,6 +217,13 @@ mod tests {
         );
         assert!(
             matches!(open(&p, &d).unwrap(), Delivered::Meta { user_token, .. } if user_token == "EAAB")
+        );
+        let d = seal(
+            &p.state,
+            &serde_json::json!({"kind":"instagram","n":p.nonce,"user_id":"1789","token":"IGAA","expires_in":5183944}),
+        );
+        assert!(
+            matches!(open(&p, &d).unwrap(), Delivered::Instagram { user_id, token, .. } if user_id == "1789" && token == "IGAA")
         );
 
         // Nonce khác (phiên khác) bị từ chối.
@@ -241,9 +286,10 @@ mod tests {
         assert_eq!(s.p, 40001);
         assert_eq!(URL_SAFE_NO_PAD.decode(&s.k).unwrap().len(), 32);
         let app = MetaApp {
-            app_id: "123".into(),
-            login_config_id: "456".into(),
-            threads_app_id: "789".into(),
+            app_id: Some("123".into()),
+            login_config_id: Some("456".into()),
+            instagram_app_id: Some("321".into()),
+            threads_app_id: Some("789".into()),
             exchange_url: "https://asia-southeast1-x.cloudfunctions.net/doima/".into(),
         };
         let u = facebook_auth_url(&app, &p);
@@ -254,6 +300,18 @@ mod tests {
         assert!(
             threads_auth_url(&app, &p).contains("scope=threads_basic%2Cthreads_content_publish")
         );
+        let ig = instagram_auth_url(&app, &p);
+        assert!(ig.starts_with("https://www.instagram.com/oauth/authorize?client_id=321&"));
+        assert!(ig.contains(
+            "redirect_uri=https%3A%2F%2Fasia-southeast1-x.cloudfunctions.net%2Fdoima%2Finstagram"
+        ));
+        assert!(ig.contains("scope=instagram_business_basic%2Cinstagram_business_content_publish"));
+        let only_ig = MetaApp {
+            instagram_app_id: Some("321".into()),
+            exchange_url: "https://x".into(),
+            ..Default::default()
+        };
+        assert!(only_ig.instagram_ready() && !only_ig.facebook_ready() && !only_ig.threads_ready());
         assert!(!format!(
             "{:?}",
             Delivered::Meta {

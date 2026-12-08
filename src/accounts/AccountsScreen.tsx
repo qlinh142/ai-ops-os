@@ -4,6 +4,11 @@ import { PLATFORMS, PLATFORM_NAME, api, errorText, shortTime, type AccountsView,
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; view: AccountsView };
 
+type Kind = "youtube" | "meta" | "instagram" | "threads";
+
+const IG_DIRECT_HINT = "Đăng nhập Instagram trên trang của Instagram. Cần tài khoản chuyên nghiệp (Business hoặc Creator), không cần Facebook Page.";
+const IG_DIRECT_SWITCH = "Đổi tài khoản: đăng xuất Instagram trên trình duyệt trước, rồi bấm Đổi tài khoản. Bài đã lên lịch chưa đăng được chuyển sang tài khoản mới.";
+
 const HINT: Record<Platform, string> = {
   facebook: "Đăng nhập Facebook rồi chọn Page. Instagram chuyên nghiệp gắn với Page được kết nối cùng lúc.",
   instagram: "Kết nối qua nút Kết nối Facebook: chọn Page có gắn tài khoản Instagram chuyên nghiệp.",
@@ -21,11 +26,12 @@ const SWITCH_HINT: Record<Platform, string> = {
 const NOT_READY: Record<Platform, string> = {
   youtube: "Bản này chưa gắn mã ứng dụng Google. Báo người quản trị phần mềm.",
   facebook: "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Thiết lập xong và cài bản mới thì nút Kết nối hiện ra.",
-  instagram: "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5).",
+  instagram: "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Thiết lập xong và cài bản mới thì nút Kết nối hiện ra.",
   threads: "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Thiết lập xong và cài bản mới thì nút Kết nối hiện ra.",
 };
 
-const WAITING: Record<"youtube" | "meta" | "threads", string> = {
+const WAITING: Record<Kind, string> = {
+  instagram: "Đã mở trang đăng nhập Instagram trên trình duyệt. Đăng nhập tài khoản chuyên nghiệp và bấm Cho phép.",
   youtube: "Đã mở trang đăng nhập Google trên trình duyệt. Chọn tài khoản có kênh YouTube, tick Chọn tất cả rồi bấm Tiếp tục (nếu thấy cảnh báo “Google chưa xác minh ứng dụng”, bấm Tiếp tục).",
   meta: "Đã mở trang đăng nhập Facebook trên trình duyệt. Đăng nhập, chọn Page (và Instagram) muốn cho phép rồi bấm Lưu.",
   threads: "Đã mở trang đăng nhập Threads trên trình duyệt. Đăng nhập và bấm Cho phép.",
@@ -34,7 +40,7 @@ const WAITING: Record<"youtube" | "meta" | "threads", string> = {
 /** P-040 Tài khoản: kết nối mỗi nền tảng một tài khoản. Đăng nhập trên trang chính thức, phần mềm không hỏi mật khẩu. */
 export function AccountsScreen() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [busy, setBusy] = useState<"youtube" | "meta" | "threads" | null>(null);
+  const [busy, setBusy] = useState<Kind | null>(null);
   const [pages, setPages] = useState<PageView[] | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -51,7 +57,7 @@ export function AccountsScreen() {
     void reload();
   }, [reload]);
 
-  async function connect(kind: "youtube" | "meta" | "threads") {
+  async function connect(kind: Kind) {
     setBusy(kind);
     setMessage(null);
     setPages(null);
@@ -59,6 +65,9 @@ export function AccountsScreen() {
       if (kind === "youtube") {
         const acc = await api.connectYoutube();
         setMessage({ ok: true, text: `Đã kết nối kênh ${acc.display_name}.` });
+      } else if (kind === "instagram") {
+        const acc = await api.connectInstagram();
+        setMessage({ ok: true, text: `Đã kết nối Instagram ${acc.display_name}.` });
       } else if (kind === "threads") {
         const acc = await api.connectThreads();
         setMessage({ ok: true, text: `Đã kết nối Threads ${acc.display_name}.` });
@@ -111,12 +120,14 @@ export function AccountsScreen() {
     );
   }
 
-  const { accounts, youtube_ready, meta_ready } = load.view;
-  const ready: Record<Platform, boolean> = { youtube: youtube_ready, facebook: meta_ready, instagram: meta_ready, threads: meta_ready };
-  const action: Record<Platform, { kind: "youtube" | "meta" | "threads"; label: string } | null> = {
+  const { accounts, youtube_ready, meta_ready, instagram_ready, instagram_direct, threads_ready } = load.view;
+  const ready: Record<Platform, boolean> = { youtube: youtube_ready, facebook: meta_ready, instagram: instagram_ready, threads: threads_ready };
+  const hint = (p: Platform) => (p === "instagram" && instagram_direct ? IG_DIRECT_HINT : HINT[p]);
+  const switchHint = (p: Platform) => (p === "instagram" && instagram_direct ? IG_DIRECT_SWITCH : SWITCH_HINT[p]);
+  const action: Record<Platform, { kind: Kind; label: string } | null> = {
     youtube: { kind: "youtube", label: "Kết nối YouTube" },
     facebook: { kind: "meta", label: "Kết nối Facebook" },
-    instagram: null,
+    instagram: instagram_direct ? { kind: "instagram", label: "Kết nối Instagram" } : null,
     threads: { kind: "threads", label: "Kết nối Threads" },
   };
   return (
@@ -195,15 +206,15 @@ export function AccountsScreen() {
                       </button>
                     </div>
                   )}
-                  <p className="mt-2 text-xs text-mute">{SWITCH_HINT[p]}</p>
+                  <p className="mt-2 text-xs text-mute">{switchHint(p)}</p>
                 </>
               ) : (
                 <>
-                  <p className="mt-2 text-sm text-mute">{HINT[p]}</p>
+                  <p className="mt-2 text-sm text-mute">{hint(p)}</p>
                   {(() => {
                     const act = action[p];
-                    if (!act) return null;
                     if (!ready[p]) return <p className="mt-2 text-sm text-mute">{NOT_READY[p]}</p>;
+                    if (!act) return null;
                     return (
                       <button className="mt-3 min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-60" disabled={busy !== null} onClick={() => void connect(act.kind)}>
                         {busy === act.kind ? "Đang chờ đăng nhập…" : act.label}

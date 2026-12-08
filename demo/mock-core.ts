@@ -266,7 +266,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         return driveReport;
       }
       case "excel_save_template": return "C:\\Users\\ban\\Downloads\\Mau-caption-Content-Publisher.xlsx";
-      case "accounts_list": return { accounts, youtube_ready: true, meta_ready: true };
+      case "accounts_list": return { accounts, youtube_ready: true, meta_ready: false, instagram_ready: true, instagram_direct: true, threads_ready: true };
       case "account_connect_meta": return [
         { page_id: "1001", page_name: "Shop Mỹ phẩm Demo", instagram_username: "shopmypham.demo" },
         { page_id: "1002", page_name: "Page phụ", instagram_username: null },
@@ -281,6 +281,11 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "account_connect_threads": {
         const a: Acc = { id: crypto.randomUUID(), platform: "threads", external_account_id: "th1", display_name: "@shopmypham.demo", enabled: true, token_expires_at: null, connected_at: new Date().toISOString() };
         accounts = [...accounts.filter((x) => x.platform !== "threads"), a];
+        return a;
+      }
+      case "account_connect_instagram": {
+        const a: Acc = { id: crypto.randomUUID(), platform: "instagram", external_account_id: "ig1", display_name: "@nangthuvathich", enabled: true, token_expires_at: null, connected_at: new Date().toISOString() };
+        accounts = [...accounts.filter((x) => x.platform !== "instagram"), a];
         return a;
       }
       case "account_connect_youtube": {
