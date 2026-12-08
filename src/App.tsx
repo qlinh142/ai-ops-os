@@ -6,13 +6,15 @@ import { ComposeScreen } from "./compose/ComposeScreen";
 import { LockScreen } from "./lock/LockScreen";
 import { AccountsScreen } from "./accounts/AccountsScreen";
 import { QueueScreen } from "./queue/QueueScreen";
+import { CalendarScreen } from "./calendar/CalendarScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import { UpdateBanner } from "./update/Update";
 
-type Screen = "library" | "compose" | "queue" | "accounts" | "settings";
+type Screen = "library" | "compose" | "calendar" | "queue" | "accounts" | "settings";
 const NAV: { label: string; screen: Screen; ready: boolean }[] = [
   { label: "Kho video", screen: "library", ready: true },
   { label: "Soạn bài", screen: "compose", ready: true },
+  { label: "Lịch", screen: "calendar", ready: true },
   { label: "Hàng đợi", screen: "queue", ready: true },
   { label: "Tài khoản", screen: "accounts", ready: true },
   { label: "Cài đặt", screen: "settings", ready: true },
@@ -46,6 +48,7 @@ export function App() {
   const body = {
     library: <LibraryScreen />,
     compose: <ComposeScreen onOpenLibrary={() => setScreen("library")} />,
+    calendar: <CalendarScreen onOpenCompose={() => setScreen("compose")} />,
     queue: <QueueScreen onOpenCompose={() => setScreen("compose")} />,
     accounts: <AccountsScreen />,
     settings: <SettingsScreen version={info?.version ?? null} />,

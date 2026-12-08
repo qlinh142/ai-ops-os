@@ -151,6 +151,45 @@ function demoSchedule(postId: string, at: string | null) {
   return d.platforms.length;
 }
 
+let calSlots = ["09:00", "12:00", "19:00"];
+let calPrivacy = "public";
+function calRange(from: string, to: string) {
+  const f = Date.parse(from), t = Date.parse(to);
+  const byPost = new Map<string, { post_id: string; video_file_name: string; caption: string; at: string; draft: boolean; targets: unknown[] }>();
+  for (const q of queue) {
+    const at = q.status === "published" ? q.published_at ?? q.scheduled_at : q.scheduled_at;
+    if (!at || Date.parse(at) < f || Date.parse(at) >= t) continue;
+    const p = byPost.get(q.post_id) ?? { post_id: q.post_id, video_file_name: q.video_file_name, caption: q.caption.split("\n")[0] ?? "", at, draft: false, targets: [] };
+    p.targets.push({ target_id: q.target_id, platform: q.platform, status: q.status, external_url: q.external_url });
+    byPost.set(q.post_id, p);
+  }
+  for (const d of drafts) {
+    if (d.planned_at && Date.parse(d.planned_at) >= f && Date.parse(d.planned_at) < t)
+      byPost.set(d.id, { post_id: d.id, video_file_name: d.video_file_name, caption: d.caption.split("\n")[0] ?? "", at: d.planned_at, draft: true, targets: [] });
+  }
+  return [...byPost.values()].sort((a, b) => a.at.localeCompare(b.at));
+}
+function calPlan(fromTomorrow: boolean) {
+  const VN = 7 * 3600_000, DAY = 86_400_000;
+  const taken = new Set(queue.filter((q) => q.status === "scheduled").map((q) => q.scheduled_at));
+  let day = Math.floor((Date.now() + VN) / DAY) * DAY + (fromTomorrow ? DAY : 0);
+  let i = 0;
+  const next = () => {
+    for (;;) {
+      if (i >= calSlots.length) { i = 0; day += DAY; }
+      const [h, m] = calSlots[i++]!.split(":").map(Number);
+      const at = new Date(day + (h! * 60 + m!) * 60_000 - VN).toISOString().replace(/\.\d{3}Z$/, "Z");
+      if (Date.parse(at) > Date.now() + 300_000 && !taken.has(at)) { taken.add(at); return at; }
+    }
+  };
+  return drafts.map((d) => {
+    const err = d.issues.find((x) => x.level === "error");
+    const missing = d.platforms.find((p) => !accounts.some((a) => a.platform === p && a.enabled));
+    const problem = err ? `Còn lỗi: ${err.message}` : missing ? `Chưa kết nối ${missing}` : null;
+    return { post_id: d.id, video_file_name: d.video_file_name, caption: d.caption.split("\n")[0] ?? "", at: problem ? null : next(), planned: false, problem };
+  });
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -248,6 +287,12 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         return a;
       }
       case "account_disconnect": accounts = accounts.filter((a) => a.id !== args.id); return null;
+      case "calendar_range": return calRange(String(args.from), String(args.to));
+      case "calendar_settings": return { slots: calSlots, youtube_privacy: calPrivacy };
+      case "calendar_set_settings": calSlots = (args.slots as string[]).slice().sort(); calPrivacy = String(args.youtubePrivacy); return { slots: calSlots, youtube_privacy: calPrivacy };
+      case "calendar_plan": return calPlan(Boolean(args.fromTomorrow));
+      case "calendar_apply": { let n = 0; const errors: string[] = []; for (const it of args.items as { post_id: string; at: string }[]) { try { demoSchedule(it.post_id, it.at); n++; } catch (e) { errors.push(String(e)); } } return { scheduled: n, errors }; }
+      case "calendar_move_post": { let n = 0; for (const q of queue) if (q.post_id === args.postId && q.status === "scheduled") { q.scheduled_at = String(args.at); n++; } return n; }
       case "queue_list": return queue;
       case "queue_paused": return paused;
       case "queue_set_paused": paused = Boolean(args.paused); return paused;
