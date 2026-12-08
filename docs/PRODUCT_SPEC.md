@@ -103,6 +103,7 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | 08/12/2026 | Instagram dùng "API setup with Unified login" (không cần Page). Tài khoản Facebook của chủ dự án bị vô hiệu hóa thanh toán nên không tạo được hồ sơ doanh nghiệp: người quản lý khác tạo hồ sơ và gắn app | Thẻ quyết định |
 | 08/12/2026 | Hàm đổi mã chạy trên Firebase (Blaze, tín dụng dùng thử đến 15/01/2027), kho tạm ở US (miễn phí lưu trữ); video tạm xóa ngay sau khi nền tảng nhận | Thread |
 | 08/12/2026 | Phát hành 0.0.12 (Kết nối Threads). 0.0.13: chọn thư mục video Drive, xử lý Google giới hạn, báo cáo gọn; chọn nền tảng hàng loạt và từng bài trên danh sách nháp; khung giờ chọn bằng ô giờ; Tự xếp lịch tick từng bài | Thread |
+| 08/12/2026 | Chống đăng trùng: một video đã chờ đăng, đang đăng, đã đăng hoặc cần xem lại trên một nền tảng thì bài khác cùng video không đặt lịch được trên nền tảng đó (lõi từ chối, Tự xếp lịch báo lý do). Nhập lại Excel bỏ qua video đã lên lịch/đã đăng, báo số dòng bỏ qua. Bài lỗi (failed) không tính | Thread |
 | 08/12/2026 | Đề xuất 0.0.14: tùy chọn đăng theo nền tảng làm mặc định trong Cài đặt (YouTube: dành cho trẻ em, danh mục, báo người đăng ký, khai báo nội dung AI; Instagram: hiện trên lưới; Threads: ai được trả lời). Hiện đặt cứng: YouTube không dành cho trẻ em, danh mục 22; Instagram share_to_feed | Thread |
 
 ---

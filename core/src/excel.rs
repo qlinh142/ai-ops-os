@@ -39,6 +39,9 @@ pub struct ImportReport {
     pub created: usize,
     pub updated: usize,
     pub unchanged: usize,
+    /// Dòng bỏ qua vì video đã có lịch đăng hoặc đã đăng ở bài khác (chống đăng trùng).
+    #[serde(default)]
+    pub already_posted: usize,
     /// Tên video trong Excel mà kho chưa có (chưa quét hoặc sai tên).
     pub missing_videos: Vec<String>,
     pub notes: Vec<RowNote>,
@@ -498,7 +501,13 @@ pub fn import_grids(
                 platforms,
                 planned_at: planned,
             };
-            match compose::find_excel_draft(&tx, &video.id)? {
+            let existing = compose::find_excel_draft(&tx, &video.id)?;
+            if existing.is_none() && video_in_use(&tx, &video.id)? {
+                // Video đã lên lịch hoặc đã đăng (bài từ Excel hay soạn tay): không tạo nháp mới để tránh đăng trùng.
+                report.already_posted += 1;
+                continue;
+            }
+            match existing {
                 Some(id) => {
                     let cur = compose::get(&tx, &id)?;
                     let mut wanted = input.platforms.clone();
@@ -530,6 +539,16 @@ pub fn import_grids(
     }
     tx.commit()?;
     Ok(report)
+}
+
+/// Video đã có target chờ đăng, đang đăng, đã đăng hoặc cần xem lại (target lỗi không tính).
+fn video_in_use(conn: &Connection, video_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM post_targets t JOIN posts p ON p.id = t.post_id
+         WHERE p.video_id = ?1 AND t.status IN ('scheduled', 'publishing', 'published', 'needs_review'))",
+        [video_id],
+        |r| r.get(0),
+    )?)
 }
 
 #[derive(Debug, Clone, Serialize)]

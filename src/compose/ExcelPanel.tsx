@@ -111,6 +111,7 @@ function summary(r: ImportReport): string {
   const parts = [`${r.created} bài mới`];
   if (r.updated > 0) parts.push(`${r.updated} bài cập nhật`);
   if (r.unchanged > 0) parts.push(`${r.unchanged} không đổi`);
+  if (r.already_posted) parts.push(`${r.already_posted} bỏ qua vì video đã lên lịch hoặc đã đăng (chống đăng trùng)`);
   return `Đọc ${r.rows} dòng: ${parts.join(", ")}.`;
 }
 

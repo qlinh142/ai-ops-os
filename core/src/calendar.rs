@@ -388,6 +388,11 @@ fn problem(conn: &Connection, d: &compose::Draft) -> Result<Option<String>> {
     if library::get_video(conn, &d.video_id)?.status != "ready" {
         return Ok(Some("Không thấy file video trên máy".into()));
     }
+    for &p in &d.platforms {
+        if let Some(st) = queue::duplicate_on(conn, &d.video_id, p, Some(&d.id))? {
+            return Ok(Some(queue::duplicate_message(p, st)));
+        }
+    }
     Ok(None)
 }
 

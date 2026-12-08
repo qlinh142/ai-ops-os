@@ -282,8 +282,9 @@ function Card({ post: p, active, onClick }: { post: CalPost; active: boolean; on
   const [cls, label] = STATUS[st];
   const draggable = !p.draft && p.targets.some((t) => t.status === "scheduled");
   return (
+    <div className="relative mb-1">
     <button
-      className={`mb-1 block w-full rounded-lg border p-2 text-left hover:border-brand ${active ? "border-brand" : "border-line"} bg-surface`}
+      className={`block w-full rounded-lg border p-2 pr-9 text-left hover:border-brand ${active ? "border-brand" : "border-line"} bg-surface`}
       draggable={draggable}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", p.post_id)}
       onClick={onClick}
@@ -303,6 +304,16 @@ function Card({ post: p, active, onClick }: { post: CalPost; active: boolean; on
         <span className={`rounded-full px-2 text-[11px] font-semibold ${cls}`}>{label}</span>
       </span>
     </button>
+    {/* Nút bút: mở màn sửa nội dung của bài (cùng màn với bấm vào thẻ). */}
+    <button
+      className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-md text-mute hover:bg-brand-soft hover:text-brand"
+      aria-label={`Sửa nội dung ${prettyName(p.video_file_name)}`}
+      title="Sửa nội dung"
+      onClick={onClick}
+    >
+      ✎
+    </button>
+    </div>
   );
 }
 
@@ -486,14 +497,24 @@ function AddPanel(props: {
   onOpenCompose: () => void;
 }) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [videos, setVideos] = useState<Video[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<Draft | null>(null);
   // Giờ mặc định: khung giờ còn trống đầu tiên trong ngày (chưa qua), không có thì 09:00.
   const [time, setTime] = useState(() => props.slots.find((t) => !props.taken.includes(t) && Date.parse(slotIso(props.day, t)) > props.now) ?? "09:00");
   const at = slotIso(props.day, time);
+  const reloadDrafts = useCallback(() => api.drafts().then(setDrafts, (e: unknown) => setError(errorText(e))), []);
   useEffect(() => {
-    api.drafts().then(setDrafts, (e: unknown) => setError(errorText(e)));
-  }, []);
-  const ready = useMemo(() => (drafts ?? []).filter((d) => !d.issues.some((i) => i.level === "error") && d.platforms.length > 0), [drafts]);
+    void reloadDrafts();
+    api.videos("").then(setVideos, () => undefined);
+  }, [reloadDrafts]);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = drafts ?? [];
+    return q ? list.filter((d) => d.video_file_name.toLowerCase().includes(q) || d.caption.toLowerCase().includes(q)) : list;
+  }, [drafts, query]);
+  const isReady = (d: Draft) => !d.issues.some((i) => i.level === "error") && d.platforms.length > 0;
 
   async function pick(d: Draft) {
     setError(null);
@@ -512,50 +533,112 @@ function AddPanel(props: {
   // Hộp nổi giữa màn hình: trước đây khung nằm dưới cuối bảng nên bấm "+ Thêm" tưởng không có gì.
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Chọn bài nháp đăng ngày ${dm(props.day)}`}
+      aria-label={`Chọn nội dung đăng ngày ${dm(props.day)}`}
       onClick={props.onClose}
     >
-      <div className="w-full max-w-xl rounded-card border border-brand bg-surface p-4 shadow-lg" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-start gap-2">
-        <p className="mr-auto font-semibold">
-          Đăng ngày {WEEKDAY[new Date(props.day).getUTCDay()]} {dm(props.day)} lúc{" "}
-          <input type="time" step={300} className="ml-1 min-h-11 rounded-lg border border-line px-2" value={time} onChange={(e) => setTime(e.target.value || time)} aria-label="Giờ đăng" />
-        </p>
-        <button className="min-h-11 px-3 text-sm font-semibold" onClick={props.onClose}>
-          Đóng
-        </button>
-      </div>
-      {error && (
-        <p role="alert" className="mt-2 rounded-lg bg-bad-soft p-2 text-sm text-bad">
-          {error}
-        </p>
-      )}
-      {drafts === null && !error && <p className="mt-2 text-sm text-mute">Đang tải bài nháp…</p>}
-      {drafts !== null && ready.length === 0 && (
-        <p className="mt-2 text-sm text-mute">
-          Chưa có bài nháp sẵn sàng (đã chọn nền tảng, không còn lỗi).{" "}
-          <button className="font-semibold underline" onClick={props.onOpenCompose}>
-            Mở Nội dung
+      <div className="my-4 w-full max-w-3xl rounded-card border border-brand bg-surface p-4 shadow-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto font-semibold">
+            Đăng ngày {WEEKDAY[new Date(props.day).getUTCDay()]} {dm(props.day)} lúc{" "}
+            <input
+              type="time"
+              step={300}
+              className="ml-1 min-h-11 rounded-lg border border-line px-2"
+              value={time}
+              onChange={(e) => setTime(e.target.value || time)}
+              aria-label="Giờ đăng"
+              disabled={editing !== null}
+            />
+          </p>
+          <button className="min-h-11 px-3 text-sm font-semibold" onClick={props.onClose}>
+            Đóng
           </button>
-        </p>
-      )}
-      <ul className="mt-2 flex max-h-80 flex-col gap-1 overflow-y-auto">
-        {ready.map((d) => (
-          <li key={d.id}>
-            <button className="min-h-11 w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand" onClick={() => void pick(d)}>
-              <span className="font-semibold">{prettyName(d.video_file_name)}</span>
-              <span className="ml-2 text-mute">{d.platforms.map((p) => SHORT[p]).join(" · ")}</span>
-              <span className="block truncate text-mute">{d.caption.split("\n")[0]}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {drafts !== null && ready.length < drafts.length && (
-        <p className="mt-2 text-xs text-mute">{drafts.length - ready.length} bài còn lỗi chưa hiện ở đây, sửa ở Nội dung.</p>
-      )}
+        </div>
+        {error && (
+          <p role="alert" className="mt-2 rounded-lg bg-bad-soft p-2 text-sm text-bad">
+            {error}
+          </p>
+        )}
+
+        {editing ? (
+          <div className="mt-3">
+            {/* Sửa đủ chi tiết (video, caption, tiêu đề YouTube, nền tảng); giờ đăng điền sẵn theo ô đã chọn. */}
+            <Editor
+              key={editing.id}
+              id={editing.id}
+              initial={{ video_id: editing.video_id, caption: editing.caption, youtube_title: editing.youtube_title, platforms: editing.platforms, planned_at: at }}
+              videos={videos}
+              defaultPrivacy={props.privacy}
+              onSaved={(d) => {
+                setEditing(d);
+                void reloadDrafts();
+              }}
+              onScheduled={(count) => void props.onDone(`Đã lên lịch ${count} nền tảng cho ${prettyName(editing.video_file_name)}.`)}
+              onDeleted={() => {
+                setEditing(null);
+                void reloadDrafts();
+              }}
+              onClose={() => setEditing(null)}
+            />
+          </div>
+        ) : (
+          <>
+            {drafts === null && !error && <p className="mt-2 text-sm text-mute">Đang tải danh sách nội dung…</p>}
+            {drafts !== null && drafts.length === 0 && (
+              <p className="mt-2 text-sm text-mute">
+                Chưa có nội dung nháp nào.{" "}
+                <button className="font-semibold underline" onClick={props.onOpenCompose}>
+                  Mở Nội dung
+                </button>
+              </p>
+            )}
+            {drafts !== null && drafts.length > 0 && (
+              <>
+                <input
+                  type="search"
+                  className="mt-3 min-h-11 w-full rounded-lg border border-line px-3"
+                  placeholder="Tìm theo tên video hoặc caption"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Tìm nội dung"
+                />
+                <p className="mt-2 text-xs text-mute">
+                  {drafts.length} nội dung nháp. Bấm <b>Đặt {time}</b> để đặt ngay, hoặc <b>Sửa</b> để chỉnh caption, tiêu đề, nền tảng trước khi đặt.
+                </p>
+              </>
+            )}
+            <ul className="mt-2 flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
+              {shown.map((d) => {
+                const ready = isReady(d);
+                const firstError = d.platforms.length === 0 ? "Chưa chọn nền tảng" : d.issues.find((i) => i.level === "error")?.message;
+                return (
+                  <li key={d.id} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm">
+                    <button className="min-w-0 flex-1 text-left" onClick={() => setEditing(d)}>
+                      <span className="font-semibold">{prettyName(d.video_file_name)}</span>
+                      <span className="ml-2 text-mute">{d.platforms.map((p) => SHORT[p]).join(" · ") || "—"}</span>
+                      <span className="block truncate text-mute">{d.caption.split("\n")[0] || "(chưa có caption)"}</span>
+                      {!ready && <span className="block truncate text-bad">{firstError}</span>}
+                    </button>
+                    <button className="min-h-11 shrink-0 rounded-lg border border-line px-3 font-semibold hover:border-brand" onClick={() => setEditing(d)}>
+                      Sửa
+                    </button>
+                    <button
+                      className="min-h-11 shrink-0 rounded-lg bg-brand px-3 font-semibold text-white disabled:opacity-40"
+                      disabled={!ready}
+                      title={ready ? undefined : "Sửa lỗi trước khi đặt lịch"}
+                      onClick={() => void pick(d)}
+                    >
+                      Đặt {time}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
       </div>
     </div>
   );

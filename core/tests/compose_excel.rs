@@ -329,3 +329,55 @@ fn set_platforms_for_many_drafts_skips_scheduled() {
     );
     assert!(compose::set_platforms(&mut conn, &[], &[Platform::Threads]).is_err());
 }
+
+#[test]
+fn excel_reimport_skips_videos_already_scheduled_or_published() {
+    let mut conn = common::mem();
+    video(&conn, "Review son.mp4", 30_000);
+    video(&conn, "unbox.mp4", 30_000);
+    video(&conn, "review son 2.mp4", 30_000);
+    excel::import(&mut conn, Path::new(FX)).unwrap();
+    let unbox = compose::list(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.video_file_name == "unbox.mp4")
+        .unwrap();
+    ai_ops_core::accounts::upsert(
+        &conn,
+        Platform::Threads,
+        "ext",
+        "Kênh",
+        "cp/threads",
+        &[],
+        None,
+    )
+    .unwrap();
+    compose::set_platforms(
+        &mut conn,
+        std::slice::from_ref(&unbox.id),
+        &[Platform::Threads],
+    )
+    .unwrap();
+    let at = ai_ops_core::clock::to_iso(time::OffsetDateTime::now_utc() + time::Duration::days(2));
+    ai_ops_core::queue::schedule(
+        &mut conn,
+        &unbox.id,
+        Some(&at),
+        None,
+        time::OffsetDateTime::now_utc(),
+    )
+    .unwrap();
+
+    // Nhập lại: bài unbox đã lên lịch nên không tạo nháp mới cho video này (tránh đăng trùng).
+    let r = excel::import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!(r.already_posted, 1, "{r:?}");
+    assert_eq!(r.created, 0, "{r:?}");
+    let same_video: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM posts p JOIN videos v ON v.id = p.video_id WHERE v.file_name = 'unbox.mp4'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(same_video, 1);
+}
