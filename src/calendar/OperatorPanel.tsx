@@ -38,9 +38,12 @@ type Msg = { ok: boolean; text: string } | null;
 export function OperatorPanel({
   onOpenAccounts,
   onChanged,
+  onEdit,
 }: {
   onOpenAccounts: () => void;
   onChanged: () => void;
+  /** Mở màn sửa bài (bài chưa đăng: sửa nội dung và giờ). */
+  onEdit: (postId: string) => void;
 }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [msg, setMsg] = useState<Msg>(null);
@@ -231,13 +234,14 @@ export function OperatorPanel({
           <h2 className="text-lg font-bold text-bad">
             Cần xử lý ({attention})
           </h2>
-          {missed.length > 0 && <Missed items={missed} act={act} />}
+          {missed.length > 0 && <Missed items={missed} act={act} onEdit={onEdit} />}
           {failed.length > 0 && (
             <Group
               title={`Đăng lỗi (${failed.length})`}
               hint="Bài chưa lên mạng. Xem lý do, sửa nếu cần rồi đăng lại."
               items={failed}
               act={act}
+              onEdit={onEdit}
             />
           )}
           {review.length > 0 && (
@@ -293,11 +297,13 @@ function Group({
   hint,
   items,
   act,
+  onEdit,
 }: {
   title: string;
   hint: string;
   items: QueueItem[];
   act: Act;
+  onEdit?: (postId: string) => void;
 }) {
   return (
     <div className="mt-3">
@@ -305,7 +311,7 @@ function Group({
       <p className="text-sm text-mute">{hint}</p>
       <ul className="mt-2 flex flex-col gap-2">
         {items.map((i) => (
-          <Row key={i.target_id} item={i} act={act} />
+          <Row key={i.target_id} item={i} act={act} onEdit={onEdit} />
         ))}
       </ul>
     </div>
@@ -313,7 +319,7 @@ function Group({
 }
 
 /** Bài lỡ giờ (máy tắt hoặc tạm dừng quá 15 phút): đăng tất cả ngay (xác nhận 2 bước) hoặc xếp lại từng bài. */
-function Missed({ items, act }: { items: QueueItem[]; act: Act }) {
+function Missed({ items, act, onEdit }: { items: QueueItem[]; act: Act; onEdit: (postId: string) => void }) {
   const [confirm, setConfirm] = useState(false);
   const [open, setOpen] = useState(items.length <= 3);
   const posts = new Set(items.map((i) => i.post_id)).size;
@@ -367,7 +373,7 @@ function Missed({ items, act }: { items: QueueItem[]; act: Act }) {
       {open && (
         <ul className="mt-2 flex flex-col gap-2">
           {items.map((i) => (
-            <Row key={i.target_id} item={i} act={act} />
+            <Row key={i.target_id} item={i} act={act} onEdit={onEdit} />
           ))}
         </ul>
       )}
