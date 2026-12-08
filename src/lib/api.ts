@@ -53,7 +53,17 @@ export type QueueItem = {
   error_message: string | null; caption: string; title: string | null; missed: boolean;
 };
 export type Account = { id: string; platform: Platform; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: string | null; connected_at: string };
-export type AccountsView = { accounts: Account[]; youtube_ready: boolean; meta_ready: boolean };
+export type AccountsView = {
+  accounts: Account[];
+  youtube_ready: boolean;
+  /** Facebook kết nối được (và Instagram gắn Page). */
+  meta_ready: boolean;
+  /** Instagram kết nối được (qua Facebook hoặc riêng). */
+  instagram_ready: boolean;
+  /** Instagram có nút kết nối riêng, không cần Page. */
+  instagram_direct: boolean;
+  threads_ready: boolean;
+};
 export type PageView = { page_id: string; page_name: string; instagram_username: string | null };
 export type Privacy = "public" | "unlisted" | "private";
 export type AppInfo = { version: string; limits_verified_on: string };
@@ -104,6 +114,7 @@ export const api = {
   connectMeta: () => invoke<PageView[]>("account_connect_meta"),
   choosePage: (pageId: string) => invoke<Account[]>("account_choose_page", { pageId }),
   connectThreads: () => invoke<Account>("account_connect_threads"),
+  connectInstagram: () => invoke<Account>("account_connect_instagram"),
   disconnectAccount: (id: string) => invoke<unknown>("account_disconnect", { id }),
   calendarRange: (from: string, to: string) => invoke<CalPost[]>("calendar_range", { from, to }),
   calendarSettings: () => invoke<CalSettings>("calendar_settings"),

@@ -32,6 +32,7 @@ export function parseState(state: unknown): AppState | null {
 export type Delivery =
   | { kind: "meta"; user_token: string }
   | { kind: "threads"; user_id: string; token: string; expires_in: number }
+  | { kind: "instagram"; user_id: string; token: string; expires_in: number }
   | { kind: "error"; message: string };
 
 /** Mã hóa kết quả tới khóa công khai của phần mềm và tạo địa chỉ loopback để chuyển trình duyệt về. */
@@ -54,3 +55,19 @@ export function errorText(e: unknown): string {
 }
 
 export const MAX_VIDEO_BYTES = 1024 * 1024 * 1024;
+
+/** Đọc kết quả đổi mã ngắn hạn của Instagram: trả thẳng {access_token, user_id} hoặc bọc trong {data:[...]}. */
+export function igShort(v: Record<string, unknown>): { token: string; userId: string } {
+  const data = Array.isArray(v.data) ? (v.data[0] as Record<string, unknown> | undefined) : undefined;
+  const o = data ?? v;
+  const token = typeof o.access_token === "string" ? o.access_token : "";
+  if (!token) throw new Error("Instagram không trả token.");
+  return { token, userId: String(o.user_id ?? "") };
+}
+
+/** Địa chỉ kiểm token trước khi cấp chỗ tải video. Thiếu `platform` thì coi là Threads (bản cũ). */
+export function uploadCheckUrl(platform: unknown): string | null {
+  if (platform === undefined || platform === "threads") return "https://graph.threads.net/v1.0/me?fields=id";
+  if (platform === "instagram") return "https://graph.instagram.com/v27.0/me?fields=user_id";
+  return null;
+}

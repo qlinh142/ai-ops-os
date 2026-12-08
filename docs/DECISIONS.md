@@ -76,6 +76,12 @@ Mô hình B thay một phần các ADR-V1 bên dưới. ADR-V1 nào bị thay th
 - **Đánh đổi:** ai có link thư mục gốc xem được video chưa đăng. Campaign cần giữ kín để ngoài thư mục chung. Phương án riêng tư (tài khoản dịch vụ được share thư mục) để sau nếu cần.
 - **Khóa API:** người dùng dán vào phần mềm, cất trong Windows Credential Manager (CLAUDE.md luật 6), không trả lại giao diện, không ghi log.
 
+### ADR-B-14 · Instagram kết nối riêng bằng Instagram Login, không cần Page (0.0.11, 08/12/2026)
+- **Bối cảnh:** chủ dự án dùng Instagram và Threads không gắn fanpage, muốn kết nối hai nền tảng này trước Facebook.
+- **Lựa chọn:** thêm đường "Instagram API with Instagram Login" (graph.instagram.com, quyền `instagram_business_basic`, `instagram_business_content_publish`). Đổi mã ở hàm cloud (`/instagram`, App Secret Instagram trong Secret Manager); token dài hạn 60 ngày tự gia hạn không cần secret. Đường này không có tải lên tiếp tục từ máy, nên video đi qua kho tạm như Threads (`/threads-upload` nhận thêm `platform: "instagram"`, kiểm token với graph.instagram.com). Đường cũ qua Facebook Page giữ nguyên; token lưu có cờ `instagram_login` để chọn đường đăng. Mỗi mã app (META_APP_ID + META_LOGIN_CONFIG_ID, INSTAGRAM_APP_ID, THREADS_APP_ID) bật riêng nút Kết nối của nền tảng đó.
+- **Nguồn (kiểm 08/12/2026):** [Business Login for Instagram](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login), [Content Publishing](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/content-publishing).
+- **Hạn chế:** Instagram cần tài khoản chuyên nghiệp (Business hoặc Creator); chưa qua App Review thì tài khoản phải có vai trò Instagram Tester trong app.
+
 ### ADR-B-09 · Giới hạn nền tảng ở một file JSON dùng chung
 - **Lựa chọn:** `shared/platform-limits.json` giữ mọi giá trị trong bảng ADR-V1-08 kèm nguồn và ngày kiểm; lõi Rust nhúng file lúc build. Giao diện không giữ bản luật riêng, hỏi lõi để kiểm (nguyên tắc 3).
 

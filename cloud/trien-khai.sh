@@ -13,17 +13,29 @@ gcloud services enable cloudfunctions.googleapis.com run.googleapis.com cloudbui
   artifactregistry.googleapis.com secretmanager.googleapis.com iamcredentials.googleapis.com \
   firebasestorage.googleapis.com storage.googleapis.com
 
-echo "== 2. Thông tin Meta App (không bí mật)"
-read -rp "META_APP_ID (App ID của Meta App): " META_APP_ID
+echo "== 2. Thông tin Meta App (không bí mật). Nền tảng chưa dùng thì bấm Enter để bỏ trống."
+read -rp "INSTAGRAM_APP_ID (Instagram app ID, mục Instagram > API setup with Instagram login): " INSTAGRAM_APP_ID
 read -rp "THREADS_APP_ID (Threads App ID trong mục Threads của Meta App): " THREADS_APP_ID
+read -rp "META_APP_ID (App ID của Meta App, chỉ cần khi kết nối Facebook): " META_APP_ID
 EXCHANGE_URL="https://${REGION}-${PROJECT}.cloudfunctions.net/doima"
-printf 'META_APP_ID=%s\nTHREADS_APP_ID=%s\nEXCHANGE_URL=%s\n' "$META_APP_ID" "$THREADS_APP_ID" "$EXCHANGE_URL" > functions/.env
+printf 'META_APP_ID=%s\nINSTAGRAM_APP_ID=%s\nTHREADS_APP_ID=%s\nEXCHANGE_URL=%s\n' \
+  "$META_APP_ID" "$INSTAGRAM_APP_ID" "$THREADS_APP_ID" "$EXCHANGE_URL" > functions/.env
 
 echo "== 3. Khóa bí mật (dán khi được hỏi, màn hình không hiện ký tự)"
-npx -y firebase-tools@15 functions:secrets:set META_APP_SECRET --project "$PROJECT"
-npx -y firebase-tools@15 functions:secrets:set THREADS_APP_SECRET --project "$PROJECT"
+# Nền tảng bỏ trống: đặt khóa là "-" (hàm hiểu là chưa thiết lập), để triển khai không đòi khóa.
+secret() {
+  if [ -n "$2" ]; then
+    echo "Dán $1:"
+    npx -y firebase-tools@15 functions:secrets:set "$1" --project "$PROJECT"
+  else
+    printf -- '-' | npx -y firebase-tools@15 functions:secrets:set "$1" --project "$PROJECT" --data-file=- >/dev/null
+  fi
+}
+secret INSTAGRAM_APP_SECRET "$INSTAGRAM_APP_ID"
+secret THREADS_APP_SECRET "$THREADS_APP_ID"
+secret META_APP_SECRET "$META_APP_ID"
 
-echo "== 4. Kho tạm cho video Threads: tự xóa sau 1 ngày"
+echo "== 4. Kho tạm cho video Threads và Instagram: tự xóa sau 1 ngày"
 BUCKET=$(gcloud storage buckets list --format='value(name)' | grep -E 'firebasestorage\.app$|appspot\.com$' | head -n1 || true)
 if [ -z "$BUCKET" ]; then
   echo "Chưa có kho Firebase Storage. Mở Firebase Console > Storage > Get started, rồi chạy lại lệnh này."; exit 1
@@ -42,6 +54,7 @@ npx -y firebase-tools@15 deploy --only functions --project "$PROJECT"
 echo
 echo "Xong. Địa chỉ hàm: $EXCHANGE_URL"
 echo "Khai báo trong Meta App:"
-echo "  Facebook Login for Business > Valid OAuth Redirect URIs: $EXCHANGE_URL/meta"
-echo "  Threads > Redirect Callback URLs:                      $EXCHANGE_URL/threads"
-echo "Thêm secret EXCHANGE_URL=$EXCHANGE_URL vào GitHub."
+[ -n "$INSTAGRAM_APP_ID" ] && echo "  Instagram > Business login settings > OAuth redirect URIs: $EXCHANGE_URL/instagram"
+[ -n "$THREADS_APP_ID" ] && echo "  Threads > Redirect Callback URLs:                         $EXCHANGE_URL/threads"
+[ -n "$META_APP_ID" ] && echo "  Facebook Login for Business > Valid OAuth Redirect URIs:  $EXCHANGE_URL/meta"
+echo "Thêm secret EXCHANGE_URL=$EXCHANGE_URL vào GitHub (cùng INSTAGRAM_APP_ID, THREADS_APP_ID)."
