@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Editor } from "../compose/Editor";
@@ -518,8 +519,16 @@ function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; on
     }
   }
 
+  // Hộp nổi giữa màn hình: trước đây khung nằm dưới cuối bảng nên bấm "+ Thêm" tưởng không có gì.
   return (
-    <div className="mt-4 rounded-card border border-brand bg-surface p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Chọn bài nháp đăng lúc ${dayTime(props.at)}`}
+      onClick={props.onClose}
+    >
+      <div className="w-full max-w-xl rounded-card border border-brand bg-surface p-4 shadow-lg" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-start gap-2">
         <p className="mr-auto font-semibold">Chọn bài nháp đăng lúc {dayTime(props.at)}</p>
         <button className="min-h-11 px-3 text-sm font-semibold" onClick={props.onClose}>
@@ -551,6 +560,10 @@ function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; on
           </li>
         ))}
       </ul>
+      {drafts !== null && ready.length < drafts.length && (
+        <p className="mt-2 text-xs text-mute">{drafts.length - ready.length} bài còn lỗi chưa hiện ở đây, sửa ở Nội dung.</p>
+      )}
+      </div>
     </div>
   );
 }
@@ -599,7 +612,9 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
 
   async function template() {
     try {
-      const path = await api.excelSaveTemplate();
+      const dir = await open({ directory: true, multiple: false, title: "Chọn thư mục lưu file mẫu" });
+      if (typeof dir !== "string") return;
+      const path = await api.excelSaveTemplate(dir);
       setMsg({ ok: true, text: `Đã lưu file mẫu: ${path}. Trang "Nhờ Claude lên lịch" trong file có sẵn câu nhờ Claude điền.` });
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });

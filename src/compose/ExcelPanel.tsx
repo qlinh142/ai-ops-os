@@ -50,7 +50,9 @@ export function ExcelPanel({ onImported, refresh = 0 }: { onImported: () => void
   async function template() {
     setMessage(null);
     try {
-      const path = await api.excelSaveTemplate();
+      const dir = await open({ directory: true, multiple: false, title: "Chọn thư mục lưu file mẫu" });
+      if (typeof dir !== "string") return;
+      const path = await api.excelSaveTemplate(dir);
       setMessage({ ok: true, text: `Đã lưu file mẫu: ${path}` });
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
