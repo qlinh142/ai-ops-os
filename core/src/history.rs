@@ -1,4 +1,4 @@
-//! Lịch sử đăng bài: mọi bài đã đăng (và bài cần xem lại vì có thể đã lên mạng), mới nhất trước.
+//! Lịch sử đăng bài: mọi bài đã đăng, mới nhất trước. Bài cần xem lại nằm ở khối Cần xử lý (P-068), không ở đây.
 //! Chỉ đọc. Dùng để tra "video này đăng chưa, đăng ở đâu, link nào" khi nhập file Excel mới.
 
 use rusqlite::Connection;
@@ -17,7 +17,7 @@ pub struct Entry {
     pub video_file_name: String,
     pub platform: Platform,
     pub account_name: String,
-    /// `published` hoặc `needs_review` (không chắc đã đăng hay chưa).
+    /// Luôn `published` (giữ trường để giao diện cũ không lỗi).
     pub status: String,
     /// Giờ đăng thật; bài cần xem lại thì là giờ đã hẹn.
     pub at: Option<String>,
@@ -54,7 +54,7 @@ pub fn list(
     }
     let pattern = format!("%{}%", like_escape(q));
     let plat = platform.map(|p| p.as_str()).unwrap_or("");
-    let filter = "t.status IN ('published', 'needs_review')
+    let filter = "t.status = 'published'
          AND (?1 = '%%' OR v.file_name LIKE ?1 ESCAPE '\\' OR COALESCE(t.caption, '') LIKE ?1 ESCAPE '\\'
               OR COALESCE(t.title, '') LIKE ?1 ESCAPE '\\' OR COALESCE(t.external_url, '') LIKE ?1 ESCAPE '\\')
          AND (?2 = '' OR t.platform = ?2)";

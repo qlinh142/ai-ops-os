@@ -51,6 +51,7 @@ const LIBRARY: Video[] = [
   v(10, "Mẹo trang điểm 5 phút [1Tg4Xn6YaMu].mp4", 52_000, 1080, 1920, 39 * MB),
   v(11, "Feedback khách tháng 11 [1Bc8Vr5QeJo].mp4", 27_000, 1080, 1920, 19 * MB),
   v(12, "Livestream highlight [1Nd3Ks7PwLi].mp4", 88_000, 1080, 1920, 70 * MB),
+  v(13, "Mẹo chọn kem chống nắng [1Kc5Hs8DuNa].mp4", 36_000, 1080, 1920, 27 * MB),
 ];
 
 let folders: { id: string; path: string; last_scanned_at: string | null }[] = [];
@@ -131,6 +132,7 @@ type QItem = {
   caption: string; title: string | null; missed: boolean;
 };
 let queue: QItem[] = [];
+let conflicts: { post_id: string; video_file_name: string; field: string; field_label: string; app_value: string | null; file_value: string | null; scheduled: boolean; detected_at: string }[] = [];
 const scheduledDrafts = new Map<string, Draft>();
 
 function demoSchedule(postId: string, at: string | null) {
@@ -169,7 +171,7 @@ function calRange(from: string, to: string) {
     const at = q.status === "published" ? q.published_at ?? q.scheduled_at : q.scheduled_at;
     if (!at || Date.parse(at) < f || Date.parse(at) >= t) continue;
     const p = byPost.get(q.post_id) ?? { post_id: q.post_id, video_file_name: q.video_file_name, caption: q.caption.split("\n")[0] ?? "", at, draft: false, targets: [] };
-    p.targets.push({ target_id: q.target_id, platform: q.platform, status: q.status, external_url: q.external_url });
+    p.targets.push({ target_id: q.target_id, platform: q.platform, status: q.status, external_url: q.external_url, error_message: q.error_message });
     byPost.set(q.post_id, p);
   }
   for (const d of drafts) {
@@ -249,9 +251,14 @@ function seed() {
   post("Phỏng vấn khách", "Phỏng vấn khách hàng thân thiết", "#khachhang", ["facebook"], today - DAY + 12 * HOUR, "failed", { error_message: "Facebook báo lỗi mạng khi tải video lên (đã thử 3 lần). Bấm Đăng lại hoặc chọn giờ khác." });
   post("Đập hộp son", "Đập hộp son mới về: 5 màu hot nhất", "#unbox #son", ["threads", "youtube"], today + DAY + 9 * HOUR, "scheduled");
   post("Livestream highlight", "Highlight livestream tối qua 🔥", "#livestream", ["threads", "youtube", "facebook"], today + 2 * DAY + 19 * HOUR, "scheduled");
+  post("Mẹo chọn kem chống nắng", "Mẹo chọn kem chống nắng cho da dầu", "#kemchongnang", ["threads", "instagram"], today - 6 * HOUR, "scheduled", { missed: true });
   post("Hướng dẫn dùng máy", "Hướng dẫn dùng máy rửa mặt đúng cách", "#huongdan", ["youtube"], today + 3 * DAY + 12 * HOUR, "scheduled");
+  {
+    const d = drafts.find((x) => x.video_file_name.startsWith("Mẹo trang điểm"));
+    if (d) conflicts.push({ post_id: d.id, video_file_name: d.video_file_name, field: "caption", field_label: "caption", app_value: d.caption, file_value: cap("Trang điểm 5 phút đi làm, bản mới từ Sheet 💄", "#makeup #meotrangdiem #dilam"), scheduled: false, detected_at: iso(now - HOUR) });
+  }
   excelPath = "D:\\Video\\caption-thang-12.xlsx";
-  excelReport = { file_name: "caption-thang-12.xlsx", imported_at: iso(now - HOUR), rows: 13, created: 4, updated: 1, unchanged: 7, already_posted: 3, rescheduled: 1, missing_videos: ["Video chưa quay.mp4"], notes: [{ row: 12, message: "Caption giống hệt dòng 4. Nên viết caption khác cho mỗi video." }] };
+  excelReport = { file_name: "caption-thang-12.xlsx", imported_at: iso(now - HOUR), rows: 13, created: 4, updated: 1, unchanged: 6, already_posted: 3, rescheduled: 1, conflicts: 1, missing_videos: ["Video chưa quay.mp4"], notes: [{ row: 12, message: "Caption giống hệt dòng 4. Nên viết caption khác cho mỗi video." }] };
   driveKey = true;
   driveSheet = "1DemoSheetIdAbCdEf";
   driveFolder = "1DemoFolderIdAbCdEf";
@@ -266,7 +273,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:60;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.14: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.15: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -279,7 +286,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.14 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.15 (demo)", limits_verified_on: "2026-12-06" };
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
       case "unlock_pin":
@@ -394,7 +401,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         return {
           draft: d, at: ts.find((q) => q.status === "scheduled")?.scheduled_at ?? d.planned_at, youtube_privacy: ts.length ? "public" : null,
           content_editable: ts.every((q) => q.status === "scheduled"),
-          targets: ts.map((q) => ({ target_id: q.target_id, platform: q.platform, status: q.status, external_url: q.external_url })),
+          targets: ts.map((q) => ({ target_id: q.target_id, platform: q.platform, status: q.status, external_url: q.external_url, error_message: q.error_message })),
         };
       }
       case "calendar_edit_scheduled": {
@@ -415,17 +422,30 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "queue_list": return queue;
       case "history_list": {
         const q = String(args.query ?? "").toLowerCase();
-        const done = queue.filter((x) => x.status === "published" || x.status === "needs_review");
+        const done = queue.filter((x) => x.status === "published");
         const sample = done.length > 0 ? done : [
           { target_id: "h1", post_id: "h1", video_file_name: "Review son môi tháng 12.mp4", platform: "youtube" as const, account_name: "Kênh demo", status: "published" as const, scheduled_at: null, published_at: "2026-12-06T12:00:00Z", external_url: "https://youtube.com/shorts/demo", error_message: null, caption: "Review son môi tháng 12 🎄 #noel #review", title: "Review son môi tháng 12", missed: false },
           { target_id: "h2", post_id: "h1", video_file_name: "Review son môi tháng 12.mp4", platform: "threads" as const, account_name: "Kênh demo", status: "published" as const, scheduled_at: null, published_at: "2026-12-06T12:00:00Z", external_url: "https://threads.com/@demo/post/1", error_message: null, caption: "Review son môi tháng 12 🎄 #noel #review", title: null, missed: false },
-          { target_id: "h3", post_id: "h3", video_file_name: "Unbox quà Noel [1ZV2abc].mp4", platform: "threads" as const, account_name: "Kênh demo", status: "needs_review" as const, scheduled_at: "2026-12-07T12:00:00Z", published_at: null, external_url: null, error_message: null, caption: "Unbox quà Noel 🎁", title: null, missed: false },
         ];
         const hit = sample.filter((x) => (!args.platform || x.platform === args.platform) && (!q || `${x.video_file_name} ${x.caption} ${x.title ?? ""}`.toLowerCase().includes(q)));
         const entries = hit.map((x) => ({ target_id: x.target_id, post_id: x.post_id, video_file_name: x.video_file_name, platform: x.platform, account_name: x.account_name, status: x.status, at: x.published_at ?? x.scheduled_at, external_url: x.external_url, caption: x.caption, title: x.title }));
         const by: Record<string, number> = {};
         for (const x of sample) if (x.status === "published") by[x.platform] = (by[x.platform] ?? 0) + 1;
         return { entries, total: entries.length, by_platform: Object.entries(by) };
+      }
+      case "sync_conflicts": return conflicts;
+      case "sync_conflict_resolve": {
+        const c = conflicts.find((x) => x.post_id === args.postId && x.field === args.field);
+        if (!c) throw "Xung đột này đã được xử lý.";
+        if (args.useFile) { const d = drafts.find((x) => x.id === c.post_id); if (d && c.field === "caption") d.caption = c.file_value ?? ""; }
+        conflicts = conflicts.filter((x) => x !== c);
+        return null;
+      }
+      case "sync_conflict_resolve_all": {
+        const list = conflicts.filter((x) => x.field === args.field);
+        for (const c of list) { if (args.useFile) { const d = drafts.find((x) => x.id === c.post_id); if (d && c.field === "caption") d.caption = c.file_value ?? ""; } }
+        conflicts = conflicts.filter((x) => x.field !== args.field);
+        return { done: list.length, failed: [] };
       }
       case "queue_paused": return paused;
       case "queue_set_paused": paused = Boolean(args.paused); return paused;

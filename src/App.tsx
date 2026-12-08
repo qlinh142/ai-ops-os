@@ -43,7 +43,7 @@ export function App() {
 
   const body = {
     content: <ContentScreen />,
-    calendar: <ScheduleScreen onOpenContent={() => setScreen("content")} />,
+    calendar: <ScheduleScreen onOpenContent={() => setScreen("content")} onOpenAccounts={() => setScreen("accounts")} />,
     accounts: <AccountsScreen />,
     settings: <SettingsScreen version={info?.version ?? null} />,
   }[screen];

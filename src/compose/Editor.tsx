@@ -108,7 +108,7 @@ export function Editor(props: {
       if (!d) return;
       const at = when === "at" ? d.planned_at : null;
       if (when === "at" && !at) {
-        setError("Chọn giờ đăng ở ô “Giờ đăng dự kiến”, hoặc chọn Đăng ngay.");
+        setError("Chọn giờ đăng, hoặc chọn Đăng ngay.");
         return;
       }
       const count = await api.schedule(d.id, at, d.platforms.includes("youtube") ? privacy : null);
@@ -166,6 +166,8 @@ export function Editor(props: {
   }
 
   const generalIssues = check?.issues.filter((i) => i.platform === null) ?? [];
+  const errorIssue = check?.issues.find((i) => i.level === "error");
+  const firstError = errorIssue ? `${errorIssue.platform ? `${PLATFORM_NAME[errorIssue.platform]}: ` : ""}${errorIssue.message}` : null;
 
   return (
     <div className="rounded-card border border-line bg-surface p-5">
@@ -248,11 +250,14 @@ export function Editor(props: {
         </>
       )}
 
-      <label className="mt-4 block text-sm font-semibold" htmlFor="planned">
-        {sched ? "Giờ đăng (giờ Việt Nam)" : "Giờ đăng dự kiến (giờ Việt Nam, tùy chọn)"}
-      </label>
-      <input id="planned" type="datetime-local" className="mt-1 min-h-11 rounded-lg border border-line px-3" value={plannedLocal} onChange={(e) => setPlannedLocal(e.target.value)} />
-      {!sched && <p className="mt-1 text-xs text-mute">Dùng khi chọn “Đăng theo giờ” ở dưới.</p>}
+      {sched && (
+        <>
+          <label className="mt-4 block text-sm font-semibold" htmlFor="planned">
+            Giờ đăng (giờ Việt Nam)
+          </label>
+          <input id="planned" type="datetime-local" className="mt-1 min-h-11 rounded-lg border border-line px-3" value={plannedLocal} onChange={(e) => setPlannedLocal(e.target.value)} />
+        </>
+      )}
 
       {check && check.issues.length > 0 && (
         <ul className="mt-4 flex flex-col gap-1" aria-label="Lỗi và lưu ý">
@@ -314,10 +319,18 @@ export function Editor(props: {
           {(["now", "at"] as const).map((w) => (
             <label key={w} className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 ${when === w ? "border-brand bg-brand-soft" : "border-line"}`}>
               <input type="radio" name="when" className="size-5 accent-brand" checked={when === w} onChange={() => setWhen(w)} />
-              {w === "now" ? "Đăng ngay" : "Đăng theo giờ dự kiến"}
+              {w === "now" ? "Đăng ngay" : "Đặt lịch"}
             </label>
           ))}
         </div>
+        {when === "at" && (
+          <>
+            <label className="mt-3 block text-sm font-semibold" htmlFor="planned">
+              Giờ đăng (giờ Việt Nam)
+            </label>
+            <input id="planned" type="datetime-local" className="mt-1 min-h-11 rounded-lg border border-line px-3" value={plannedLocal} onChange={(e) => setPlannedLocal(e.target.value)} />
+          </>
+        )}
         {input.platforms.includes("youtube") && (
           <label className="mt-3 block text-sm">
             <span className="font-semibold">Hiển thị trên YouTube</span>
@@ -335,9 +348,13 @@ export function Editor(props: {
           disabled={busy || !input.video_id || (check?.issues.some((i) => i.level === "error") ?? true)}
           onClick={() => void enqueue()}
         >
-          Lưu và lên lịch
+          {busy ? "Đang lưu…" : when === "now" ? "Đăng ngay" : "Đặt lịch"}
         </button>
-        <p className="mt-1 text-xs text-mute">Cần kết nối tài khoản các nền tảng đã chọn ở mục Tài khoản. Hết lỗi thì nút mới bấm được.</p>
+        {firstError ? (
+          <p className="mt-1 text-xs text-bad">Chưa bấm được: {firstError}</p>
+        ) : (
+          <p className="mt-1 text-xs text-mute">Cần kết nối tài khoản các nền tảng đã chọn ở mục Tài khoản.</p>
+        )}
       </fieldset>
 
       <div className="mt-5 flex flex-wrap items-center gap-2">

@@ -16,6 +16,9 @@
   --color-warn-soft: #fdf1d8;
   --color-bad: #b3403a;
   --color-bad-soft: #fdecec;
+  /* Chờ đăng, đang đăng: trung tính, không dùng màu brand (brand chỉ cho nút và điều hướng). */
+  --color-info: #3c5a78;
+  --color-info-soft: #e8eef4;
   --radius-card: 14px;
 }
 
