@@ -8,6 +8,7 @@ mod hello;
 mod publishing;
 mod queue_cmds;
 mod relink_cmds;
+mod thumb_cmds;
 mod secrets;
 
 use std::path::PathBuf;
@@ -240,6 +241,7 @@ pub fn run() {
             relink_cmds::relink_preview,
             relink_cmds::relink_apply,
             relink_cmds::videos_missing,
+            thumb_cmds::video_thumbs,
             commands::update_check_file,
             commands::update_install,
             queue_cmds::accounts_list,

@@ -22,6 +22,7 @@ pub mod relink;
 pub mod scheduler;
 pub mod sync_base;
 pub mod targets;
+pub mod thumb;
 pub mod update_file;
 pub mod update_guard;
 

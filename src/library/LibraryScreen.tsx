@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, displayPath, errorText, type Folder, type ScanReport, type Video } from "../lib/api";
 import { formatBytes, formatDuration, formatShape } from "../lib/format";
+import { Thumb, useThumbs } from "../lib/thumbs";
 import { CompatBadges } from "./CompatBadges";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; folders: Folder[]; videos: Video[] };
@@ -13,6 +14,7 @@ export function LibraryScreen() {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const thumbs = useThumbs(state.kind === "ready" ? state.videos.map((v) => v.id) : []);
 
   const reload = useCallback(async (q: string) => {
     try {
@@ -125,6 +127,7 @@ export function LibraryScreen() {
         <ul className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {videos.map((v) => (
             <li key={v.id} className="rounded-card border border-line bg-surface p-4">
+              <Thumb url={thumbs[v.id]} className="mb-3 aspect-video w-full" />
               <p className="truncate font-semibold" title={displayPath(v.source_path)}>
                 {v.file_name}
               </p>

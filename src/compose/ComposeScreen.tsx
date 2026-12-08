@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type Draft, type DraftInput, type Platform, type Video } from "../lib/api";
+import { Thumb, useThumbs } from "../lib/thumbs";
 import { Editor } from "./Editor";
 import { RelinkButton } from "./RelinkButton";
 import { SourcePanel } from "./SourcePanel";
@@ -198,6 +199,7 @@ function DraftList({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [onlyProblems, setOnlyProblems] = useState(false);
+  const thumbs = useThumbs(drafts.map((d) => d.video_id));
 
   if (drafts.length === 0) {
     return (
@@ -339,6 +341,9 @@ function DraftList({
                 pick(next);
               }}
             />
+            <button className="flex-none" tabIndex={-1} aria-hidden onClick={() => onOpen(d)}>
+              <Thumb url={thumbs[d.video_id]} />
+            </button>
             <button className="min-w-0 flex-1 basis-60 text-left" onClick={() => onOpen(d)}>
               <span className="block truncate font-semibold" title={d.video_file_name}>
                 {d.video_file_name ? prettyName(d.video_file_name) : "(không thấy video)"}

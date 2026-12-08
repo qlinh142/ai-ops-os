@@ -155,6 +155,8 @@ export const api = {
   relinkPreview: (path: string) => invoke<RelinkPlan>("relink_preview", { path }),
   relinkApply: (path: string) => invoke<number>("relink_apply", { path }),
   videosMissing: () => invoke<MissingVideo[]>("videos_missing"),
+  /** Ảnh thu nhỏ (ảnh `data:`) theo mã video; video chưa có ảnh thì không có trong kết quả. Tối đa 200 mã. */
+  videoThumbs: (ids: string[]) => invoke<Record<string, string>>("video_thumbs", { ids }),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),

@@ -278,7 +278,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.21: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.23: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -291,7 +291,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.21 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.23 (demo)", limits_verified_on: "2026-12-06" };
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
       case "unlock_pin":
@@ -355,6 +355,17 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "drive_stop": return null;
       case "drive_open_dir": return null;
       case "videos_missing": return [];
+      case "video_thumbs": {
+        // Demo: ảnh giả (dải màu theo mã video). Bản thật lấy ảnh Windows Explorer đã tạo cho file.
+        const out: Record<string, string> = {};
+        for (const id of args.ids as string[]) {
+          let h = 0;
+          for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},55%,62%)"/><stop offset="1" stop-color="hsl(${(h + 60) % 360},55%,40%)"/></linearGradient></defs><rect width="160" height="90" fill="url(#g)"/><polygon points="70,30 70,60 96,45" fill="white" opacity="0.85"/></svg>`;
+          out[id] = "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+        }
+        return out;
+      }
       case "relink_preview": {
         const item = (d: Draft) => ({ post_id: d.id, caption: d.caption.split("\n")[0].slice(0, 60), old_file_name: d.video_file_name.replace(/( \[[^\]]+\])?\.mp4$/i, ""), new_path: null as string | null });
         const matched = drafts.slice(0, Math.max(0, drafts.length - 1)).map((d) => ({ ...item(d), new_path: `${String(args.path ?? "")}\\${d.video_file_name}` }));
