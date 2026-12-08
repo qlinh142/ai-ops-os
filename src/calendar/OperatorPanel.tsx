@@ -16,7 +16,7 @@ import {
 } from "../lib/api";
 import { accountProblems, show, vnDay } from "../lib/operator";
 import { RelinkButton } from "../compose/RelinkButton";
-import { Row, type Act } from "../queue/QueueScreen";
+import { PostCard, groupByPost, type Act } from "../queue/QueueScreen";
 
 type Data = {
   items: QueueItem[];
@@ -320,8 +320,8 @@ function Group({
       <h3 className="font-semibold">{title}</h3>
       <p className="text-sm text-mute">{hint}</p>
       <ul className="mt-2 flex flex-col gap-2">
-        {items.map((i) => (
-          <Row key={i.target_id} item={i} act={act} onEdit={onEdit} />
+        {groupByPost(items).map((g) => (
+          <PostCard key={g[0]?.post_id} targets={g} act={act} onEdit={onEdit} />
         ))}
       </ul>
     </div>
@@ -382,8 +382,8 @@ function Missed({ items, act, onEdit }: { items: QueueItem[]; act: Act; onEdit: 
       </div>
       {open && (
         <ul className="mt-2 flex flex-col gap-2">
-          {items.map((i) => (
-            <Row key={i.target_id} item={i} act={act} onEdit={onEdit} />
+          {groupByPost(items).map((g) => (
+            <PostCard key={g[0]?.post_id} targets={g} act={act} onEdit={onEdit} />
           ))}
         </ul>
       )}
