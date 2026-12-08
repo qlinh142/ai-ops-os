@@ -1,6 +1,6 @@
 # Product Spec — AI Ops OS · V1 Content Publisher
 
-Cập nhật: 08/12/2026 19:30 (giờ Việt Nam) · **Giai đoạn: v0.0 nội bộ, đã phát hành 0.0.13, 0.0.14 chờ merge**
+Cập nhật: 08/12/2026 20:30 (giờ Việt Nam) · **Giai đoạn: v0.0 nội bộ, 0.0.14 phát hành 08/12, đang làm 0.0.15**
 
 File này lưu tiến độ chốt tính năng. Quy ước:
 
@@ -33,6 +33,38 @@ Sơ đồ luồng hoạt động (bản 0.0.13): [`so-do/luong-hoat-dong.png`](s
 
 Lộ trình bảo mật theo số người dùng và 4 mức báo động đã chuyển sang file riêng [`SECURITY.md`](SECURITY.md).
 
+## 1d. Định vị, nguyên tắc vận hành và luồng chuẩn (đã chốt 08/12/2026)
+
+**Định vị V1: bán tự động.** Phần mềm tự chuẩn bị và tự đăng; người dùng duyệt những quyết định ảnh hưởng tới lịch đăng (Tự xếp lịch → Xem trước → Đặt lịch). Không có "chế độ tự động" riêng với nút Chạy/Dừng; Tạm dừng toàn bộ bộ đăng là đủ.
+
+**Nguyên tắc:** trong trạng thái bình thường người dùng chỉ đồng bộ, duyệt lịch và để phần mềm chạy. Phần mềm chỉ gọi người dùng khi cần quyết định hoặc có ngoại lệ. Phần mềm là hệ thống vận hành hàng đợi nội dung (các danh sách việc ổn định), không phải wizard từng bước.
+
+**Thuật ngữ** (khớp dữ liệu hiện có, không đổi code):
+
+| Tên gọi | Là gì | Trong dữ liệu |
+| --- | --- | --- |
+| Nội dung (bài) | Video + caption + tiêu đề YouTube + giờ đăng dự kiến | `posts` |
+| Lượt đăng | Một nền tảng của một bài, có trạng thái riêng | `post_targets` |
+| Trạng thái lượt đăng | draft, scheduled, publishing, published, failed, needs_review | chuyển trạng thái chỉ qua `targets.rs` |
+| Lỡ giờ | Trạng thái giao diện, **không phải trạng thái lưu**: scheduled và đã quá giờ hơn 15 phút | suy ra khi đọc |
+| Cần xử lý | Danh sách tổng hợp (truy vấn, không phải bảng mới): failed, needs_review, lỡ giờ, tài khoản hết hạn/mất kết nối, bài cần chọn phiên bản khi đồng bộ | truy vấn |
+
+**Luật bất biến** (mỗi luật có test; tính năng mới không được phá):
+
+1. `needs_review` (không biết đã đăng hay chưa) không bao giờ tự thử lại. Chỉ `failed` (biết chắc chưa đăng) mới an toàn để thử lại.
+2. Không có hai lượt đăng đang hoạt động hoặc đã đăng của cùng một video trên cùng một nền tảng (P-016).
+3. Đồng bộ không được âm thầm làm mất chỉnh sửa trong phần mềm (0.0.15, P-066).
+4. Bài trễ quá 15 phút không tự đăng (P-037).
+5. Thao tác bình thường không cần người dùng can thiệp; chỉ ngoại lệ và điểm quyết định mới gọi người dùng.
+
+**Ba luồng chuẩn.** Tính năng mới phải chỉ ra nó nằm ở luồng nào.
+
+| Luồng | Các bước |
+| --- | --- |
+| Lần đầu | Cài → đặt PIN → kết nối tài khoản → cấu hình khung giờ đăng → dán link file caption (Drive) hoặc chọn thư mục → sẵn sàng |
+| Hằng ngày | Đồng bộ → xử lý ngoại lệ (Cần xử lý) → Tự xếp lịch → xem trước → duyệt → bộ đăng tự chạy |
+| Ngoại lệ | Cần xử lý → biết vấn đề (lỗi / chưa rõ kết quả / lỡ giờ / tài khoản / xung đột đồng bộ) → hành động phù hợp (thử lại, kiểm tra trên nền tảng, đăng ngay, xếp lại lịch, kết nối lại, chọn phiên bản) → trở lại bình thường |
+
 ## 2. Bảng tính năng V1
 
 | Mã | Tính năng | Trạng thái | Ghi chú / quyết định | Cập nhật |
@@ -50,9 +82,9 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | P-022 | Code kiểm giới hạn từng nền tảng, có nguồn và ngày kiểm | Code xong 0.0.3 | `shared/platform-limits.json` (ADR-V1-08), lõi kiểm khi soạn và khi đặt lịch | 06/12 |
 | P-030 | Chọn nền tảng, đăng ngay hoặc đặt lịch | Code xong 0.0.4. 0.0.13: chọn nền tảng hàng loạt (tick nhiều bài, Áp dụng) và bật/tắt từng bài bằng nhãn FB/IG/Threads/YT; nút **Đăng ngay** cho bài đang chờ lịch (hỏi lại một lần) và cho bài nháp trong hộp + Thêm | App tự giữ lịch cho cả 4 nền tảng | 08/12 |
 | P-031 | Hàng đợi đăng tự động, làm tiếp khi sập, không tự đăng lại khi không chắc (needs_review) | Code xong 0.0.4–0.0.5 | Không retry sau khi đã gọi đăng; lỗi không rõ → cần xem lại | 06/12 |
-| P-035 | **Cài đặt đăng bài** chỉnh được: số bài tối đa mỗi ngày từng nền tảng (không vượt giới hạn API), khoảng cách tối thiểu giữa 2 bài, khung giờ đăng, nền tảng mặc định, chế độ YouTube mặc định | Một phần, code 0.0.10 (08/12): khung giờ đăng mỗi ngày (số khung = số bài tối đa/ngày, tối đa 12) và chế độ YouTube mặc định. Chưa có: giới hạn riêng từng nền tảng, khoảng cách tối thiểu, nền tảng mặc định | Đề xuất mặc định an toàn thấp hơn nhiều so với giới hạn API | 06/12 |
-| P-036 | **Hai chế độ đăng: Thủ công và Tự động** | Đã chốt (06/12) · một phần 0.0.10: màn **Lịch** (tuần, 1/2/4 tuần, kéo đổi giờ, + Thêm ở ô trống) và **Tự xếp lịch** (xem trước rồi đặt lịch; bài có Giờ đăng trong Excel giữ giờ, bài khác lấp ô trống; file mẫu có trang nhờ Claude lên lịch). 0.0.13: lịch mỗi ngày một ô, bài xếp theo giờ, thẻ gọn (giờ, tên video, nền tảng, trạng thái) có nút ✎ sửa; kéo sang ngày khác giữ giờ; + Thêm mở danh sách nội dung (tìm, Sửa chi tiết, Đặt giờ, Đăng ngay); khung giờ chọn bằng ô giờ; Tự xếp lịch tick từng bài. Chưa có: nút Chạy/Tạm dừng/Dừng riêng cho lượt tự động (Tạm dừng chung ở Hàng đợi vẫn dùng được) | **Thủ công:** người dùng tự tạo nội dung và tự bấm Đăng (ngay hoặc đặt giờ). **Tự động:** chỉnh cài đặt (P-035) rồi bấm Chạy; phần mềm lấy video có caption từ Excel (P-014), xếp lịch và tự đăng. Có màn theo dõi; **Tạm dừng** (giữ hàng đợi, sửa được caption/giờ/thứ tự, bấm Tiếp tục để chạy lại); **Dừng** (kết thúc lượt chạy, bài chưa đăng trả về danh sách chờ, không mất). Bài đang gửi dở lúc bấm Tạm dừng/Dừng được làm nốt để tránh đăng nửa vời hoặc trùng | 06/12 |
-| P-037 | **Bài lỡ giờ khi máy tắt** | Đã chốt (06/12) · code cách (1) ở 0.0.4: trễ hơn 15 phút không tự đăng, bài vào mục cần xử lý để chọn giờ mới hoặc hủy. Chưa có cách (2) dồn lịch | Trễ dưới 15 phút: đăng luôn. Trễ hơn: theo cài đặt, chọn 1 trong 2 cách. **(1) Chuyển sang thủ công:** bài vào danh sách chờ, người dùng tự chọn giờ đăng. **(2) Dồn lịch:** bài lỡ được xếp lần lượt vào các ô giờ tiếp theo theo cài đặt đăng (P-035), các bài đã lên lịch phía sau lùi lại để giữ đúng thứ tự. Đề xuất mặc định (1). Facebook/YouTube có thể giao lịch cho nền tảng nên ít bị lỡ (ADR-B-07) | 06/12 |
+| P-035 | **Cài đặt đăng bài** chỉnh được: số bài tối đa mỗi ngày từng nền tảng (không vượt giới hạn API), khoảng cách tối thiểu giữa 2 bài, khung giờ đăng, nền tảng mặc định, chế độ YouTube mặc định | Một phần, code 0.0.10 (08/12): khung giờ đăng mỗi ngày (số khung = số bài tối đa/ngày, tối đa 12) và chế độ YouTube mặc định. Chưa có: nền tảng mặc định (0.0.15, P1: mặc định = các nền tảng đang kết nối), giới hạn riêng từng nền tảng và khoảng cách tối thiểu (làm sau nếu thực tế cần) | Đề xuất mặc định an toàn thấp hơn nhiều so với giới hạn API | 06/12 |
+| P-036 | **Hai cách lên lịch: Thủ công và Có hỗ trợ (bán tự động)** | Đổi 08/12: bỏ nút Chạy/Dừng riêng, xem mục 1d. Đã chốt (06/12) · một phần 0.0.10: màn **Lịch** (tuần, 1/2/4 tuần, kéo đổi giờ, + Thêm ở ô trống) và **Tự xếp lịch** (xem trước rồi đặt lịch; bài có Giờ đăng trong Excel giữ giờ, bài khác lấp ô trống; file mẫu có trang nhờ Claude lên lịch). 0.0.13: lịch mỗi ngày một ô, bài xếp theo giờ, thẻ gọn (giờ, tên video, nền tảng, trạng thái) có nút ✎ sửa; kéo sang ngày khác giữ giờ; + Thêm mở danh sách nội dung (tìm, Sửa chi tiết, Đặt giờ, Đăng ngay); khung giờ chọn bằng ô giờ; Tự xếp lịch tick từng bài. Không làm nút Chạy/Tạm dừng/Dừng riêng cho lượt tự động; Tạm dừng chung ở Hàng đợi là đủ (chốt 08/12) | **Bản 06/12 (thay bằng mục 1d từ 08/12):** **Thủ công:** người dùng tự tạo nội dung và tự bấm Đăng (ngay hoặc đặt giờ). **Tự động:** chỉnh cài đặt (P-035) rồi bấm Chạy; phần mềm lấy video có caption từ Excel (P-014), xếp lịch và tự đăng. Có màn theo dõi; **Tạm dừng** (giữ hàng đợi, sửa được caption/giờ/thứ tự, bấm Tiếp tục để chạy lại); **Dừng** (kết thúc lượt chạy, bài chưa đăng trả về danh sách chờ, không mất). Bài đang gửi dở lúc bấm Tạm dừng/Dừng được làm nốt để tránh đăng nửa vời hoặc trùng | 06/12 |
+| P-037 | **Bài lỡ giờ khi máy tắt** | Đã chốt (06/12) · code cách (1) ở 0.0.4: trễ hơn 15 phút không tự đăng, bài vào mục cần xử lý để chọn giờ mới hoặc hủy. 0.0.15 (P0): xử lý hàng loạt bài lỡ giờ ở khối Cần xử lý (Đăng tất cả ngay / Xếp lại lịch). Cách (2) dồn lịch tự động để P2 | Trễ dưới 15 phút: đăng luôn. Trễ hơn: theo cài đặt, chọn 1 trong 2 cách. **(1) Chuyển sang thủ công:** bài vào danh sách chờ, người dùng tự chọn giờ đăng. **(2) Dồn lịch:** bài lỡ được xếp lần lượt vào các ô giờ tiếp theo theo cài đặt đăng (P-035), các bài đã lên lịch phía sau lùi lại để giữ đúng thứ tự. Đề xuất mặc định (1). Facebook/YouTube có thể giao lịch cho nền tảng nên ít bị lỡ (ADR-B-07) | 06/12 |
 | P-040 | Kết nối 1 Page, 1 Instagram, 1 Threads, 1 kênh YouTube | Đã chốt · code xong (0.0.4–0.0.12). **Threads chạy thật từ 0.0.12 (08/12)**: hàm đổi mã trên Firebase (asia-southeast1), video qua kho tạm US và xóa ngay khi Threads nhận xong. **Instagram**: Instagram Login (0.0.11) không còn mở cho app mới; Meta chỉ cho "API setup with Unified login" (cần app gắn hồ sơ doanh nghiệp, không cần Page) hoặc qua Facebook Login (cần Page). Chọn Unified login, đang chờ gắn hồ sơ doanh nghiệp. **Facebook**: chờ cấu hình đăng nhập (login config) | Meta App và Google Cloud Project thuộc chủ dự án | 06/12 |
 | P-044 | YouTube: chọn public / unlisted / private | Code xong 0.0.4 (mặc định trong Cài đặt lịch, chọn lại khi đặt từng bài) | Không cần audit từ 02/11/2026. Tùy chọn khác (dành cho trẻ em, danh mục…) đề xuất ở 0.0.15 | 06/12 |
 | P-050 | Theo dõi trạng thái và link bài từng nền tảng | Code xong 0.0.4 (Danh sách: chờ, đang đăng, cần xử lý, đã đăng 7 ngày). 0.0.13: tab **Lịch sử đăng** (mọi bài đã đăng và cần xem lại, mới nhất trước, link xem bài, tìm theo tên/caption/tiêu đề/link, lọc và đếm theo nền tảng) | Dùng để tra video nào đã đăng khi nhập file Excel mới | 08/12 |
@@ -62,6 +94,8 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | P-063 | **Phần mềm độc lập (local-first):** dữ liệu, token, lịch nằm trên máy người dùng; nhà phát triển không lưu thông tin cá nhân | Đã chốt cho v0.0 (mô hình B, 06/12) | Vướng: Instagram/Threads cần video có link công khai (người dùng phải có kho cloud riêng); chỉ đăng đúng giờ khi máy bật (chủ dự án bật máy khoảng 16/24 giờ: đề xuất chạy nền, tự khởi động cùng máy, chặn ngủ khi có bài sắp đăng, cảnh báo khi đặt lịch ngoài giờ bật máy, bài lỡ giờ thì hỏi trước khi đăng; Facebook/YouTube có thể giao lịch cho nền tảng giữ); xem trên điện thoại cần server hoặc bỏ tính năng này; App Review vẫn cần nếu dùng Meta App của nhà phát triển, trừ khi mỗi người tự tạo app riêng. Xem 3 phương án ở mục 3 | 06/12 |
 | P-064 | **Khóa phần mềm:** mã PIN riêng của app (6 số) hoặc Windows Hello, chọn trong Cài đặt; quên PIN thì mở bằng **mã khôi phục** (cấp 2, hiện một lần lúc cài đặt) hoặc Windows Hello rồi đặt PIN mới; sai 5 lần thì chờ, thời gian chờ tăng dần. Token vẫn do kho khóa Windows giữ để lịch đăng chạy cả khi chưa mở khóa | Đã chốt (06/12) · code xong | Thay câu hỏi mở 10. Mã PIN và mã khôi phục chỉ lưu dạng băm (Argon2id). Bản đầu: PIN luôn bật, Hello là nút mở thêm (chưa có công tắc chọn); quên PIN chỉ đặt lại bằng mã khôi phục, chưa đặt lại qua Hello | 06/12 |
 | P-065 | **Bản demo trên trình duyệt** để người khác thử và góp ý luồng dùng | Xong 08/12 (0.0.14): giao diện thật chạy với dữ liệu mẫu (12 video, 4 tài khoản, bài nháp có lỗi, bài đã lên lịch, đã đăng, cần xem lại, lỗi), không đăng thật; tải lại trang về dữ liệu đầu; mở `?trong` để bắt đầu từ trống | Link Artifact riêng tư, chủ dự án mời người thử bằng Share; người thử bình luận trên trang. Build: `npx vite build -c vite.demo.config.ts` | 08/12 |
+| P-066 | **Đồng bộ an toàn Excel/Sheet ↔ phần mềm** (luật bất biến 3) | Đã chốt 08/12 · làm 0.0.15 (P0) | So ba bên theo từng trường (caption, tiêu đề YouTube, nền tảng, giờ đăng) với giá trị lần đồng bộ trước: file không đổi thì giữ bản phần mềm; phần mềm không đổi thì lấy bản file; cả hai đổi cùng một trường thì bài vào "Cần chọn phiên bản", trong lúc chờ giữ bản phần mềm. Không bật hộp thoại khi đồng bộ; báo cáo ghi số bài cần chọn; có "áp dụng cho tất cả". Cần migration mới lưu giá trị mốc (không sửa migration cũ) | 08/12 |
+| P-067 | **Màn điều hành đầu màn Lịch**: trạng thái hệ thống (bộ đăng chạy/tạm dừng, tài khoản), Hôm nay (sắp đăng, đã đăng, sẵn sàng, cần xử lý, bài tiếp theo), khối Cần xử lý | Đã chốt 08/12 · làm 0.0.15 (P0) | Không thêm màn Home riêng. Cần xử lý là truy vấn tổng hợp (mục 1d), không thêm trạng thái. Khi tạm dừng, đầu màn đổi rõ: "Đăng bài đang tạm dừng, N bài giữ lịch nhưng không đăng" + Tiếp tục. Sau đó (P1): sức chứa lịch theo ngày, Xem thay đổi sau đồng bộ | 08/12 |
 | P-061 | Xem tiến độ trên **điện thoại** qua trình duyệt | Hoãn (không có ở mô hình B) | Cùng server với phần mềm PC nên số liệu khớp; làm giao diện gọn cho màn hình nhỏ ở trang Hàng đợi | 06/12 |
 
 ---
@@ -108,6 +142,7 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | 08/12/2026 | Chống đăng trùng: một video đã chờ đăng, đang đăng, đã đăng hoặc cần xem lại trên một nền tảng thì bài khác cùng video không đặt lịch được trên nền tảng đó (lõi từ chối, Tự xếp lịch báo lý do). Nhập lại Excel bỏ qua video đã lên lịch/đã đăng, báo số dòng bỏ qua. Bài lỗi (failed) không tính. Video cùng dung lượng và thời lượng coi là cùng nội dung (đổi tên, chép). Caption trùng chỉ cảnh báo. Không có quy tắc đặt tên video (mọi dòng có link Drive); quy tắc file caption: `QUY_TAC_EXCEL.md`. Thêm nút Đăng ngay cho bài đang chờ lịch. Thêm tab Lịch sử đăng (chỉ đọc: bài đã đăng và cần xem lại, tìm kiếm, lọc nền tảng) | Thread |
 | 08/12/2026 | 0.0.14: nhập lại Excel cập nhật cả bài từ Excel đã lên lịch nhưng chưa đăng (kiểm trước, lỗi thì giữ bài cũ; dưới 5 phút trước giờ đăng thì không đổi). Cột Nền tảng trống thì giữ nền tảng đã chọn trong phần mềm | Thread |
 | 08/12/2026 | Đề xuất 0.0.14: tùy chọn đăng theo nền tảng làm mặc định trong Cài đặt (YouTube: dành cho trẻ em, danh mục, báo người đăng ký, khai báo nội dung AI; Instagram: hiện trên lưới; Threads: ai được trả lời). Hiện đặt cứng: YouTube không dành cho trẻ em, danh mục 22; Instagram share_to_feed | Thread |
+| 08/12/2026 | Định vị V1 bán tự động; bỏ chế độ Tự động có nút Chạy/Dừng (P-036). Thêm mục 1d: nguyên tắc vận hành, thuật ngữ, 5 luật bất biến, 3 luồng chuẩn. "Lỡ giờ" giữ là trạng thái giao diện, không thành trạng thái lưu. Thứ tự 0.0.15: P0 đồng bộ an toàn (P-066), màn điều hành + xử lý hàng loạt bài lỡ giờ (P-067, P-037); P1 nền tảng mặc định, sức chứa lịch, xem thay đổi sau đồng bộ; P2 tùy chọn riêng từng nền tảng, dồn lịch tự động | Thread (góp ý GPT + chủ dự án chốt) |
 
 ---
 
@@ -117,7 +152,7 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | --- | --- |
 | Tài liệu V1 (kiến trúc, schema, quyết định, kế hoạch, test) | Xong, cập nhật theo các quyết định trên |
 | Tài liệu kỹ thuật cho mô hình B | Xong 06/12: ARCHITECTURE, DECISIONS (ADR-B-01…09), DATABASE_SCHEMA (SQLite), FEATURES (D-100…108), IMPLEMENTATION_PLAN (D0–D9), TEST-PLAN, CLAUDE.md. Bản server lưu ở `future/v1-server/` |
-| Code phần mềm PC | Bản phát hành mới nhất **0.0.13** (08/12); **0.0.14** chờ merge (PR 15). Có: kho video, khóa PIN/Windows Hello, sao lưu, tự cập nhật có chữ ký, soạn bài và kiểm luật, nhập Excel/Google Drive, hàng đợi và bộ đăng chạy nền, lịch tuần, Tự xếp lịch, chống đăng trùng, Lịch sử đăng. 119 test lõi Rust + 11 test giao diện; CI build bộ cài Windows mỗi lần merge |
+| Code phần mềm PC | Bản phát hành mới nhất **0.0.14** (08/12); đang làm **0.0.15** (P-066, P-067). Có: kho video, khóa PIN/Windows Hello, sao lưu, tự cập nhật có chữ ký, soạn bài và kiểm luật, nhập Excel/Google Drive, hàng đợi và bộ đăng chạy nền, lịch tuần, Tự xếp lịch, chống đăng trùng, Lịch sử đăng. 119 test lõi Rust + 11 test giao diện; CI build bộ cài Windows mỗi lần merge |
 | Repo GitHub `ai-ops-os` | Có (private), CI kiểm tra và workflow Phát hành tạo bộ cài + gói cập nhật |
 | Kết nối nền tảng | Threads chạy thật (0.0.12). YouTube code xong. Instagram chờ gắn hồ sơ doanh nghiệp (Unified login). Facebook chờ cấu hình đăng nhập |
 | AI gợi ý metadata | Hoãn (P-021) |
