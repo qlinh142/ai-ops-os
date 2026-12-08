@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 
-import { api, errorText, type Folder, type ScanReport, type Video } from "../lib/api";
+import { api, displayPath, errorText, type Folder, type ScanReport, type Video } from "../lib/api";
 import { formatBytes, formatDuration, formatShape } from "../lib/format";
 import { CompatBadges } from "./CompatBadges";
 
@@ -114,7 +114,7 @@ export function LibraryScreen() {
           Thêm thư mục
         </button>
       </div>
-      <p className="mt-2 text-sm text-mute">{folders.map((f) => f.path).join(" · ")}</p>
+      <p className="mt-2 text-sm text-mute">{folders.map((f) => displayPath(f.path)).join(" · ")}</p>
       {notice && <p className="mt-2 text-sm">{notice}</p>}
 
       {videos.length === 0 ? (
@@ -125,7 +125,7 @@ export function LibraryScreen() {
         <ul className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {videos.map((v) => (
             <li key={v.id} className="rounded-card border border-line bg-surface p-4">
-              <p className="truncate font-semibold" title={v.source_path}>
+              <p className="truncate font-semibold" title={displayPath(v.source_path)}>
                 {v.file_name}
               </p>
               <p className="mt-1 text-sm text-mute">

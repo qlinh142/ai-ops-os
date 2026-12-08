@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { api, errorText, shortTime, type DriveProgress, type DriveSyncReport, type DriveView } from "../lib/api";
+import { api, displayPath, errorText, shortTime, type DriveProgress, type DriveSyncReport, type DriveView } from "../lib/api";
 import { ReportView } from "./ExcelPanel";
 
 type State = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; view: DriveView };
@@ -169,7 +169,7 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
           {!view.sheet_id && !view.folder_id && !view.local_excel && !linksChanged && (
             <p className="text-mute">Chưa có file caption: dán link file caption, hoặc chọn file Excel trên máy ở mục “Caption từ Excel”. Video trên Drive phải để “Bất kỳ ai có đường liên kết”.</p>
           )}
-          <p className="break-all text-mute">Video tải về: {view.download_dir}</p>
+          <p className="break-all text-mute">Video tải về: {displayPath(view.download_dir)}</p>
         </div>
       )}
 
