@@ -4,6 +4,7 @@ import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type D
 import { DrivePanel } from "./DrivePanel";
 import { Editor } from "./Editor";
 import { ExcelPanel } from "./ExcelPanel";
+import { RelinkButton } from "./RelinkButton";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; drafts: Draft[]; videos: Video[] };
 
@@ -112,6 +113,7 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
       <DrivePanel onImported={afterDrive} />
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <h2 className="mr-auto text-xl font-bold">Bài nháp ({load.drafts.length})</h2>
+        <RelinkButton onDone={() => void reload()} />
         <button
           className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white"
           onClick={() => {

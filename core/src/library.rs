@@ -35,6 +35,10 @@ pub struct ScanReport {
     pub unreadable: usize,
     /// true khi chạm MAX_FILES: không đánh dấu "mất" cho video chưa thấy vì có thể chỉ là chưa quét tới.
     pub truncated: bool,
+    /// Video người dùng đã chuyển chỗ (cùng tên, dung lượng, ngày sửa; chỗ cũ không còn file): giữ nguyên
+    /// video trong kho, chỉ đổi đường dẫn, nên bài đã soạn hoặc đã lên lịch đi theo.
+    #[serde(default)]
+    pub moved: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -206,6 +210,23 @@ pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
                 |r| r.get(0),
             )
             .optional()?;
+        // Chưa thấy ở đường dẫn này: có phải video cũ vừa bị chuyển sang đây không?
+        let existing = match existing {
+            Some(id) => Some(id),
+            None => {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let moved = moved_from(&tx, &name, size, &modified, &seen)?;
+                if let Some(id) = &moved {
+                    tx.execute(
+                        "UPDATE videos SET source_path = ?2, folder_id = ?3, last_seen_at = ?4, status = 'ready'
+                         WHERE id = ?1",
+                        (id, &path, folder_id, &now),
+                    )?;
+                    report.moved += 1;
+                }
+                moved
+            }
+        };
         let id = match existing {
             Some(id) => {
                 tx.execute(
@@ -259,6 +280,32 @@ pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
     )?;
     tx.commit()?;
     Ok(report)
+}
+
+/// Video trong kho cùng tên, dung lượng, ngày sửa mà file ở đường dẫn cũ không còn: coi là đã chuyển chỗ.
+/// Bản chép (file cũ vẫn còn) không tính, để hai bản là hai video riêng như trước.
+fn moved_from(
+    conn: &Connection,
+    name: &str,
+    size: i64,
+    modified: &str,
+    seen: &HashSet<String>,
+) -> Result<Option<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, source_path FROM videos
+         WHERE file_name = ?1 AND size_bytes = ?2 AND source_modified_at = ?3
+         ORDER BY last_seen_at DESC",
+    )?;
+    let rows = stmt.query_map((name, size, modified), |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (id, old) = row?;
+        if !seen.contains(&id) && !Path::new(&old).exists() {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 /// Danh sách video đang có (không gồm file đã mất), mới nhất trước, lọc theo tên nếu có `query`.

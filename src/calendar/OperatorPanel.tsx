@@ -8,12 +8,14 @@ import {
   shortTime,
   type Account,
   type Draft,
+  type MissingVideo,
   type Platform,
   type QueueItem,
   type SyncConflict,
   type SyncField,
 } from "../lib/api";
 import { accountProblems, show, vnDay } from "../lib/operator";
+import { RelinkButton } from "../compose/RelinkButton";
 import { Row, type Act } from "../queue/QueueScreen";
 
 type Data = {
@@ -22,6 +24,7 @@ type Data = {
   accounts: Account[];
   conflicts: SyncConflict[];
   drafts: Draft[];
+  missingVideos: MissingVideo[];
   now: number;
 };
 type Load =
@@ -56,11 +59,12 @@ export function OperatorPanel({
         api.accounts(),
         api.syncConflicts(),
         api.drafts(),
+        api.videosMissing(),
       ]).then(
-        ([items, paused, acc, conflicts, drafts]) =>
+        ([items, paused, acc, conflicts, drafts, missingVideos]) =>
           setLoad({
             kind: "ready",
-            data: { items, paused, accounts: acc.accounts, conflicts, drafts, now: Date.now() },
+            data: { items, paused, accounts: acc.accounts, conflicts, drafts, missingVideos, now: Date.now() },
           }),
         (e: unknown) => setLoad({ kind: "error", message: errorText(e) }),
       ),
@@ -108,7 +112,7 @@ export function OperatorPanel({
     );
   }
 
-  const { items, paused, accounts, conflicts, drafts, now } = load.data;
+  const { items, paused, accounts, conflicts, drafts, missingVideos, now } = load.data;
   const today = vnDay(now);
   const enabled = accounts.filter((a) => a.enabled);
   const { bad, soon } = accountProblems(accounts, now);
@@ -137,7 +141,7 @@ export function OperatorPanel({
   ).length;
   const conflictPosts = new Set(conflicts.map((c) => c.post_id)).size;
   const attention =
-    new Set([...missed, ...failed, ...review].map((i) => i.post_id)).size +
+    new Set([...missed, ...failed, ...review, ...missingVideos].map((i) => i.post_id)).size +
     conflictPosts;
   const next = [...upcoming].sort((a, b) => a.at.localeCompare(b.at))[0];
   const nextPlatforms = next
@@ -234,6 +238,16 @@ export function OperatorPanel({
           <h2 className="text-lg font-bold text-bad">
             Cần xử lý ({attention})
           </h2>
+          {missingVideos.length > 0 && (
+            <MissingFiles
+              items={missingVideos}
+              onEdit={onEdit}
+              onRelinked={() => {
+                void reload();
+                onChanged();
+              }}
+            />
+          )}
           {missed.length > 0 && <Missed items={missed} act={act} onEdit={onEdit} />}
           {failed.length > 0 && (
             <Group
@@ -501,4 +515,40 @@ async function resolveAll(field: SyncField, n: number) {
       `Đã áp dụng ${r.done}/${n} bài. Chưa được: ${r.failed.slice(0, 3).join("; ")}${r.failed.length > 3 ? "…" : ""}`,
     );
   }
+}
+
+/** 0.0.19: bài chờ đăng mà file video không còn trên máy. Báo trước giờ đăng để kịp chọn lại. */
+function MissingFiles({
+  items,
+  onEdit,
+  onRelinked,
+}: {
+  items: MissingVideo[];
+  onEdit: (postId: string) => void;
+  onRelinked: () => void;
+}) {
+  return (
+    <div className="mt-3">
+      <h3 className="font-semibold">Không thấy file video ({items.length})</h3>
+      <p className="text-sm text-mute">
+        Video đã bị chuyển, đổi tên hoặc xóa. Tới giờ bài sẽ không đăng được. Chọn thư mục đang chứa video để ghép lại
+        tất cả, hoặc sửa từng bài để chọn video khác.
+      </p>
+      <div className="mt-2">
+        <RelinkButton onDone={onRelinked} label="Chọn thư mục chứa video…" />
+      </div>
+      <ul className="mt-2 divide-y divide-line text-sm">
+        {items.map((m) => (
+          <li key={m.post_id} className="flex flex-wrap items-center gap-2 py-2">
+            <span className="mr-auto">
+              <b>{shortTime(m.scheduled_at)}</b> · {m.video_file_name} · <span className="text-mute">{m.caption}</span>
+            </span>
+            <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => onEdit(m.post_id)}>
+              Sửa bài
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }

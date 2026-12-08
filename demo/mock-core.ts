@@ -278,7 +278,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:60;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.18: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.19: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -291,7 +291,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.18 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.19 (demo)", limits_verified_on: "2026-12-06" };
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
       case "unlock_pin":
@@ -354,6 +354,13 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "excel_reimport": if (!excelPath) throw "Chưa chọn file Excel."; return demoImport(excelPath);
       case "drive_stop": return null;
       case "drive_open_dir": return null;
+      case "videos_missing": return [];
+      case "relink_preview": {
+        const item = (d: Draft) => ({ post_id: d.id, caption: d.caption.split("\n")[0].slice(0, 60), old_file_name: d.video_file_name.replace(/( \[[^\]]+\])?\.mp4$/i, ""), new_path: null as string | null });
+        const matched = drafts.slice(0, Math.max(0, drafts.length - 1)).map((d) => ({ ...item(d), new_path: `${String(args.path ?? "")}\\${d.video_file_name}` }));
+        return { folder: String(args.path ?? ""), matched, unmatched: drafts.slice(-1).map(item), already: 0 };
+      }
+      case "relink_apply": return Math.max(0, drafts.length - 1);
       case "drive_set_auto_retry": driveAuto = Boolean(args.on); return null;
       case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: excelPath ? excelPath.split("\\").pop() ?? null : null, has_api_key: driveKey, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null, retry_at: driveRetryAt, retry_round: driveRetryAt ? 1 : 0, auto_retry: driveAuto };
       case "drive_set_download_dir": driveDir = String(args.path ?? "") || null; return null;

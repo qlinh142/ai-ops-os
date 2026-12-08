@@ -18,6 +18,7 @@ pub mod library;
 pub mod limits;
 pub mod platforms;
 pub mod queue;
+pub mod relink;
 pub mod scheduler;
 pub mod sync_base;
 pub mod targets;
