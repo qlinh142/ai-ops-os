@@ -16,12 +16,14 @@ export function ScheduleScreen({
   onPlanConsumed,
   onOpenContent,
   onOpenAccounts,
+  onOpenHistory,
 }: {
   view: "week" | "list";
   planIds: string[] | null;
   onPlanConsumed: () => void;
   onOpenContent: () => void;
   onOpenAccounts: () => void;
+  onOpenHistory?: () => void;
 }) {
   // Đổi sau mỗi thao tác ở khối điều hành để phần bên dưới tải lại.
   const [nonce, setNonce] = useState(0);
@@ -41,7 +43,7 @@ export function ScheduleScreen({
       <p className="mt-1 text-sm text-mute">
         {view === "week"
           ? "Tuần này sẽ đăng gì, còn bao nhiêu chỗ, có việc gì cần xử lý."
-          : "Bài đang chờ đăng, đang đăng, lỗi, cần kiểm tra hoặc lỡ giờ. Bài đã đăng xem ở Lịch sử."}
+          : "Bài chưa đăng xong trên mọi nền tảng: chờ đăng, đang đăng, lỗi, cần kiểm tra hoặc lỡ giờ."}
       </p>
       {editing ? (
         <div className="mt-4">
@@ -71,7 +73,7 @@ export function ScheduleScreen({
             </>
           ) : (
             <div className="mt-4">
-              <QueueScreen key={nonce} onOpenCompose={onOpenContent} onEdit={edit} />
+              <QueueScreen key={nonce} onOpenCompose={onOpenContent} onEdit={edit} onOpenHistory={onOpenHistory} />
             </div>
           )}
         </>
