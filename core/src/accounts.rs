@@ -1,7 +1,7 @@
 //! Tài khoản nền tảng đã kết nối (P-040). DB chỉ giữ `credential_key` trỏ vào Windows Credential Manager,
 //! không bao giờ giữ token (ADR-B-02).
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::Serialize;
 
 use crate::audit::{self, Actor, AuditEntry};
@@ -143,4 +143,58 @@ pub fn disable(conn: &Connection, id: &str) -> Result<String> {
         },
     )?;
     Ok(key)
+}
+
+/// Kết quả đổi tài khoản: khóa token của tài khoản cũ (vỏ xóa khỏi kho bí mật) và số bài đã chuyển.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Replaced {
+    pub credential_keys: Vec<String>,
+    pub moved_targets: usize,
+}
+
+/// Đổi tài khoản (v0.0: mỗi nền tảng một tài khoản). Sau khi kết nối `keep_id`, tắt mọi tài khoản khác
+/// đang bật của cùng nền tảng và chuyển bài đã lên lịch (chưa gọi đăng) của chúng sang `keep_id`.
+pub fn replace_others(conn: &mut Connection, keep_id: &str) -> Result<Replaced> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let platform: String = tx
+        .query_row(
+            "SELECT platform FROM platform_accounts WHERE id = ?1 AND enabled = 1",
+            [keep_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound("tài khoản".into()),
+            e => e.into(),
+        })?;
+    let old: Vec<(String, String)> = {
+        let mut st = tx.prepare(
+            "SELECT id, credential_key FROM platform_accounts WHERE platform = ?1 AND enabled = 1 AND id <> ?2",
+        )?;
+        let rows = st.query_map((&platform, keep_id), |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut out = Replaced::default();
+    for (id, key) in old {
+        tx.execute(
+            "UPDATE platform_accounts SET enabled = 0 WHERE id = ?1",
+            [&id],
+        )?;
+        let moved = crate::targets::move_scheduled(&tx, &id, keep_id)?;
+        audit::write(
+            &tx,
+            AuditEntry {
+                actor: Actor::User,
+                action: "account.replaced",
+                entity_type: "platform_account",
+                entity_id: Some(&id),
+                before: None,
+                after: Some(serde_json::json!({ "replaced_by": keep_id, "moved_targets": moved })),
+                reason: Some("đổi tài khoản"),
+            },
+        )?;
+        out.moved_targets += moved;
+        out.credential_keys.push(key);
+    }
+    tx.commit()?;
+    Ok(out)
 }

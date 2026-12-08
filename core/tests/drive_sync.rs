@@ -386,3 +386,43 @@ fn caption_link_only() {
     assert_eq!(r.downloaded, vec!["Ruza.mp4".to_string()], "tải theo link");
     assert_eq!(r.import.created, 1, "{r:?}");
 }
+
+#[test]
+fn local_excel_with_drive_links() {
+    let conn = common::mem();
+    let xlsx = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/excel/tren-may-link-drive.xlsx"
+    );
+    conn.execute(
+        "UPDATE settings SET caption_excel_path = ?1 WHERE id = 1",
+        [xlsx],
+    )
+    .unwrap();
+    let db = Mutex::new(conn);
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(*api.listed.borrow(), 0);
+    assert_eq!(*api.downloads.borrow(), vec![ID_RUZA.to_string()]);
+    assert_eq!(r.import.created, 1, "{r:?}");
+    let drafts = compose::list(&db.lock().unwrap()).unwrap();
+    assert!(
+        drafts[0].caption.contains("#ruza"),
+        "{:?}",
+        drafts[0].caption
+    );
+
+    // Lần hai: video đã có, không tải lại.
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert!(r.downloaded.is_empty());
+    assert_eq!(api.downloads.borrow().len(), 1);
+}
+
+#[test]
+fn nothing_to_sync_says_what_to_do() {
+    let db = Mutex::new(common::mem());
+    let dir = tempfile::tempdir().unwrap();
+    let e = drive_sync::sync(&db, &FakeGoogle::default(), dir.path(), &mut |_| {}).unwrap_err();
+    assert!(drive_sync::plain(&e).contains("chọn file Excel trên máy"));
+}

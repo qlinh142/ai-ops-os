@@ -85,6 +85,18 @@ Mở phần mềm, vào **Soạn bài**, tìm khung **Caption và video từ Goo
 
 ---
 
+## B2. File Excel để trên máy (không đưa lên Drive)
+
+Nếu file caption nằm trên máy bạn, chỉ video ở Drive (đã để "Bất kỳ ai có đường liên kết"):
+
+1. Làm A3 (khóa API) và dán khóa như A4. Để trống ô **Link file caption**.
+2. Ở mục **Caption từ Excel** (ngay dưới khung Google Drive), bấm chọn file Excel trên máy.
+3. Bấm **Đồng bộ ngay** ở khung Google Drive. Phần mềm đọc file trên máy, tải video theo cột **Link video** rồi tạo bài nháp.
+
+Sửa file Excel (thêm dòng mới) thì bấm **Đồng bộ ngay** lại để tải video mới.
+
+---
+
 ## C. Tùy chọn: dòng không có link video
 
 Nếu có dòng chỉ ghi **Tên video** mà không có link, dán thêm link thư mục chung vào ô **Link thư mục video** (dán một lần). Phần mềm sẽ tìm video cùng tên trong thư mục đó và các thư mục con; nếu có thư mục con tên **Edit**, phần mềm chỉ lấy video trong "Edit".

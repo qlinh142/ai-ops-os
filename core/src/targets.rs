@@ -273,6 +273,43 @@ pub fn unschedule_post(conn: &mut Connection, post_id: &str) -> Result<usize> {
     Ok(ids.len())
 }
 
+/// Đổi tài khoản (P-040): chuyển các target còn `scheduled` và chưa gọi đăng (`publish_requested_at` rỗng)
+/// từ tài khoản cũ sang tài khoản mới cùng nền tảng. Không đổi trạng thái. Target đã gọi đăng, đã đăng,
+/// lỗi hoặc cần xem lại thì giữ nguyên tài khoản cũ để không mất dấu chống trùng. Bỏ qua bài đã có target
+/// trên tài khoản mới. Gọi trong giao dịch của người gọi. Trả về số target đã chuyển.
+pub fn move_scheduled(tx: &Connection, from_account: &str, to_account: &str) -> Result<usize> {
+    let ids: Vec<String> = {
+        let mut st = tx.prepare(
+            "SELECT t.id FROM post_targets t
+             WHERE t.platform_account_id = ?1 AND t.status = 'scheduled' AND t.publish_requested_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM post_targets o WHERE o.post_id = t.post_id AND o.platform_account_id = ?2)",
+        )?;
+        let rows = st.query_map((from_account, to_account), |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let now = now_iso();
+    for id in &ids {
+        tx.execute(
+            "UPDATE post_targets SET platform_account_id = ?2, updated_at = ?3
+             WHERE id = ?1 AND status = 'scheduled' AND publish_requested_at IS NULL",
+            (id, to_account, &now),
+        )?;
+        audit::write(
+            tx,
+            AuditEntry {
+                actor: Actor::User,
+                action: "target.account_moved",
+                entity_type: "post_target",
+                entity_id: Some(id),
+                before: Some(serde_json::json!({ "platform_account_id": from_account })),
+                after: Some(serde_json::json!({ "platform_account_id": to_account })),
+                reason: Some("đổi tài khoản"),
+            },
+        )?;
+    }
+    Ok(ids.len())
+}
+
 /// Đổi giờ một target còn `scheduled` (không phải bước chuyển trạng thái). Dùng cho bài lỡ giờ.
 pub fn reschedule(conn: &mut Connection, id: &str, scheduled_at: &str) -> Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

@@ -11,8 +11,22 @@ const HINT: Record<Platform, string> = {
   youtube: "Đăng nhập Google, chọn tài khoản có kênh YouTube.",
 };
 
+const SWITCH_HINT: Record<Platform, string> = {
+  youtube: "Đổi tài khoản: chọn tài khoản Google khác ở trang đăng nhập. Bài đã lên lịch chưa đăng được chuyển sang kênh mới.",
+  facebook: "Đổi tài khoản: chọn Page khác. Muốn dùng Facebook khác, đăng xuất Facebook trên trình duyệt trước. Bài đã lên lịch chưa đăng được chuyển sang Page mới.",
+  instagram: "Instagram đổi cùng Facebook: bấm Đổi tài khoản ở Facebook và chọn Page gắn Instagram muốn dùng.",
+  threads: "Đổi tài khoản: đăng xuất Threads trên trình duyệt trước, rồi bấm Đổi tài khoản. Bài đã lên lịch chưa đăng được chuyển sang tài khoản mới.",
+};
+
+const NOT_READY: Record<Platform, string> = {
+  youtube: "Bản này chưa gắn mã ứng dụng Google. Báo người quản trị phần mềm.",
+  facebook: "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Thiết lập xong và cài bản mới thì nút Kết nối hiện ra.",
+  instagram: "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5).",
+  threads: "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Thiết lập xong và cài bản mới thì nút Kết nối hiện ra.",
+};
+
 const WAITING: Record<"youtube" | "meta" | "threads", string> = {
-  youtube: "Đã mở trang đăng nhập Google trên trình duyệt. Chọn tài khoản có kênh YouTube và bấm Cho phép (nếu thấy cảnh báo “Google chưa xác minh ứng dụng”, bấm Nâng cao rồi Tiếp tục).",
+  youtube: "Đã mở trang đăng nhập Google trên trình duyệt. Chọn tài khoản có kênh YouTube, tick Chọn tất cả rồi bấm Tiếp tục (nếu thấy cảnh báo “Google chưa xác minh ứng dụng”, bấm Tiếp tục).",
   meta: "Đã mở trang đăng nhập Facebook trên trình duyệt. Đăng nhập, chọn Page (và Instagram) muốn cho phép rồi bấm Lưu.",
   threads: "Đã mở trang đăng nhập Threads trên trình duyệt. Đăng nhập và bấm Cho phép.",
 };
@@ -162,10 +176,26 @@ export function AccountsScreen() {
                       </button>
                     </div>
                   ) : (
-                    <button className="mt-3 min-h-11 px-0 text-sm font-semibold text-bad" onClick={() => setConfirm(acc.id)}>
-                      Ngắt kết nối
-                    </button>
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      {(() => {
+                        const act = action[p];
+                        if (!act || !ready[p]) return null;
+                        return (
+                          <button
+                            className="min-h-11 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-60"
+                            disabled={busy !== null}
+                            onClick={() => void connect(act.kind)}
+                          >
+                            {busy === act.kind ? "Đang chờ đăng nhập…" : "Đổi tài khoản"}
+                          </button>
+                        );
+                      })()}
+                      <button className="min-h-11 px-0 text-sm font-semibold text-bad" onClick={() => setConfirm(acc.id)}>
+                        Ngắt kết nối
+                      </button>
+                    </div>
                   )}
+                  <p className="mt-2 text-xs text-mute">{SWITCH_HINT[p]}</p>
                 </>
               ) : (
                 <>
@@ -173,7 +203,7 @@ export function AccountsScreen() {
                   {(() => {
                     const act = action[p];
                     if (!act) return null;
-                    if (!ready[p]) return <p className="mt-2 text-sm text-mute">Bản này chưa gắn cấu hình kết nối. Cài bản phát hành mới nhất.</p>;
+                    if (!ready[p]) return <p className="mt-2 text-sm text-mute">{NOT_READY[p]}</p>;
                     return (
                       <button className="mt-3 min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-60" disabled={busy !== null} onClick={() => void connect(act.kind)}>
                         {busy === act.kind ? "Đang chờ đăng nhập…" : act.label}

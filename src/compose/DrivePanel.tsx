@@ -92,7 +92,7 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
 
   const view = state.kind === "ready" ? state.view : null;
   const linksChanged = view !== null && (sheet !== sheetLink(view.sheet_id) || folder !== folderLink(view.folder_id));
-  const canSync = view !== null && view.has_api_key && (view.sheet_id !== null || view.folder_id !== null) && !linksChanged && !busy && !view.running;
+  const canSync = view !== null && view.has_api_key && !linksChanged && !busy && !view.running;
 
   return (
     <section className="mt-4 rounded-card border border-line bg-surface p-4" aria-label="Caption và video từ Google Drive">
@@ -146,7 +146,9 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
           <label className="grid gap-1">
             <span className="font-semibold">Link file caption</span>
             <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="Link Google Sheet hoặc file .xlsx trên Drive" />
-            <span className="text-mute">Đổi khi cần (ví dụ file caption tháng mới). Để trống thì phần mềm tự tìm file caption mới nhất trong thư mục video.</span>
+            <span className="text-mute">
+              Đổi khi cần (ví dụ file caption tháng mới). File Excel nằm trên máy thì để trống ô này, chọn file ở mục “Caption từ Excel” bên dưới rồi bấm Đồng bộ ngay: phần mềm tải video theo cột Link video.
+            </span>
           </label>
           <label className="grid gap-1">
             <span className="font-semibold">Link thư mục video (không bắt buộc)</span>
@@ -161,8 +163,11 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
             </p>
           )}
 
-          {!view.sheet_id && !view.folder_id && !linksChanged && (
-            <p className="text-mute">Chưa có link thư mục. Thư mục phải để “Bất kỳ ai có đường liên kết đều xem được”.</p>
+          {!view.sheet_id && !linksChanged && view.local_excel && (
+            <p className="text-mute">Đồng bộ sẽ dùng file Excel trên máy: {view.local_excel}.</p>
+          )}
+          {!view.sheet_id && !view.folder_id && !view.local_excel && !linksChanged && (
+            <p className="text-mute">Chưa có file caption: dán link file caption, hoặc chọn file Excel trên máy ở mục “Caption từ Excel”. Video trên Drive phải để “Bất kỳ ai có đường liên kết”.</p>
           )}
           <p className="break-all text-mute">Video tải về: {view.download_dir}</p>
         </div>
