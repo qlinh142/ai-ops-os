@@ -105,7 +105,7 @@ pub fn enc(s: &str) -> String {
 
 pub fn auth_url(app: &ClientApp, redirect_uri: &str, challenge: &str, state: &str) -> String {
     format!(
-        "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
+        "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=select_account%20consent",
         enc(&app.id),
         enc(redirect_uri),
         enc(SCOPES),
@@ -473,6 +473,10 @@ mod tests {
         assert!(u.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A5123%2F"));
         assert!(u.contains("code_challenge=CH&code_challenge_method=S256"));
         assert!(u.contains("access_type=offline"));
+        assert!(
+            u.contains("prompt=select_account%20consent"),
+            "luôn cho chọn tài khoản Google để đổi tài khoản được"
+        );
         assert!(u.contains("youtube.upload"));
         assert!(
             !u.contains("client_secret"),

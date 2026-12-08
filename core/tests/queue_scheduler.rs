@@ -403,3 +403,84 @@ fn needs_review_resolution() {
         .unwrap();
     assert_eq!(audits, 1);
 }
+
+#[test]
+fn switching_account_moves_only_unrequested_scheduled_posts() {
+    let mut conn = common::mem();
+    connect(&conn, Platform::Youtube);
+    let old_id: String = conn
+        .query_row("SELECT id FROM platform_accounts", [], |r| r.get(0))
+        .unwrap();
+    let waiting = draft(&conn, &[Platform::Youtube]);
+    let requested = draft(&conn, &[Platform::Youtube]);
+    for p in [&waiting, &requested] {
+        queue::schedule(
+            &mut conn,
+            p,
+            Some("2026-12-07T02:00:00Z"),
+            Some("private"),
+            NOW,
+        )
+        .unwrap();
+    }
+    // Bài đã gọi đăng (đang publishing, có publish_requested_at) phải giữ tài khoản cũ.
+    conn.execute(
+        "UPDATE post_targets SET status = 'publishing', publish_requested_at = '2026-12-07T01:00:00Z' WHERE post_id = ?1",
+        [&requested],
+    )
+    .unwrap();
+
+    let new = accounts::upsert(
+        &conn,
+        Platform::Youtube,
+        "ext-khac",
+        "Kênh mới",
+        "cp/youtube/ext-khac",
+        &[],
+        None,
+    )
+    .unwrap();
+    let r = accounts::replace_others(&mut conn, &new.id).unwrap();
+    assert_eq!(r.credential_keys, vec!["cp/youtube".to_string()]);
+    assert_eq!(r.moved_targets, 1);
+
+    let acc_of = |post: &str| -> String {
+        conn.query_row(
+            "SELECT platform_account_id FROM post_targets WHERE post_id = ?1",
+            [post],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(acc_of(&waiting), new.id);
+    assert_eq!(acc_of(&requested), old_id);
+    assert_eq!(
+        accounts::enabled_for(&conn, Platform::Youtube)
+            .unwrap()
+            .unwrap()
+            .id,
+        new.id
+    );
+    let enabled: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM platform_accounts WHERE enabled = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(enabled, 1, "mỗi nền tảng chỉ còn một tài khoản bật");
+    let audits: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE action IN ('account.replaced', 'target.account_moved')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(audits, 2);
+
+    // Kết nối lại cùng tài khoản: không có gì để thay.
+    assert_eq!(
+        accounts::replace_others(&mut conn, &new.id).unwrap(),
+        accounts::Replaced::default()
+    );
+}

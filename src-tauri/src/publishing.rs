@@ -211,19 +211,29 @@ fn save_account(
         a.external_id
     );
     store.set(&key, a.secret_json).map_err(|e| e.to_string())?;
-    let conn = db
-        .lock()
-        .map_err(|_| "Cơ sở dữ liệu bị khóa.".to_string())?;
-    accounts::upsert(
-        &conn,
-        a.platform,
-        a.external_id,
-        a.name,
-        &key,
-        a.scopes,
-        a.expires_at,
-    )
-    .map_err(|e| e.to_string())
+    let (acc, replaced) = {
+        let mut conn = db
+            .lock()
+            .map_err(|_| "Cơ sở dữ liệu bị khóa.".to_string())?;
+        let acc = accounts::upsert(
+            &conn,
+            a.platform,
+            a.external_id,
+            a.name,
+            &key,
+            a.scopes,
+            a.expires_at,
+        )
+        .map_err(|e| e.to_string())?;
+        // Đổi tài khoản: tắt tài khoản cũ cùng nền tảng, chuyển bài đã lên lịch sang tài khoản mới.
+        let replaced = accounts::replace_others(&mut conn, &acc.id).map_err(|e| e.to_string())?;
+        (acc, replaced)
+    };
+    for old in &replaced.credential_keys {
+        // Token cũ không còn dùng; xóa lỗi thì chỉ còn sót trong kho bí mật của Windows, không ảnh hưởng đăng bài.
+        let _ = store.delete(old);
+    }
+    Ok(acc)
 }
 
 /// Kết nối YouTube: PKCE + loopback, đổi mã ngay trên máy (Google cho phép với app loại Desktop).
@@ -232,7 +242,7 @@ pub fn connect_youtube(
     store: &dyn SecretStore,
 ) -> Result<accounts::Account, String> {
     let app =
-        google_app().ok_or("Bản này chưa gắn mã ứng dụng Google. Cài bản phát hành mới nhất.")?;
+        google_app().ok_or("Bản này chưa gắn mã ứng dụng Google. Báo người quản trị phần mềm.")?;
     let (listener, port) = bind()?;
     let redirect = format!("http://127.0.0.1:{port}/");
     let (verifier, challenge) = youtube::pkce();
@@ -278,7 +288,9 @@ pub fn connect_youtube(
 
 /// Đăng nhập Meta qua hàm đổi mã; trả token đã giải mã (chỉ trong bộ nhớ).
 fn meta_round_trip(threads: bool) -> Result<Delivered, String> {
-    let app = meta_app().ok_or("Bản này chưa gắn cấu hình Meta. Cài bản phát hành mới nhất.")?;
+    let app = meta_app().ok_or(
+        "Chưa thiết lập Meta App cho phần mềm (hướng dẫn phần 5). Báo người quản trị phần mềm.",
+    )?;
     let (listener, port) = bind()?;
     let pending = meta_login::begin(port);
     let url = if threads {
