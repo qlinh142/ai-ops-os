@@ -464,7 +464,8 @@ impl Instagram {
             "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=",
             "Quyền Instagram đã hết hạn. Vào Tài khoản và kết nối lại Instagram.",
         )?;
-        let video_url = public_copy(&a, exchange, "instagram", &token, job)?;
+        let copy = public_copy(&a, exchange, "instagram", &token, job)?;
+        let video_url = copy.video_url.clone();
         p.step(Step::Uploaded, None, None).map_err(local)?;
         let ig = &job.account_external_id;
         let c = post_form(
@@ -488,7 +489,7 @@ impl Instagram {
         }
         p.step(Step::Started, None, Some(&container))
             .map_err(local)?;
-        wait_ready(|| {
+        let ready = wait_ready(|| {
             let v = get(
                 &a,
                 &format!("{IG_GRAPH}/{GRAPH_VERSION}/{container}?fields=status_code,status"),
@@ -506,7 +507,10 @@ impl Instagram {
                 )),
                 _ => Ok(false),
             }
-        })?;
+        });
+        // Nền tảng đã lấy xong video (hoặc đã báo lỗi): xóa bản tạm ngay.
+        drop_copy(&a, &copy);
+        ready?;
         p.step(Step::Ready, None, None).map_err(local)?;
         p.mark_publish_requested().map_err(local)?;
         let v = post_form(
@@ -586,7 +590,20 @@ fn fresh_token(
     }
 }
 
-/// Xin hàm cloud một cặp địa chỉ ký tạm (tải lên và đọc), tải file lên kho tạm, trả địa chỉ đọc công khai.
+/// Bản sao tạm trên kho cloud: địa chỉ đọc công khai đưa cho nền tảng, và địa chỉ xóa (nếu hàm cấp).
+struct TempCopy {
+    video_url: String,
+    delete_url: Option<String>,
+}
+
+/// Xóa bản sao tạm ngay khi nền tảng đã nhận xong video. Lỗi thì bỏ qua: kho tự xóa sau 1 ngày.
+fn drop_copy(a: &Agent, c: &TempCopy) {
+    if let Some(u) = &c.delete_url {
+        let _ = a.delete(u).call();
+    }
+}
+
+/// Xin hàm cloud các địa chỉ ký tạm (tải lên, đọc, xóa), tải file lên kho tạm, trả bản sao tạm.
 /// `platform` cho hàm biết kiểm token với nền tảng nào ("threads" hoặc "instagram").
 fn public_copy(
     a: &Agent,
@@ -594,7 +611,7 @@ fn public_copy(
     platform: &str,
     token: &str,
     job: &Job,
-) -> Result<String, PublishError> {
+) -> Result<TempCopy, PublishError> {
     let url = format!("{}/threads-upload", exchange_url.trim_end_matches('/'));
     let mut resp = a
         .post(&url)
@@ -638,7 +655,11 @@ fn public_copy(
             &format!("Kho tạm báo lỗi HTTP {}", resp.status().as_u16()),
         ));
     }
-    Ok(get_url)
+    let del = s(&v, "delete_url");
+    Ok(TempCopy {
+        video_url: get_url,
+        delete_url: del.starts_with("https://").then_some(del),
+    })
 }
 
 impl Publisher for Threads {
@@ -651,7 +672,8 @@ impl Publisher for Threads {
             "https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token&access_token=",
             "Quyền Threads đã hết hạn. Vào Tài khoản và kết nối lại Threads.",
         )?;
-        let video_url = public_copy(&a, &self.exchange_url, "threads", &token, job)?;
+        let copy = public_copy(&a, &self.exchange_url, "threads", &token, job)?;
+        let video_url = copy.video_url.clone();
         p.step(Step::Uploaded, None, None).map_err(local)?;
         let uid = &job.account_external_id;
         let c = post_form(
@@ -674,7 +696,7 @@ impl Publisher for Threads {
         }
         p.step(Step::Started, None, Some(&container))
             .map_err(local)?;
-        wait_ready(|| {
+        let ready = wait_ready(|| {
             let v = get(
                 &a,
                 &format!("{THREADS}/{container}?fields=status,error_message"),
@@ -692,7 +714,10 @@ impl Publisher for Threads {
                 )),
                 _ => Ok(false),
             }
-        })?;
+        });
+        // Nền tảng đã lấy xong video (hoặc đã báo lỗi): xóa bản tạm ngay.
+        drop_copy(&a, &copy);
+        ready?;
         p.step(Step::Ready, None, None).map_err(local)?;
         p.mark_publish_requested().map_err(local)?;
         let v = post_form(
