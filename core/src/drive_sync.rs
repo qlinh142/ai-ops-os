@@ -78,6 +78,8 @@ pub struct DriveSource {
     pub sheet_id: Option<String>,
     pub folder_id: Option<String>,
     pub last_report: Option<SyncReport>,
+    /// Tên file Excel trên máy đã chọn ở mục "Caption từ Excel" (dùng khi không dán link file caption).
+    pub local_excel: Option<String>,
 }
 
 /// Tiến độ cho giao diện: đang tải video thứ `index`/`total`, được `bytes`/`size`.
@@ -92,16 +94,26 @@ pub struct SyncProgress {
 }
 
 pub fn source(conn: &Connection) -> Result<DriveSource> {
-    let (sheet_id, folder_id, report): (Option<String>, Option<String>, Option<String>) = conn
-        .query_row(
-            "SELECT caption_sheet_id, video_drive_folder_id, drive_last_report FROM settings WHERE id = 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
+    let (sheet_id, folder_id, report, local): (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = conn.query_row(
+        "SELECT caption_sheet_id, video_drive_folder_id, drive_last_report, caption_excel_path FROM settings WHERE id = 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
     Ok(DriveSource {
         sheet_id,
         folder_id,
         last_report: report.and_then(|s| serde_json::from_str(&s).ok()),
+        local_excel: local.filter(|p| !p.is_empty()).map(|p| {
+            Path::new(&p)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or(p)
+        }),
     })
 }
 
@@ -273,9 +285,79 @@ pub fn sync(
     on_progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<SyncReport> {
     let src = source(&lock(db))?;
-    if src.folder_id.is_none() && src.sheet_id.is_none() {
-        return Err(CoreError::Invalid("chưa dán link thư mục Drive".into()));
+    if src.sheet_id.is_none() {
+        // Không dán link file caption: dùng file Excel trên máy đã chọn ở mục "File caption Excel".
+        let local: Option<String> = lock(db).query_row(
+            "SELECT caption_excel_path FROM settings WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        if let Some(path) = local.filter(|p| !p.is_empty()) {
+            return sync_file(db, api, dest_dir, Path::new(&path), on_progress);
+        }
     }
+    if src.folder_id.is_none() && src.sheet_id.is_none() {
+        return Err(CoreError::Invalid(
+            "chưa có file caption: chọn file Excel trên máy ở mục File caption Excel, hoặc dán link file caption".into(),
+        ));
+    }
+    std::fs::create_dir_all(dest_dir)?;
+    let listing: Vec<(String, DriveFile)> = match &src.folder_id {
+        Some(folder_id) => {
+            on_progress(progress("doc_thu_muc"));
+            api.list_files(folder_id)?
+        }
+        None => Vec::new(),
+    };
+    on_progress(progress("doc_sheet"));
+    let (caption_file, grids) = read_captions(api, src.sheet_id.as_deref(), &listing, dest_dir)?;
+    fetch_and_import(
+        db,
+        api,
+        dest_dir,
+        &caption_file,
+        &grids,
+        listing,
+        on_progress,
+    )
+}
+
+/// Đồng bộ từ file Excel trên máy: đọc caption trong file, tải video theo cột Link video (link Drive
+/// công khai) rồi tạo bài nháp. Không cần link file caption hay thư mục Drive; dòng chỉ có tên video
+/// thì tìm trong thư mục Drive nếu đã dán link thư mục, không thì tìm trong kho video trên máy.
+pub fn sync_file(
+    db: &Mutex<Connection>,
+    api: &dyn DriveApi,
+    dest_dir: &Path,
+    path: &Path,
+    on_progress: &mut dyn FnMut(SyncProgress),
+) -> Result<SyncReport> {
+    let src = source(&lock(db))?;
+    on_progress(progress("doc_sheet"));
+    let grid = excel::read_excel(path)?;
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let listing: Vec<(String, DriveFile)> = match &src.folder_id {
+        Some(folder_id) => {
+            on_progress(progress("doc_thu_muc"));
+            api.list_files(folder_id)?
+        }
+        None => Vec::new(),
+    };
+    fetch_and_import(db, api, dest_dir, &file_name, &[grid], listing, on_progress)
+}
+
+fn fetch_and_import(
+    db: &Mutex<Connection>,
+    api: &dyn DriveApi,
+    dest_dir: &Path,
+    caption_file: &str,
+    grids: &[Grid],
+    listing: Vec<(String, DriveFile)>,
+    on_progress: &mut dyn FnMut(SyncProgress),
+) -> Result<SyncReport> {
     std::fs::create_dir_all(dest_dir)?;
     let mut report = SyncReport {
         synced_at: now_iso(),
@@ -286,21 +368,11 @@ pub fn sync(
             report.download_errors.push(m);
         }
     };
-
-    let listing: Vec<(String, DriveFile)> = match &src.folder_id {
-        Some(folder_id) => {
-            on_progress(progress("doc_thu_muc"));
-            api.list_files(folder_id)?
-        }
-        None => Vec::new(),
-    };
-    on_progress(progress("doc_sheet"));
-    let (caption_file, grids) = read_captions(api, src.sheet_id.as_deref(), &listing, dest_dir)?;
     let videos: Vec<(String, DriveFile)> = listing
         .into_iter()
         .filter(|(_, f)| library::is_mp4_name(&f.name))
         .collect();
-    let wanted = excel::wanted(&grids);
+    let wanted = excel::wanted(grids);
     let folder = library::add_folder(&lock(db), &dest_dir.to_string_lossy())?;
 
     // Xác định video cần tải (chưa có trong kho).
@@ -371,7 +443,7 @@ pub fn sync(
     {
         let mut conn = lock(db);
         library::scan(&mut conn, &folder.id)?;
-        report.import = excel::import_grids(&mut conn, &caption_file, &grids)?;
+        report.import = excel::import_grids(&mut conn, caption_file, grids)?;
         conn.execute(
             "UPDATE settings SET drive_last_report = ?1 WHERE id = 1",
             [serde_json::to_string(&report).expect("báo cáo luôn ra JSON")],

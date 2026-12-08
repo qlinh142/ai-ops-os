@@ -34,6 +34,7 @@ export type DriveView = {
   sheet_id: string | null;
   folder_id: string | null;
   last_report: DriveSyncReport | null;
+  local_excel: string | null;
   has_api_key: boolean;
   running: boolean;
   download_dir: string;
