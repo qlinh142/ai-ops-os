@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
 
 import { api, type AppInfo, type LockStatus } from "./lib/api";
-import { LibraryScreen } from "./library/LibraryScreen";
-import { ComposeScreen } from "./compose/ComposeScreen";
+import { ContentScreen } from "./content/ContentScreen";
 import { LockScreen } from "./lock/LockScreen";
 import { AccountsScreen } from "./accounts/AccountsScreen";
-import { QueueScreen } from "./queue/QueueScreen";
+import { ScheduleScreen } from "./calendar/ScheduleScreen";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import { UpdateBanner } from "./update/Update";
 
-type Screen = "library" | "compose" | "queue" | "accounts" | "settings";
+type Screen = "content" | "calendar" | "accounts" | "settings";
 const NAV: { label: string; screen: Screen; ready: boolean }[] = [
-  { label: "Kho video", screen: "library", ready: true },
-  { label: "Soạn bài", screen: "compose", ready: true },
-  { label: "Hàng đợi", screen: "queue", ready: true },
+  { label: "Nội dung", screen: "content", ready: true },
+  { label: "Lịch đăng bài", screen: "calendar", ready: true },
   { label: "Tài khoản", screen: "accounts", ready: true },
   { label: "Cài đặt", screen: "settings", ready: true },
 ];
@@ -22,7 +20,7 @@ export function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [lock, setLock] = useState<LockStatus | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [screen, setScreen] = useState<Screen>("library");
+  const [screen, setScreen] = useState<Screen>("content");
 
   useEffect(() => {
     api.appInfo().then(setInfo, () => setInfo(null));
@@ -44,9 +42,8 @@ export function App() {
   if (!lock.unlocked) return <LockScreen status={lock} onUnlocked={() => setLock({ ...lock, unlocked: true, pin_set: true })} />;
 
   const body = {
-    library: <LibraryScreen />,
-    compose: <ComposeScreen onOpenLibrary={() => setScreen("library")} />,
-    queue: <QueueScreen onOpenCompose={() => setScreen("compose")} />,
+    content: <ContentScreen />,
+    calendar: <ScheduleScreen onOpenContent={() => setScreen("content")} />,
     accounts: <AccountsScreen />,
     settings: <SettingsScreen version={info?.version ?? null} />,
   }[screen];

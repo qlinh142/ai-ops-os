@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod applock;
 pub mod audit;
 pub mod backup;
+pub mod calendar;
 pub mod clock;
 pub mod compat;
 pub mod compose;

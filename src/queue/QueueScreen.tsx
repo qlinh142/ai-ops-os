@@ -38,11 +38,11 @@ export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
     await reload();
   }
 
-  if (load.kind === "loading") return <p className="text-mute">Đang tải hàng đợi…</p>;
+  if (load.kind === "loading") return <p className="text-mute">Đang tải danh sách bài…</p>;
   if (load.kind === "error") {
     return (
       <div role="alert" className="rounded-card bg-bad-soft p-4 text-bad">
-        <p className="font-semibold">Không tải được hàng đợi.</p>
+        <p className="font-semibold">Không tải được danh sách bài.</p>
         <p className="mt-1 text-sm">{load.message}</p>
         <button className="mt-3 min-h-11 rounded-lg border border-bad px-4 font-semibold" onClick={() => void reload()}>
           Thử lại
@@ -60,10 +60,10 @@ export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-bold">Hàng đợi</h1>
+        <h2 className="mr-auto text-xl font-bold">Danh sách bài đã lên lịch</h2>
         <button
           className={`min-h-11 rounded-lg px-4 font-semibold ${paused ? "bg-brand text-white" : "border border-line"}`}
-          onClick={() => void act(() => api.setPaused(!paused), paused ? "Đã chạy lại hàng đợi." : "Đã tạm dừng. Bài đang gửi dở vẫn được làm nốt.")}
+          onClick={() => void act(() => api.setPaused(!paused), paused ? "Đã chạy lại, phần mềm đăng bài theo lịch." : "Đã tạm dừng. Bài đang gửi dở vẫn được làm nốt.")}
         >
           {paused ? "Tiếp tục đăng" : "Tạm dừng"}
         </button>
@@ -82,10 +82,10 @@ export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
 
       {items.length === 0 ? (
         <div className="mt-6 rounded-card border border-line bg-surface p-6 text-center">
-          <p className="font-semibold">Hàng đợi đang trống.</p>
-          <p className="mt-1 text-mute">Soạn bài rồi bấm “Đưa vào hàng đợi”.</p>
+          <p className="font-semibold">Chưa có bài nào được lên lịch.</p>
+          <p className="mt-1 text-mute">Dùng Tự xếp lịch ở tab Lịch tuần, hoặc mở Nội dung, sửa bài nháp rồi bấm “Lưu và lên lịch”.</p>
           <button className="mt-4 min-h-11 rounded-lg bg-brand px-5 font-semibold text-white" onClick={onOpenCompose}>
-            Mở Soạn bài
+            Mở Nội dung
           </button>
         </div>
       ) : (
@@ -241,12 +241,12 @@ function Row({ item: i, act }: { item: QueueItem; act: Act }) {
       )}
       {mode === "cancel" && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-bad">Hủy lịch bài này trên mọi nền tảng chưa đăng? Bài quay về Soạn bài.</span>
+          <span className="text-bad">Hủy lịch bài này trên mọi nền tảng chưa đăng? Bài quay về Nội dung (bài nháp).</span>
           <button
             className="min-h-11 rounded-lg bg-bad px-3 font-semibold text-white"
             onClick={() => {
               setMode("none");
-              void act(() => api.cancelPost(i.post_id), "Đã hủy lịch, bài quay về Soạn bài.");
+              void act(() => api.cancelPost(i.post_id), "Đã hủy lịch, bài quay về Nội dung.");
             }}
           >
             Hủy lịch

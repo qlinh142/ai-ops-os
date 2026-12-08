@@ -1,6 +1,6 @@
 # Hướng dẫn: caption và video từ Google Drive (bản 0.0.7)
 
-Bạn chỉ cần **một link**: link tới **file caption Excel** trên Google Drive. Trong file, mỗi video một dòng, có caption và **link public của video**. Phần mềm đọc file, tải từng video theo link về máy và tạo bài nháp ở màn **Soạn bài**. Không cần tải video bằng tay, không cần Google Drive for desktop.
+Bạn chỉ cần **một link**: link tới **file caption Excel** trên Google Drive. Trong file, mỗi video một dòng, có caption và **link public của video**. Phần mềm đọc file, tải từng video theo link về máy và tạo bài nháp ở màn **Nội dung**. Không cần tải video bằng tay, không cần Google Drive for desktop.
 
 ![Quy trình video từ quay đến đăng](hinh/drive/1-quy-trinh.png)
 
@@ -53,7 +53,7 @@ Khóa này cho phép phần mềm đọc file **đã để công khai**. Nó kh�
 
 ### A4. Nhập vào phần mềm
 
-Mở phần mềm, vào **Soạn bài**, tìm khung **Caption và video từ Google Drive**.
+Mở phần mềm, vào **Nội dung** (tab Bài nháp), tìm khung **Caption và video từ Google Drive**.
 
 ![Khung Google Drive lúc chưa thiết lập](hinh/drive/4-phan-mem-chua-cai.png)
 
@@ -79,7 +79,7 @@ Mở phần mềm, vào **Soạn bài**, tìm khung **Caption và video từ Goo
 
 - **Video chưa tải được**: link hỏng, video chưa công khai, hoặc không phải `.mp4`. Sửa trên Drive rồi bấm Đồng bộ lại.
 - **Không tìm thấy video**: dòng không có link video và không tìm được theo tên.
-4. Mở từng bài nháp, sửa chỗ báo đỏ (ví dụ Threads quá 500 ký tự, Instagram quá 5 hashtag), rồi **Lưu và đưa vào hàng đợi**.
+4. Mở từng bài nháp, sửa chỗ báo đỏ (ví dụ Threads quá 500 ký tự, Instagram quá 5 hashtag), rồi **Lưu và lên lịch**.
 
 Đồng bộ lại nhiều lần không sao: video đã tải không tải lại, caption không đổi thì bài nháp giữ nguyên, caption đổi thì bài nháp được cập nhật. Bài đã đưa vào hàng đợi hoặc đã đăng không bị ghi đè.
 
@@ -90,7 +90,7 @@ Mở phần mềm, vào **Soạn bài**, tìm khung **Caption và video từ Goo
 Nếu file caption nằm trên máy bạn, chỉ video ở Drive (đã để "Bất kỳ ai có đường liên kết"):
 
 1. Làm A3 (khóa API) và dán khóa như A4. Để trống ô **Link file caption**.
-2. Ở mục **Caption từ Excel** (ngay dưới khung Google Drive), bấm chọn file Excel trên máy.
+2. Ở mục **Caption từ Excel** (ngay trên khung Google Drive), bấm chọn file Excel trên máy.
 3. Bấm **Đồng bộ ngay** ở khung Google Drive. Phần mềm đọc file trên máy, tải video theo cột **Link video** rồi tạo bài nháp.
 
 Sửa file Excel (thêm dòng mới) thì bấm **Đồng bộ ngay** lại để tải video mới.

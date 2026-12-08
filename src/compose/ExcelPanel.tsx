@@ -117,14 +117,14 @@ export function ReportView({ report }: { report: ImportReport }) {
       </p>
       {report.missing_videos.length > 0 && (
         <div className="mt-2 rounded-lg bg-warn-soft p-3">
-          <p className="font-semibold">Không tìm thấy {report.missing_videos.length} video trong Kho video:</p>
+          <p className="font-semibold">Không tìm thấy {report.missing_videos.length} video trong Thư mục video:</p>
           <ul className="mt-1 list-disc pl-5">
             {report.missing_videos.slice(0, 10).map((name) => (
               <li key={name}>{name}</li>
             ))}
           </ul>
           {report.missing_videos.length > 10 && <p className="mt-1">…và {report.missing_videos.length - 10} video khác.</p>}
-          <p className="mt-1">Kiểm tra tên trong cột Tên video, hoặc quét lại thư mục ở Kho video.</p>
+          <p className="mt-1">Kiểm tra tên trong cột Tên video, hoặc quét lại ở tab Thư mục video.</p>
         </div>
       )}
       {report.notes.length > 0 && (

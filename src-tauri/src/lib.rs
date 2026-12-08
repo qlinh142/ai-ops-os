@@ -1,6 +1,7 @@
 //! Vỏ Tauri (ADR-B-01): mở DB, đăng ký lệnh, plugin, khay hệ thống, tự chạy cùng Windows, sao lưu.
 //! Không chứa nghiệp vụ; mọi quyết định ở `ai_ops_core`.
 
+mod calendar_cmds;
 mod commands;
 mod drive_cmds;
 mod hello;
@@ -213,6 +214,14 @@ pub fn run() {
             commands::excel_choose,
             commands::excel_reimport,
             commands::excel_save_template,
+            calendar_cmds::calendar_range,
+            calendar_cmds::calendar_settings,
+            calendar_cmds::calendar_set_settings,
+            calendar_cmds::calendar_plan,
+            calendar_cmds::calendar_apply,
+            calendar_cmds::calendar_move_post,
+            calendar_cmds::calendar_post,
+            calendar_cmds::calendar_edit_scheduled,
             drive_cmds::drive_get,
             drive_cmds::drive_set_api_key,
             drive_cmds::drive_set_source,
