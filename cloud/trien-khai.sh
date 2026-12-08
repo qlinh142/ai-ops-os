@@ -12,11 +12,16 @@ gcloud config set project "$PROJECT" >/dev/null
 gcloud services enable cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com secretmanager.googleapis.com iamcredentials.googleapis.com \
   firebasestorage.googleapis.com storage.googleapis.com
+# Project mới: Cloud Build chạy bằng tài khoản dịch vụ Compute mặc định, cần quyền build (nếu thiếu, triển khai báo lỗi build-service-account).
+NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
+gcloud projects add-iam-policy-binding "$PROJECT" --condition=None --quiet \
+  --member="serviceAccount:${NUM}-compute@developer.gserviceaccount.com" \
+  --role=roles/cloudbuild.builds.builder >/dev/null
 
 echo "== 2. Thông tin Meta App (không bí mật). Nền tảng chưa dùng thì bấm Enter để bỏ trống."
 read -rp "INSTAGRAM_APP_ID (Instagram app ID, mục Instagram > API setup with Instagram login): " INSTAGRAM_APP_ID
 read -rp "THREADS_APP_ID (Threads App ID trong mục Threads của Meta App): " THREADS_APP_ID
-read -rp "META_APP_ID (App ID của Meta App, chỉ cần khi kết nối Facebook): " META_APP_ID
+read -rp "META_APP_ID (App ID chính của Meta App, dùng cho Facebook và Instagram Unified login): " META_APP_ID
 EXCHANGE_URL="https://${REGION}-${PROJECT}.cloudfunctions.net/doima"
 printf 'META_APP_ID=%s\nINSTAGRAM_APP_ID=%s\nTHREADS_APP_ID=%s\nEXCHANGE_URL=%s\n' \
   "$META_APP_ID" "$INSTAGRAM_APP_ID" "$THREADS_APP_ID" "$EXCHANGE_URL" > functions/.env
