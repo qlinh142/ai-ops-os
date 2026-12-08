@@ -289,3 +289,43 @@ fn real_caption_file_format() {
     let r2 = excel::import(&mut conn, Path::new(fx)).unwrap();
     assert_eq!((r2.created, r2.updated, r2.unchanged), (0, 0, 2));
 }
+
+#[test]
+fn set_platforms_for_many_drafts_skips_scheduled() {
+    let mut conn = common::mem();
+    let target = common::seed_target(&conn, "facebook", "scheduled");
+    let locked: String = conn
+        .query_row(
+            "SELECT post_id FROM post_targets WHERE id = ?1",
+            [&target],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let v1 = video(&conn, "a.mp4", 30_000);
+    let v2 = video(&conn, "b.mp4", 30_000);
+    let all = [
+        Platform::Facebook,
+        Platform::Instagram,
+        Platform::Threads,
+        Platform::Youtube,
+    ];
+    let a = compose::create(&conn, &input(&v1, "a", &all), "manual").unwrap();
+    let b = compose::create(&conn, &input(&v2, "b", &all), "manual").unwrap();
+
+    let ids = vec![a.id.clone(), b.id.clone(), locked.clone()];
+    let r =
+        compose::set_platforms(&mut conn, &ids, &[Platform::Threads, Platform::Youtube]).unwrap();
+    assert_eq!(r.updated, 2);
+    assert_eq!(r.errors.len(), 1, "bài đã lên lịch được báo lại: {r:?}");
+    for id in [&a.id, &b.id] {
+        assert_eq!(
+            compose::get(&conn, id).unwrap().platforms,
+            vec![Platform::Threads, Platform::Youtube]
+        );
+    }
+    assert!(
+        compose::set_platforms(&mut conn, &ids, &[]).is_err(),
+        "phải còn ít nhất 1 nền tảng"
+    );
+    assert!(compose::set_platforms(&mut conn, &[], &[Platform::Threads]).is_err());
+}

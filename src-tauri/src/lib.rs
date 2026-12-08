@@ -209,6 +209,7 @@ pub fn run() {
             commands::compose_list,
             commands::compose_create,
             commands::compose_update,
+            commands::compose_set_platforms,
             commands::compose_delete,
             commands::excel_source,
             commands::excel_choose,

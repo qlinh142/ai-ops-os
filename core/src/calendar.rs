@@ -379,7 +379,10 @@ fn problem(conn: &Connection, d: &compose::Draft) -> Result<Option<String>> {
     }
     for &p in &d.platforms {
         if accounts::enabled_for(conn, p)?.is_none() {
-            return Ok(Some(format!("Chưa kết nối {}", p.label())));
+            return Ok(Some(format!(
+                "Chưa kết nối {0}: kết nối ở Tài khoản, hoặc bỏ {0} khỏi bài ở Nội dung",
+                p.label()
+            )));
         }
     }
     if library::get_video(conn, &d.video_id)?.status != "ready" {

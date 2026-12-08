@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { PLATFORM_NAME, api, errorText, shortTime, type Draft, type DraftInput, type Video } from "../lib/api";
+import { PLATFORMS, PLATFORM_NAME, api, errorText, shortTime, type Draft, type DraftInput, type Platform, type Video } from "../lib/api";
 import { DrivePanel } from "./DrivePanel";
 import { Editor } from "./Editor";
 import { ExcelPanel } from "./ExcelPanel";
@@ -131,7 +131,10 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
       <div className="mt-4">
         <DraftList
           drafts={load.drafts}
-          activeId={null}
+          onChanged={(msg) => {
+            setNotice(msg);
+            void reload();
+          }}
           onOpen={(d) => {
             setNotice(null);
             setEditing({ id: d.id, input: { video_id: d.video_id, caption: d.caption, youtube_title: d.youtube_title, platforms: d.platforms, planned_at: d.planned_at } });
@@ -150,7 +153,18 @@ function issueSummary(d: Draft) {
   return <span className="rounded-full bg-ok-soft px-2 py-0.5 text-xs font-semibold text-ok">Sẵn sàng</span>;
 }
 
-function DraftList({ drafts, activeId, onOpen }: { drafts: Draft[]; activeId: string | null; onOpen: (d: Draft) => void }) {
+const SHORT: Record<Platform, string> = { facebook: "FB", instagram: "IG", threads: "Threads", youtube: "YT" };
+
+/**
+ * Danh sách bài nháp: tick chọn nhiều bài (hoặc chọn tất cả) để đổi nền tảng một lần; bấm nhãn nền tảng
+ * trên từng thẻ để bật/tắt riêng bài đó. Lõi kiểm và báo bài nào không đổi được.
+ */
+function DraftList({ drafts, onOpen, onChanged }: { drafts: Draft[]; onOpen: (d: Draft) => void; onChanged: (msg: string) => void }) {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<Platform[]>([...PLATFORMS]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   if (drafts.length === 0) {
     return (
       <div className="rounded-card border border-line bg-surface p-5 text-mute">
@@ -158,28 +172,129 @@ function DraftList({ drafts, activeId, onOpen }: { drafts: Draft[]; activeId: st
       </div>
     );
   }
+
+  const ids = drafts.map((d) => d.id);
+  const chosen = ids.filter((id) => picked.has(id));
+  const allPicked = chosen.length === drafts.length;
+
+  async function apply(target: string[], platforms: Platform[], label: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.composeSetPlatforms(target, platforms);
+      if (r.errors.length) setError(`${r.errors.length} bài không đổi được: ${r.errors.slice(0, 3).join("; ")}`);
+      onChanged(`${label}: đã đổi ${r.updated} bài.`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleOne(d: Draft, p: Platform) {
+    const next = d.platforms.includes(p) ? d.platforms.filter((x) => x !== p) : [...d.platforms, p];
+    if (next.length === 0) {
+      setError("Mỗi bài cần ít nhất một nền tảng.");
+      return;
+    }
+    void apply([d.id], next, `${PLATFORM_NAME[p]} ${d.platforms.includes(p) ? "tắt" : "bật"} cho ${d.video_file_name}`);
+  }
+
   return (
-    <ul className="grid gap-2 md:grid-cols-2" aria-label="Bài nháp">
-      {drafts.map((d) => (
-        <li key={d.id}>
-          <button
-            className={`w-full rounded-card border p-3 text-left ${d.id === activeId ? "border-brand bg-brand-soft" : "border-line bg-surface hover:border-brand"}`}
-            onClick={() => onOpen(d)}
-          >
-            <div className="flex items-center gap-2">
-              <span className="mr-auto truncate font-semibold">{d.video_file_name || "(không thấy video)"}</span>
-              {issueSummary(d)}
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
+        <label className="flex min-h-11 items-center gap-2 font-semibold">
+          <input
+            type="checkbox"
+            className="h-5 w-5"
+            checked={allPicked}
+            onChange={() => setPicked(allPicked ? new Set() : new Set(ids))}
+          />
+          {chosen.length > 0 ? `Đã chọn ${chosen.length}/${drafts.length} bài` : `Chọn tất cả (${drafts.length})`}
+        </label>
+        {chosen.length > 0 && (
+          <>
+            <span className="text-mute">Đăng lên:</span>
+            {PLATFORMS.map((p) => (
+              <label key={p} className="flex min-h-11 items-center gap-1">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5"
+                  checked={bulk.includes(p)}
+                  onChange={() => setBulk(bulk.includes(p) ? bulk.filter((x) => x !== p) : [...bulk, p])}
+                />
+                {PLATFORM_NAME[p]}
+              </label>
+            ))}
+            <button
+              className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white disabled:opacity-50"
+              disabled={busy || bulk.length === 0}
+              onClick={() => void apply(chosen, bulk, `Nền tảng cho ${chosen.length} bài`).then(() => setPicked(new Set()))}
+            >
+              Áp dụng cho {chosen.length} bài
+            </button>
+            <button className="min-h-11 px-2 underline" onClick={() => setPicked(new Set())}>
+              Bỏ chọn
+            </button>
+          </>
+        )}
+        <span className="basis-full text-mute">
+          Bấm nhãn nền tảng trên từng bài để bật/tắt riêng. Lên lịch hàng loạt ở Lịch đăng bài → Tự xếp lịch.
+        </span>
+      </div>
+      {error && (
+        <p role="alert" className="mb-3 rounded-lg bg-bad-soft p-3 text-sm text-bad">
+          {error}
+        </p>
+      )}
+      <ul className="grid gap-2 md:grid-cols-2" aria-label="Bài nháp">
+        {drafts.map((d) => (
+          <li key={d.id} className={`flex gap-2 rounded-card border p-3 ${picked.has(d.id) ? "border-brand bg-brand-soft" : "border-line bg-surface"}`}>
+            <input
+              type="checkbox"
+              className="mt-1 h-5 w-5 flex-none"
+              aria-label={`Chọn ${d.video_file_name}`}
+              checked={picked.has(d.id)}
+              onChange={() => {
+                const next = new Set(picked);
+                if (next.has(d.id)) next.delete(d.id);
+                else next.add(d.id);
+                setPicked(next);
+              }}
+            />
+            <div className="min-w-0 flex-1">
+              <button className="w-full text-left hover:underline" onClick={() => onOpen(d)}>
+                <div className="flex items-center gap-2">
+                  <span className="mr-auto truncate font-semibold">{d.video_file_name || "(không thấy video)"}</span>
+                  {issueSummary(d)}
+                </div>
+                <p className="mt-1 line-clamp-2 text-sm text-mute">{d.caption || "(chưa có caption)"}</p>
+              </button>
+              <div className="mt-2 flex flex-wrap items-center gap-1 text-xs">
+                {PLATFORMS.map((p) => {
+                  const on = d.platforms.includes(p);
+                  return (
+                    <button
+                      key={p}
+                      aria-pressed={on}
+                      title={`${on ? "Tắt" : "Bật"} ${PLATFORM_NAME[p]} cho bài này`}
+                      disabled={busy}
+                      className={`min-h-8 rounded-full border px-2 font-semibold ${on ? "border-brand bg-brand text-white" : "border-line text-mute line-through"}`}
+                      onClick={() => toggleOne(d, p)}
+                    >
+                      {SHORT[p]}
+                    </button>
+                  );
+                })}
+                <span className="ml-1 text-mute">
+                  {d.source === "excel" && "từ Excel"}
+                  {d.planned_at && ` · dự kiến ${shortTime(d.planned_at)}`}
+                </span>
+              </div>
             </div>
-            <p className="mt-1 line-clamp-2 text-sm text-mute">{d.caption || "(chưa có caption)"}</p>
-            <p className="mt-1 text-xs text-mute">
-              {d.platforms.map((p) => PLATFORM_NAME[p]).join(", ") || "Chưa chọn nền tảng"}
-              {d.source === "excel" && " · từ Excel"}
-              {d.planned_at && ` · dự kiến ${shortTime(d.planned_at)}`}
-            </p>
-          </button>
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
-

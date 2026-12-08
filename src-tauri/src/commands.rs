@@ -533,6 +533,29 @@ pub fn compose_update(
     Ok(compose::update(&*lock(&state)?, &id, &input)?)
 }
 
+/// Đổi nền tảng cho nhiều bài nháp (chọn nhiều bài, hoặc bấm nền tảng trên một thẻ).
+#[tauri::command]
+pub fn compose_set_platforms(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    platforms: Vec<ai_ops_core::compat::Platform>,
+) -> CmdResult<compose::BulkReport> {
+    require_unlocked(&state)?;
+    if ids.len() > 1000 || platforms.len() > 8 {
+        return Err(CommandError(
+            "Quá nhiều bài hoặc nền tảng trong một lần.".into(),
+        ));
+    }
+    for id in &ids {
+        id_ok(id)?;
+    }
+    Ok(compose::set_platforms(
+        &mut *lock(&state)?,
+        &ids,
+        &platforms,
+    )?)
+}
+
 #[tauri::command]
 pub fn compose_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     require_unlocked(&state)?;

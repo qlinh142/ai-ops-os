@@ -246,6 +246,16 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "compose_list": return drafts;
       case "compose_create": return saveDraft(crypto.randomUUID(), args.input as DraftInput, "manual");
       case "compose_update": return saveDraft(String(args.id), args.input as DraftInput, drafts.find((d) => d.id === args.id)?.source ?? "manual");
+      case "compose_set_platforms": {
+        const ps = args.platforms as DraftInput["platforms"];
+        if (ps.length === 0) throw "Dữ liệu không hợp lệ: chọn ít nhất một nền tảng.";
+        let updated = 0;
+        for (const id of args.ids as string[]) {
+          const d = drafts.find((x) => x.id === id);
+          if (d) { saveDraft(d.id, { video_id: d.video_id, caption: d.caption, youtube_title: d.youtube_title, platforms: ps, planned_at: d.planned_at }, d.source); updated += 1; }
+        }
+        return { updated, errors: [] };
+      }
       case "compose_delete": drafts = drafts.filter((d) => d.id !== args.id); return null;
       case "excel_source": return { path: excelPath, last_report: excelReport };
       case "excel_choose": if (videos.length === 0) throw "Kho video đang trống, thêm thư mục video trước."; return demoImport(String(args.path));

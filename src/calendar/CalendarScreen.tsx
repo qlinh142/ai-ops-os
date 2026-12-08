@@ -556,23 +556,27 @@ function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; on
 }
 
 function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Promise<void>; onSettings: (s: CalSettings) => void; onOpenCompose: () => void }) {
-  const [slots, setSlots] = useState(props.settings.slots.join(", "));
+  const [slots, setSlots] = useState<string[]>(props.settings.slots);
+  const [newSlot, setNewSlot] = useState("08:00");
+  const [skip, setSkip] = useState<Set<string>>(new Set());
   const [privacy, setPrivacy] = useState<Privacy>(props.settings.youtube_privacy);
   const [fromTomorrow, setFromTomorrow] = useState(false);
   const [plan, setPlan] = useState<PlanItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
-  const changed = slots !== props.settings.slots.join(", ") || privacy !== props.settings.youtube_privacy;
+  const changed = slots.join(",") !== props.settings.slots.join(",") || privacy !== props.settings.youtube_privacy;
+
+  function addSlot() {
+    if (!/^\d{2}:\d{2}$/.test(newSlot) || slots.includes(newSlot) || slots.length >= 12) return;
+    setSlots([...slots, newSlot].sort());
+  }
 
   async function save() {
     setMsg(null);
     try {
-      const s = await api.calendarSetSettings(
-        slots.split(/[,;\s]+/).filter((x) => x !== ""),
-        privacy,
-      );
+      const s = await api.calendarSetSettings(slots, privacy);
       props.onSettings(s);
-      setSlots(s.slots.join(", "));
+      setSlots(s.slots);
       setPlan(null);
       setMsg({ ok: true, text: `Đã lưu ${s.slots.length} khung giờ mỗi ngày.` });
     } catch (e) {
@@ -585,6 +589,7 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
     setBusy(true);
     try {
       setPlan(await api.calendarPlan(fromTomorrow));
+      setSkip(new Set());
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
     } finally {
@@ -601,7 +606,8 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
     }
   }
 
-  const ok = (plan ?? []).filter((p) => p.at !== null);
+  const placed = (plan ?? []).filter((p) => p.at !== null);
+  const ok = placed.filter((p) => !skip.has(p.post_id));
   async function apply() {
     setBusy(true);
     setMsg(null);
@@ -631,11 +637,41 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
         </button>
       </p>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
-        <label className="grid gap-1">
+        <div className="grid gap-1">
           <span className="font-semibold">Khung giờ đăng mỗi ngày (giờ Việt Nam)</span>
-          <input className="min-h-11 rounded-lg border border-line px-3" value={slots} onChange={(e) => setSlots(e.target.value)} placeholder="09:00, 12:00, 19:00" />
-          <span className="text-mute">Cách nhau bằng dấu phẩy, tối đa 12 khung. Số khung là số bài tối đa mỗi ngày.</span>
-        </label>
+          <span className="flex flex-wrap items-center gap-2">
+            {slots.map((t) => (
+              <span key={t} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface pl-3 pr-1 font-semibold">
+                {t}
+                <button
+                  className="h-9 w-9 rounded-full text-mute hover:bg-bad-soft hover:text-bad"
+                  aria-label={`Xóa khung ${t}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setSlots(slots.filter((x) => x !== t));
+                  }}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+            {slots.length === 0 && <span className="text-bad">Chưa có khung giờ nào.</span>}
+          </span>
+          <span className="flex flex-wrap items-center gap-2">
+            <input type="time" step={300} className="min-h-11 rounded-lg border border-line px-3" value={newSlot} onChange={(e) => setNewSlot(e.target.value)} aria-label="Giờ muốn thêm" />
+            <button
+              className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+              disabled={slots.includes(newSlot) || slots.length >= 12 || newSlot === ""}
+              onClick={(e) => {
+                e.preventDefault();
+                addSlot();
+              }}
+            >
+              + Thêm khung
+            </button>
+          </span>
+          <span className="text-mute">Tối đa 12 khung. Số khung là số bài tối đa mỗi ngày.</span>
+        </div>
         <label className="grid gap-1">
           <span className="font-semibold">YouTube đăng ở chế độ</span>
           <select className="min-h-11 rounded-lg border border-line bg-surface px-3" value={privacy} onChange={(e) => setPrivacy(e.target.value as Privacy)}>
@@ -679,9 +715,31 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
       )}
       {plan !== null && plan.length > 0 && (
         <>
-          <ul className="mt-3 flex max-h-96 flex-col divide-y divide-line overflow-y-auto rounded-lg border border-line">
+          <label className={`mt-3 flex min-h-11 items-center gap-2 font-semibold ${placed.length === 0 ? "hidden" : ""}`}>
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={skip.size === 0}
+              onChange={() => setSkip(skip.size === 0 ? new Set(placed.map((p) => p.post_id)) : new Set())}
+            />
+            {skip.size === 0 ? `Chọn tất cả (${placed.length} bài xếp được)` : `Đã chọn ${ok.length}/${placed.length} bài`}
+          </label>
+          <ul className="mt-1 flex max-h-96 flex-col divide-y divide-line overflow-y-auto rounded-lg border border-line">
             {plan.map((p) => (
-              <li key={p.post_id} className="flex items-center gap-3 p-2">
+              <li key={p.post_id} className={`flex items-center gap-3 p-2 ${p.at && skip.has(p.post_id) ? "opacity-50" : ""}`}>
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 flex-none"
+                  aria-label={`Đặt lịch ${p.video_file_name}`}
+                  disabled={!p.at}
+                  checked={!!p.at && !skip.has(p.post_id)}
+                  onChange={() => {
+                    const next = new Set(skip);
+                    if (next.has(p.post_id)) next.delete(p.post_id);
+                    else next.add(p.post_id);
+                    setSkip(next);
+                  }}
+                />
                 <span className={`w-28 shrink-0 font-semibold ${p.at ? "" : "text-mute"}`}>{p.at ? dayTime(p.at) : "Chưa xếp"}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{p.video_file_name}</span>
@@ -693,7 +751,8 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
           <button className="mt-3 min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50" disabled={busy || ok.length === 0} onClick={() => void apply()}>
             {busy ? "Đang đặt lịch…" : `Đặt lịch ${ok.length} bài`}
           </button>
-          {ok.length < plan.length && <span className="ml-3 text-mute">{plan.length - ok.length} bài chưa xếp được, xem lý do ở danh sách.</span>}
+          {placed.length < plan.length && <span className="ml-3 text-mute">{plan.length - placed.length} bài chưa xếp được, xem lý do ở danh sách.</span>}
+          {skip.size > 0 && <span className="ml-3 text-mute">Bài bỏ chọn vẫn là bài nháp.</span>}
         </>
       )}
     </div>
