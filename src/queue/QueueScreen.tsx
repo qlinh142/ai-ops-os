@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { PLATFORM_NAME, api, errorText, isoToLocalInput, localInputToIso, shortTime, type QueueItem } from "../lib/api";
+import { PLATFORM_NAME, api, errorText, isoToLocalInput, localInputToIso, prettyName, shortTime, type QueueItem } from "../lib/api";
 import { STATUS_BADGE } from "../lib/status";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; items: QueueItem[]; paused: boolean };
 
 /**
- * P-030 Hàng đợi: bài chờ đăng, đang đăng, cần xử lý, đã đăng 7 ngày qua. Mọi bước đổi trạng thái do lõi quyết định;
+ * P-030 Hàng đợi (0.0.22): bài chưa đăng xong, gom theo bài; bài đã đăng hết nằm ở Lịch sử. Mọi bước đổi trạng thái do lõi quyết định;
  * ở đây chỉ gửi yêu cầu của người dùng và hiển thị kết quả. Tự tải lại mỗi 15 giây.
  */
-export function QueueScreen({ onOpenCompose, onEdit }: { onOpenCompose: () => void; onEdit?: (postId: string) => void }) {
+export function QueueScreen({
+  onOpenCompose,
+  onEdit,
+  onOpenHistory,
+}: {
+  onOpenCompose: () => void;
+  onEdit?: (postId: string) => void;
+  onOpenHistory?: () => void;
+}) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -53,15 +61,37 @@ export function QueueScreen({ onOpenCompose, onEdit }: { onOpenCompose: () => vo
   }
 
   const { items, paused } = load;
-  const attention = items.filter((i) => i.status === "needs_review" || i.status === "failed" || i.missed);
-  const publishing = items.filter((i) => i.status === "publishing");
-  const waiting = items.filter((i) => i.status === "scheduled" && !i.missed);
-  const done = items.filter((i) => i.status === "published");
+  // UX_GUIDE mục 7: gom theo bài để nhìn, thao tác vẫn theo từng nền tảng. Bài đã đăng hết thuộc Lịch sử.
+  const posts = groupByPost(items).filter((g) => g.some((i) => i.status !== "published"));
+  const needs = (g: QueueItem[]) => g.some(isAttention);
+  const attention = posts.filter(needs);
+  const publishing = posts.filter((g) => !needs(g) && g.some((i) => i.status === "publishing"));
+  const waiting = posts.filter((g) => !needs(g) && !g.some((i) => i.status === "publishing"));
+  const publishedOnly = groupByPost(items).length - posts.length;
 
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="mr-auto text-xl font-bold">Danh sách bài đã lên lịch</h2>
+        <p className="mr-auto text-sm text-mute">
+          {posts.length} bài chưa đăng xong · mỗi bài một thẻ, bấm từng nền tảng để xử lý riêng.
+          {publishedOnly > 0 && (
+            <>
+              {" "}
+              {publishedOnly} bài đã đăng xong{onOpenHistory ? (
+                <>
+                  {" "}
+                  xem ở{" "}
+                  <button className="font-semibold text-brand underline" onClick={onOpenHistory}>
+                    Lịch sử
+                  </button>
+                </>
+              ) : (
+                " xem ở Lịch sử"
+              )}
+              .
+            </>
+          )}
+        </p>
         <button
           className={`min-h-11 rounded-lg px-4 font-semibold ${paused ? "bg-brand text-white" : "border border-line"}`}
           onClick={() => void act(() => api.setPaused(!paused), paused ? "Đã chạy lại, phần mềm đăng bài theo lịch." : "Đã tạm dừng. Bài đang gửi dở vẫn được làm nốt.")}
@@ -74,27 +104,25 @@ export function QueueScreen({ onOpenCompose, onEdit }: { onOpenCompose: () => vo
           Đang tạm dừng: phần mềm không đăng bài nào. Bài trễ quá 15 phút sẽ chuyển sang “lỡ giờ” để bạn chọn giờ mới.
         </p>
       )}
-      <p className="mt-2 text-sm text-mute">Phần mềm phải đang chạy (kể cả thu nhỏ ở khay) thì mới đăng đúng giờ. Bài trễ hơn 15 phút không tự đăng.</p>
       {message && (
         <p role={message.ok ? "status" : "alert"} className={`mt-3 rounded-lg p-3 text-sm ${message.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
           {message.text}
         </p>
       )}
 
-      {items.length === 0 ? (
+      {posts.length === 0 ? (
         <div className="mt-6 rounded-card border border-line bg-surface p-6 text-center">
-          <p className="font-semibold">Chưa có bài nào được lên lịch.</p>
-          <p className="mt-1 text-mute">Dùng Tự xếp lịch ở tab Lịch tuần, hoặc mở Nội dung, sửa bài nháp rồi chọn Đăng ngay hoặc Đặt lịch.</p>
+          <p className="font-semibold">Không có bài nào đang chờ đăng.</p>
+          <p className="mt-1 text-mute">Chọn bài ở Nội dung rồi bấm Tự xếp lịch, hoặc mở một bài nháp và chọn Đăng ngay hay Đặt lịch.</p>
           <button className="mt-4 min-h-11 rounded-lg bg-brand px-5 font-semibold text-white" onClick={onOpenCompose}>
             Mở Nội dung
           </button>
         </div>
       ) : (
         <>
-          <Group title="Cần bạn xử lý" items={attention} act={act} onEdit={onEdit} />
-          <Group title="Đang đăng" items={publishing} act={act} onEdit={onEdit} />
-          <Group title="Chờ đăng" items={waiting} act={act} onEdit={onEdit} />
-          <Group title="Đã đăng (7 ngày qua)" items={done} act={act} onEdit={onEdit} />
+          <Group title="Cần bạn xử lý" posts={attention} act={act} onEdit={onEdit} />
+          <Group title="Đang đăng" posts={publishing} act={act} onEdit={onEdit} />
+          <Group title="Chờ đăng" posts={waiting} act={act} onEdit={onEdit} />
         </>
       )}
     </section>
@@ -103,19 +131,120 @@ export function QueueScreen({ onOpenCompose, onEdit }: { onOpenCompose: () => vo
 
 export type Act = (task: () => Promise<unknown>, ok: string) => Promise<void>;
 
-function Group({ title, items, act, onEdit }: { title: string; items: QueueItem[]; act: Act; onEdit?: (postId: string) => void }) {
-  if (items.length === 0) return null;
+/** Lượt đăng cần người dùng: lỗi, chưa rõ kết quả, hoặc lỡ giờ. */
+export const isAttention = (i: QueueItem) => i.status === "failed" || i.status === "needs_review" || i.missed;
+
+/** Gom các lượt đăng theo bài, giữ thứ tự xuất hiện đầu tiên. */
+export function groupByPost(items: QueueItem[]): QueueItem[][] {
+  const map = new Map<string, QueueItem[]>();
+  for (const i of items) {
+    const g = map.get(i.post_id);
+    if (g) g.push(i);
+    else map.set(i.post_id, [i]);
+  }
+  return [...map.values()];
+}
+
+function Group({ title, posts, act, onEdit }: { title: string; posts: QueueItem[][]; act: Act; onEdit?: (postId: string) => void }) {
+  if (posts.length === 0) return null;
   return (
     <div className="mt-6">
       <h2 className="text-lg font-semibold">
-        {title} <span className="text-mute">({items.length})</span>
+        {title} <span className="text-mute">({posts.length} bài)</span>
       </h2>
       <ul className="mt-2 flex flex-col gap-2">
-        {items.map((i) => (
-          <Row key={i.target_id} item={i} act={act} onEdit={onEdit} />
+        {posts.map((g) => (
+          <PostCard key={g[0]?.post_id} targets={g} act={act} onEdit={onEdit} />
         ))}
       </ul>
     </div>
+  );
+}
+
+const MARK: Record<string, string> = { published: "✓", scheduled: "◷", publishing: "↻", failed: "✕", needs_review: "⚠", missed: "⚠" };
+
+/**
+ * Thẻ một bài: tên, caption, giờ, và mỗi nền tảng một nút trạng thái. Bấm nút nền tảng để mở thao tác riêng nền tảng đó
+ * (đăng lại, đổi giờ, xác nhận). Lượt đăng cần xử lý mở sẵn. Không gộp các nền tảng thành một trạng thái chung.
+ */
+export function PostCard({ targets, act, onEdit }: { targets: QueueItem[]; act: Act; onEdit?: (postId: string) => void }) {
+  const [open, setOpen] = useState<Set<string>>(() => new Set(targets.filter(isAttention).map((t) => t.target_id)));
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const first = targets[0];
+  if (!first) return null;
+  const at = targets.find((t) => t.scheduled_at)?.scheduled_at ?? null;
+  const cancellable = targets.some((t) => t.status === "scheduled");
+  const toggle = (id: string) => {
+    const next = new Set(open);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setOpen(next);
+  };
+  return (
+    <li className="rounded-card border border-line bg-surface p-3">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold" title={first.video_file_name}>
+            {prettyName(first.video_file_name)}
+          </p>
+          <p className="truncate text-sm text-mute">{first.title ?? first.caption}</p>
+          {at && <p className="text-xs text-mute">Giờ đăng {shortTime(at)}</p>}
+        </div>
+        {onEdit && (
+          <button className="min-h-11 rounded-lg border border-line px-3 text-sm font-semibold" onClick={() => onEdit(first.post_id)}>
+            Sửa bài
+          </button>
+        )}
+        {cancellable && (
+          <button className="min-h-11 px-3 text-sm font-semibold text-bad" onClick={() => setConfirmCancel(!confirmCancel)}>
+            Hủy lịch
+          </button>
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Nền tảng">
+        {targets.map((t) => {
+          const key = t.missed ? "missed" : t.status;
+          const [cls, label] = STATUS_BADGE[key];
+          return (
+            <button
+              key={t.target_id}
+              aria-expanded={open.has(t.target_id)}
+              className={`min-h-9 rounded-full px-3 text-sm font-semibold ${cls} ${open.has(t.target_id) ? "ring-2 ring-current" : ""}`}
+              title={`${PLATFORM_NAME[t.platform]}: ${label}. Bấm để ${open.has(t.target_id) ? "đóng" : "xem"} thao tác.`}
+              onClick={() => toggle(t.target_id)}
+            >
+              {MARK[key]} {PLATFORM_NAME[t.platform]} · {label}
+            </button>
+          );
+        })}
+      </div>
+      {confirmCancel && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-bad">Hủy lịch bài này trên mọi nền tảng chưa đăng? Bài quay về Nội dung (bài nháp).</span>
+          <button
+            className="min-h-11 rounded-lg bg-bad px-3 font-semibold text-white"
+            onClick={() => {
+              setConfirmCancel(false);
+              void act(() => api.cancelPost(first.post_id), "Đã hủy lịch, bài quay về Nội dung.");
+            }}
+          >
+            Hủy lịch
+          </button>
+          <button className="min-h-11 px-3 font-semibold" onClick={() => setConfirmCancel(false)}>
+            Không
+          </button>
+        </div>
+      )}
+      {open.size > 0 && (
+        <ul className="mt-2 flex flex-col gap-2">
+          {targets
+            .filter((t) => open.has(t.target_id))
+            .map((t) => (
+              <Row key={t.target_id} item={t} act={act} compact />
+            ))}
+        </ul>
+      )}
+    </li>
   );
 }
 
@@ -124,7 +253,8 @@ export function badge(i: QueueItem) {
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
 }
 
-export function Row({ item: i, act, onEdit }: { item: QueueItem; act: Act; onEdit?: (postId: string) => void }) {
+/** Một lượt đăng (một nền tảng). `compact`: nằm trong thẻ bài, nên bỏ tên video, caption và nút cấp bài (Sửa bài, Hủy lịch). */
+export function Row({ item: i, act, onEdit, compact = false }: { item: QueueItem; act: Act; onEdit?: (postId: string) => void; compact?: boolean }) {
   const [mode, setMode] = useState<"none" | "time" | "url" | "cancel">("none");
   const [local, setLocal] = useState(isoToLocalInput(i.scheduled_at));
   const [url, setUrl] = useState("");
@@ -137,14 +267,15 @@ export function Row({ item: i, act, onEdit }: { item: QueueItem; act: Act; onEdi
   }
 
   return (
-    <li className="rounded-card border border-line bg-surface p-3">
+    <li className={compact ? "rounded-lg border border-line bg-bg/50 p-2" : "rounded-card border border-line bg-surface p-3"}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{PLATFORM_NAME[i.platform]}</span>
         <span className="text-sm text-mute">· {i.account_name}</span>
-        <span className="mr-auto truncate text-sm text-mute">· {i.video_file_name}</span>
-        {badge(i)}
+        {!compact && <span className="truncate text-sm text-mute">· {i.video_file_name}</span>}
+        <span className="mr-auto" />
+        {!compact && badge(i)}
       </div>
-      <p className="mt-1 line-clamp-1 text-sm">{i.title ?? i.caption}</p>
+      {!compact && <p className="mt-1 line-clamp-1 text-sm">{i.title ?? i.caption}</p>}
       <p className="mt-1 text-xs text-mute">
         {i.status === "published" && i.published_at ? `Đăng lúc ${shortTime(i.published_at)}` : i.scheduled_at ? `Giờ đăng ${shortTime(i.scheduled_at)}` : ""}
         {i.external_url && (
@@ -171,7 +302,7 @@ export function Row({ item: i, act, onEdit }: { item: QueueItem; act: Act; onEdi
                 Đăng ngay
               </button>
             )}
-            {onEdit && (
+            {onEdit && !compact && (
               <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => onEdit(i.post_id)}>
                 Sửa bài
               </button>
@@ -179,9 +310,11 @@ export function Row({ item: i, act, onEdit }: { item: QueueItem; act: Act; onEdi
             <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => setMode(mode === "time" ? "none" : "time")}>
               Đổi giờ
             </button>
-            <button className="min-h-11 px-3 font-semibold text-bad" onClick={() => setMode(mode === "cancel" ? "none" : "cancel")}>
-              Hủy lịch
-            </button>
+            {!compact && (
+              <button className="min-h-11 px-3 font-semibold text-bad" onClick={() => setMode(mode === "cancel" ? "none" : "cancel")}>
+                Hủy lịch
+              </button>
+            )}
           </>
         )}
         {i.status === "failed" && (

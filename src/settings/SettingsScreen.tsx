@@ -54,10 +54,10 @@ export function SettingsScreen({ version }: { version: string | null }) {
       <h1 className="text-2xl font-bold">Cài đặt</h1>
       {notice && <p className="mt-3 text-sm">{notice}</p>}
 
-      <UpdatePanel version={version} />
-      <PinSettings />
+      <p className="mt-1 text-sm text-mute">Chia theo nhóm: vận hành, bảo mật, dữ liệu, phần mềm. Khung giờ đăng chỉnh ở Lịch đăng → Tự xếp lịch; nguồn Excel/Google Drive chỉnh ở Nội dung → Chi tiết.</p>
 
-      <div className="mt-4 rounded-card border border-line bg-surface p-5">
+      <GroupTitle>Vận hành</GroupTitle>
+      <div className="mt-2 rounded-card border border-line bg-surface p-5">
         <h2 className="text-lg font-semibold">Chạy nền</h2>
         <label className="mt-3 flex min-h-11 items-center gap-3">
           <input
@@ -73,7 +73,11 @@ export function SettingsScreen({ version }: { version: string | null }) {
         <p className="mt-1 text-sm text-mute">Đóng cửa sổ chỉ ẩn phần mềm xuống khay. Muốn thoát hẳn, bấm chuột phải vào biểu tượng ở khay.</p>
       </div>
 
-      <div className="mt-4 rounded-card border border-line bg-surface p-5">
+      <GroupTitle>Bảo mật</GroupTitle>
+      <PinSettings />
+
+      <GroupTitle>Dữ liệu</GroupTitle>
+      <div className="mt-2 rounded-card border border-line bg-surface p-5">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="mr-auto text-lg font-semibold">Sao lưu dữ liệu</h2>
           <button
@@ -113,6 +117,13 @@ export function SettingsScreen({ version }: { version: string | null }) {
           </ul>
         )}
       </div>
+
+      <GroupTitle>Phần mềm</GroupTitle>
+      <UpdatePanel version={version} />
     </section>
   );
+}
+
+function GroupTitle({ children }: { children: string }) {
+  return <h2 className="mt-8 text-xs font-bold uppercase tracking-wide text-mute">{children}</h2>;
 }
