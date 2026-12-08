@@ -333,6 +333,20 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "calendar_apply": { let n = 0; const errors: string[] = []; for (const it of args.items as { post_id: string; at: string }[]) { try { demoSchedule(it.post_id, it.at); n++; } catch (e) { errors.push(String(e)); } } return { scheduled: n, errors }; }
       case "calendar_move_post": { let n = 0; for (const q of queue) if (q.post_id === args.postId && q.status === "scheduled") { q.scheduled_at = String(args.at); n++; } return n; }
       case "queue_list": return queue;
+      case "history_list": {
+        const q = String(args.query ?? "").toLowerCase();
+        const done = queue.filter((x) => x.status === "published" || x.status === "needs_review");
+        const sample = done.length > 0 ? done : [
+          { target_id: "h1", post_id: "h1", video_file_name: "Review son môi tháng 12.mp4", platform: "youtube" as const, account_name: "Kênh demo", status: "published" as const, scheduled_at: null, published_at: "2026-12-06T12:00:00Z", external_url: "https://youtube.com/shorts/demo", error_message: null, caption: "Review son môi tháng 12 🎄 #noel #review", title: "Review son môi tháng 12", missed: false },
+          { target_id: "h2", post_id: "h1", video_file_name: "Review son môi tháng 12.mp4", platform: "threads" as const, account_name: "Kênh demo", status: "published" as const, scheduled_at: null, published_at: "2026-12-06T12:00:00Z", external_url: "https://threads.com/@demo/post/1", error_message: null, caption: "Review son môi tháng 12 🎄 #noel #review", title: null, missed: false },
+          { target_id: "h3", post_id: "h3", video_file_name: "Unbox quà Noel [1ZV2abc].mp4", platform: "threads" as const, account_name: "Kênh demo", status: "needs_review" as const, scheduled_at: "2026-12-07T12:00:00Z", published_at: null, external_url: null, error_message: null, caption: "Unbox quà Noel 🎁", title: null, missed: false },
+        ];
+        const hit = sample.filter((x) => (!args.platform || x.platform === args.platform) && (!q || `${x.video_file_name} ${x.caption} ${x.title ?? ""}`.toLowerCase().includes(q)));
+        const entries = hit.map((x) => ({ target_id: x.target_id, post_id: x.post_id, video_file_name: x.video_file_name, platform: x.platform, account_name: x.account_name, status: x.status, at: x.published_at ?? x.scheduled_at, external_url: x.external_url, caption: x.caption, title: x.title }));
+        const by: Record<string, number> = {};
+        for (const x of sample) if (x.status === "published") by[x.platform] = (by[x.platform] ?? 0) + 1;
+        return { entries, total: entries.length, by_platform: Object.entries(by) };
+      }
       case "queue_paused": return paused;
       case "queue_set_paused": paused = Boolean(args.paused); return paused;
       case "queue_schedule": return demoSchedule(String(args.postId), (args.at as string | null) ?? null);

@@ -239,6 +239,7 @@ pub fn run() {
             queue_cmds::account_connect_threads,
             queue_cmds::account_connect_instagram,
             queue_cmds::queue_list,
+            queue_cmds::history_list,
             queue_cmds::queue_schedule,
             queue_cmds::queue_cancel,
             queue_cmds::queue_reschedule,

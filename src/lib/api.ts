@@ -54,6 +54,11 @@ export type QueueItem = {
   status: TargetStatus; scheduled_at: string | null; published_at: string | null; external_url: string | null;
   error_message: string | null; caption: string; title: string | null; missed: boolean;
 };
+export type HistoryEntry = {
+  target_id: string; post_id: string; video_file_name: string; platform: Platform; account_name: string;
+  status: "published" | "needs_review"; at: string | null; external_url: string | null; caption: string; title: string | null;
+};
+export type HistoryPage = { entries: HistoryEntry[]; total: number; by_platform: [Platform, number][] };
 export type Account = { id: string; platform: Platform; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: string | null; connected_at: string };
 export type AccountsView = {
   accounts: Account[];
@@ -130,6 +135,7 @@ export const api = {
     invoke<number>("calendar_edit_scheduled", { postId, input, at, youtubePrivacy }),
   calendarMovePost: (postId: string, at: string) => invoke<number>("calendar_move_post", { postId, at }),
   queue: () => invoke<QueueItem[]>("queue_list"),
+  history: (query: string, platform: Platform | null, offset: number) => invoke<HistoryPage>("history_list", { query, platform, offset }),
   schedule: (postId: string, at: string | null, youtubePrivacy: Privacy | null) => invoke<number>("queue_schedule", { postId, at, youtubePrivacy }),
   cancelPost: (postId: string) => invoke<number>("queue_cancel", { postId }),
   reschedule: (targetId: string, at: string) => invoke<unknown>("queue_reschedule", { targetId, at }),
