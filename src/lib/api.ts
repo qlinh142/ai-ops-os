@@ -214,3 +214,8 @@ export function displayPath(p: string): string {
   if (p.startsWith("\\\\?\\")) return p.slice(4);
   return p;
 }
+
+/** Tên video cho người đọc: bỏ mã Drive trong ngoặc vuông và đuôi .mp4 ("Ruza [1ZV2…].mp4" → "Ruza"). */
+export function prettyName(fileName: string): string {
+  return fileName.replace(/\s*\[[A-Za-z0-9_-]{10,}\]/, "").replace(/\.mp4$/i, "");
+}

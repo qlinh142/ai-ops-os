@@ -9,6 +9,7 @@ import {
   errorText,
   isoToLocalInput,
   localInputToIso,
+  prettyName,
   type CalPost,
   type CalSettings,
   type Draft,
@@ -69,14 +70,14 @@ const STATUS: Record<TargetStatus | "draft", [string, string]> = {
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; posts: CalPost[]; settings: CalSettings; now: number };
 type Msg = { ok: boolean; text: string } | null;
 
-/** Màn Lịch: hàng là khung giờ đăng, cột là ngày. Kéo bài sang ô khác để đổi giờ; ô trống bấm "+ Thêm" để đặt bài nháp. */
+/** Màn Lịch: mỗi ngày một ô, bài xếp theo giờ đăng. Kéo bài sang ngày khác (giữ giờ); "+ Thêm" chọn bài nháp và giờ. */
 export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
   const [start, setStart] = useState(() => monday(vnDay(Date.now())));
   const [weeks, setWeeks] = useState(1);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [message, setMessage] = useState<Msg>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [adding, setAdding] = useState<string | null>(null); // ISO của ô đang chọn bài
+  const [adding, setAdding] = useState<number | null>(null); // ngày (giờ VN) đang thêm bài
   const [showPlan, setShowPlan] = useState(false);
 
   const end = start + weeks * 7 * DAY;
@@ -120,7 +121,6 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
 
   const { posts, settings, now } = load;
   const byStatus = (s: TargetStatus | "draft") => posts.filter((p) => overall(p) === s).length;
-  const slotSet = new Set(settings.slots);
   let emptySlots = 0;
   for (let d = start; d < end; d += DAY) {
     for (const s of settings.slots) {
@@ -199,7 +199,7 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
         </span>
       </div>
       <p className="mt-2 text-sm text-mute">
-        {byStatus("published")} đã đăng · {byStatus("scheduled")} chờ đăng · {byStatus("draft")} nháp có giờ · {emptySlots} ô trống. Bấm vào bài để sửa nội dung và giờ, hoặc kéo sang ô khác để đổi giờ.
+        {byStatus("published")} đã đăng · {byStatus("scheduled")} chờ đăng · {byStatus("draft")} nháp có giờ · {emptySlots} khung giờ còn trống. Bấm vào bài để sửa nội dung và giờ, hoặc kéo sang ngày khác (giữ nguyên giờ).
       </p>
 
       {message && (
@@ -210,86 +210,59 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
 
       {posts.length === 0 && emptySlots > 0 && (
         <p className="mt-3 rounded-lg bg-brand-soft p-3 text-sm">
-          Chưa có bài nào trong khoảng này. Bấm <b>Tự xếp lịch</b> để rải bài nháp vào các khung giờ, hoặc bấm <b>+ Thêm</b> ở một ô.
+          Chưa có bài nào trong khoảng này. Bấm <b>Tự xếp lịch</b> để rải bài nháp vào các ngày, hoặc bấm <b>+ Thêm</b> ở một ngày.
         </p>
       )}
 
       {Array.from({ length: weeks }, (_, w) => start + w * 7 * DAY).map((ws) => {
         const days = Array.from({ length: 7 }, (_, i) => ws + i * DAY);
-        const offSlot = posts.filter((p) => {
-          const t = Date.parse(p.at);
-          return t >= ws - VN && t < ws + 7 * DAY - VN && !slotSet.has(hhmm(p.at));
-        });
         return (
           <div key={ws} className="mt-4 overflow-x-auto rounded-card border border-line bg-surface">
-            <table className="w-full min-w-[840px] table-fixed border-collapse text-sm">
-              <thead>
-                <tr>
-                  <th className="w-16 border-b border-line p-2" />
-                  {days.map((d) => {
-                    const today = d === vnDay(now);
-                    return (
-                      <th key={d} className={`border-b border-l border-line p-2 text-left font-semibold ${today ? "bg-brand-soft text-brand" : ""}`}>
-                        {WEEKDAY[new Date(d).getUTCDay()]} {dm(d)}
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {settings.slots.map((s) => (
-                  <tr key={s}>
-                    <th className="border-t border-line p-2 text-left align-top font-semibold">{s}</th>
-                    {days.map((d) => {
-                      const iso = slotIso(d, s);
-                      const here = posts.filter((p) => p.at === iso);
-                      const future = Date.parse(iso) > now;
-                      return (
-                        <td
-                          key={d}
-                          className="h-28 border-l border-t border-line p-1 align-top"
-                          onDragOver={(e) => future && e.preventDefault()}
-                          onDrop={(e) => {
-                            const id = e.dataTransfer.getData("text/plain");
-                            if (id && future) void move(id, iso);
-                          }}
-                        >
-                          {here.map((p) => (
-                            <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
-                          ))}
-                          {here.length === 0 && future && (
-                            <button className="flex h-full min-h-11 w-full items-center justify-center rounded-lg text-mute hover:bg-bg hover:text-brand" onClick={() => setAdding(iso)}>
-                              + Thêm
-                            </button>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-                {offSlot.length > 0 && (
-                  <tr>
-                    <th className="border-t border-line p-2 text-left align-top font-semibold">Giờ khác</th>
-                    {days.map((d) => (
-                      <td key={d} className="border-l border-t border-line p-1 align-top">
-                        {offSlot
-                          .filter((p) => vnDay(Date.parse(p.at)) === d)
-                          .map((p) => (
-                            <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
-                          ))}
-                      </td>
+            <div className="grid min-w-[840px] grid-cols-7 text-sm">
+              {days.map((d) => {
+                const today = d === vnDay(now);
+                const here = posts.filter((p) => vnDay(Date.parse(p.at)) === d).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+                const future = d + DAY - VN > now;
+                return (
+                  <div
+                    key={d}
+                    className={`flex min-h-48 flex-col border-l border-line p-1 first:border-l-0 ${today ? "bg-brand-soft/40" : ""}`}
+                    onDragOver={(e) => future && e.preventDefault()}
+                    onDrop={(e) => {
+                      const id = e.dataTransfer.getData("text/plain");
+                      const p = posts.find((x) => x.post_id === id);
+                      if (!p || !future) return;
+                      // Kéo sang ngày khác: giữ nguyên giờ đăng, chỉ đổi ngày.
+                      const at = slotIso(d, hhmm(p.at));
+                      if (Date.parse(at) > now && at !== p.at) void move(id, at);
+                    }}
+                  >
+                    <p className={`mb-1 px-1 py-1 font-semibold ${today ? "text-brand" : ""}`}>
+                      {WEEKDAY[new Date(d).getUTCDay()]} {dm(d)}
+                      {here.length > 0 && <span className="ml-1 font-normal text-mute">· {here.length} bài</span>}
+                    </p>
+                    {here.map((p) => (
+                      <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
                     ))}
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                    {future && (
+                      <button className="mt-auto min-h-11 w-full rounded-lg text-mute hover:bg-bg hover:text-brand" onClick={() => setAdding(d)}>
+                        + Thêm
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         );
       })}
 
       {adding && (
         <AddPanel
-          at={adding}
+          day={adding}
+          slots={settings.slots}
+          taken={posts.filter((p) => vnDay(Date.parse(p.at)) === adding).map((p) => hhmm(p.at))}
+          now={now}
           privacy={settings.youtube_privacy}
           onClose={() => setAdding(null)}
           onDone={async (text) => {
@@ -316,10 +289,11 @@ function Card({ post: p, active, onClick }: { post: CalPost; active: boolean; on
       onClick={onClick}
       title={draggable ? "Kéo sang ô khác để đổi giờ" : undefined}
     >
-      <span className="block truncate text-xs font-semibold">
-        {hhmm(p.at)} · {p.video_file_name}
+      <span className="block text-xs font-bold text-brand">{hhmm(p.at)}</span>
+      <span className="line-clamp-2 text-xs font-semibold" title={p.video_file_name}>
+        {prettyName(p.video_file_name)}
       </span>
-      <span className="mt-0.5 line-clamp-2 text-xs text-mute">{p.caption || "(chưa có caption)"}</span>
+      <span className="mt-0.5 line-clamp-1 text-xs text-mute">{p.caption || "(chưa có caption)"}</span>
       <span className="mt-1 flex flex-wrap items-center gap-1">
         {p.targets.map((t) => (
           <span key={t.target_id} className={`rounded px-1 text-[11px] font-semibold ${STATUS[t.status][0]}`} title={`${PLATFORM_NAME[t.platform]}: ${STATUS[t.status][1]}`}>
@@ -501,9 +475,21 @@ function Detail(props: {
   );
 }
 
-function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; onDone: (text: string) => Promise<void>; onOpenCompose: () => void }) {
+function AddPanel(props: {
+  day: number;
+  slots: string[];
+  taken: string[];
+  now: number;
+  privacy: Privacy;
+  onClose: () => void;
+  onDone: (text: string) => Promise<void>;
+  onOpenCompose: () => void;
+}) {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Giờ mặc định: khung giờ còn trống đầu tiên trong ngày (chưa qua), không có thì 09:00.
+  const [time, setTime] = useState(() => props.slots.find((t) => !props.taken.includes(t) && Date.parse(slotIso(props.day, t)) > props.now) ?? "09:00");
+  const at = slotIso(props.day, time);
   useEffect(() => {
     api.drafts().then(setDrafts, (e: unknown) => setError(errorText(e)));
   }, []);
@@ -512,8 +498,12 @@ function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; on
   async function pick(d: Draft) {
     setError(null);
     try {
-      await api.schedule(d.id, props.at, d.platforms.includes("youtube") ? props.privacy : null);
-      await props.onDone(`Đã đặt ${d.video_file_name} lúc ${dayTime(props.at)}.`);
+      if (Date.parse(at) <= props.now) {
+        setError("Giờ này đã qua, chọn giờ khác.");
+        return;
+      }
+      await api.schedule(d.id, at, d.platforms.includes("youtube") ? props.privacy : null);
+      await props.onDone(`Đã đặt ${prettyName(d.video_file_name)} lúc ${dayTime(at)}.`);
     } catch (e) {
       setError(errorText(e));
     }
@@ -525,12 +515,15 @@ function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; on
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Chọn bài nháp đăng lúc ${dayTime(props.at)}`}
+      aria-label={`Chọn bài nháp đăng ngày ${dm(props.day)}`}
       onClick={props.onClose}
     >
       <div className="w-full max-w-xl rounded-card border border-brand bg-surface p-4 shadow-lg" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-start gap-2">
-        <p className="mr-auto font-semibold">Chọn bài nháp đăng lúc {dayTime(props.at)}</p>
+        <p className="mr-auto font-semibold">
+          Đăng ngày {WEEKDAY[new Date(props.day).getUTCDay()]} {dm(props.day)} lúc{" "}
+          <input type="time" step={300} className="ml-1 min-h-11 rounded-lg border border-line px-2" value={time} onChange={(e) => setTime(e.target.value || time)} aria-label="Giờ đăng" />
+        </p>
         <button className="min-h-11 px-3 text-sm font-semibold" onClick={props.onClose}>
           Đóng
         </button>
@@ -553,7 +546,7 @@ function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; on
         {ready.map((d) => (
           <li key={d.id}>
             <button className="min-h-11 w-full rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-brand" onClick={() => void pick(d)}>
-              <span className="font-semibold">{d.video_file_name}</span>
+              <span className="font-semibold">{prettyName(d.video_file_name)}</span>
               <span className="ml-2 text-mute">{d.platforms.map((p) => SHORT[p]).join(" · ")}</span>
               <span className="block truncate text-mute">{d.caption.split("\n")[0]}</span>
             </button>
@@ -757,7 +750,7 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
                 />
                 <span className={`w-28 shrink-0 font-semibold ${p.at ? "" : "text-mute"}`}>{p.at ? dayTime(p.at) : "Chưa xếp"}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{p.video_file_name}</span>
+                  <span className="block truncate font-semibold">{prettyName(p.video_file_name)}</span>
                   <span className="block truncate text-mute">{p.problem ?? (p.planned ? "Giờ lấy từ cột Giờ đăng" : p.caption)}</span>
                 </span>
               </li>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { attemptText, backupLabel, isoToLocalInput, localInputToIso, updateBlockText } from "./api";
+import { attemptText, backupLabel, isoToLocalInput, localInputToIso, prettyName, updateBlockText } from "./api";
 
 describe("backupLabel", () => {
   it("đổi giờ UTC trong tên file sang giờ Việt Nam", () => {
@@ -41,5 +41,13 @@ describe("giờ Việt Nam ↔ UTC", () => {
     expect(isoToLocalInput("2026-12-07T01:30:00Z")).toBe("2026-12-07T08:30");
     expect(localInputToIso("")).toBeNull();
     expect(isoToLocalInput(null)).toBe("");
+  });
+});
+
+describe("prettyName", () => {
+  it("bỏ mã Drive và đuôi .mp4", () => {
+    expect(prettyName("Ruza [1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7].mp4")).toBe("Ruza");
+    expect(prettyName("(Nữ) Lotteria MONO [1i5xk0tiF3KUn-jzn0I9GoQK7lRuWvh0r].mp4")).toBe("(Nữ) Lotteria MONO");
+    expect(prettyName("Video [cảnh 1].MP4")).toBe("Video [cảnh 1]");
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { PLATFORMS, PLATFORM_NAME, api, errorText, shortTime, type Draft, type DraftInput, type Platform, type Video } from "../lib/api";
+import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type Draft, type DraftInput, type Platform, type Video } from "../lib/api";
 import { DrivePanel } from "./DrivePanel";
 import { Editor } from "./Editor";
 import { ExcelPanel } from "./ExcelPanel";
@@ -265,7 +265,7 @@ function DraftList({ drafts, onOpen, onChanged }: { drafts: Draft[]; onOpen: (d:
             <div className="min-w-0 flex-1">
               <button className="w-full text-left hover:underline" onClick={() => onOpen(d)}>
                 <div className="flex items-center gap-2">
-                  <span className="mr-auto truncate font-semibold">{d.video_file_name || "(không thấy video)"}</span>
+                  <span className="mr-auto truncate font-semibold" title={d.video_file_name}>{d.video_file_name ? prettyName(d.video_file_name) : "(không thấy video)"}</span>
                   {issueSummary(d)}
                 </div>
                 <p className="mt-1 line-clamp-2 text-sm text-mute">{d.caption || "(chưa có caption)"}</p>
