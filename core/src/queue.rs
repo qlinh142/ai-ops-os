@@ -127,16 +127,22 @@ pub fn schedule(
         None
     };
     let title = compose::effective_title(&draft.caption, draft.youtube_title.as_deref());
+    // Caption riêng từng nền tảng (Instagram giữ 5 hashtag đầu), lưu vào target lúc đặt lịch.
+    let captions: Vec<String> = accs
+        .iter()
+        .map(|(p, _, _)| compose::caption_for(&draft.caption, *p))
+        .collect();
     let rows: Vec<NewTarget<'_>> = accs
         .iter()
-        .map(|(p, acc, format)| NewTarget {
+        .zip(&captions)
+        .map(|((p, acc, format), caption)| NewTarget {
             account_id: &acc.id,
             platform: p.as_str(),
             format,
             title: (*p == Platform::Youtube)
                 .then_some(title.as_deref())
                 .flatten(),
-            caption: &draft.caption,
+            caption,
             privacy_status: (*p == Platform::Youtube).then_some(privacy).flatten(),
         })
         .collect();
