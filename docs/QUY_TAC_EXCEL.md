@@ -4,7 +4,11 @@
 
 ## Quy tắc cho người điền file
 
-1. **Mỗi video một tên riêng trong cả kho.** Gợi ý: `ngày-chủ đề-số`, ví dụ `081226-review-son-01`. Tránh tên chung như "video 1", "final", "Copy".
+1. **Tên video = ngày hoàn thành + mã editor + số thứ tự trong ngày**, dạng `ngàythángnăm-MÃEDITOR-số`.
+   - Ví dụ: hoàn thành 25/11/2026, editor mã `ED01`, video thứ nhất trong ngày → `25112026-ED01-01.mp4`; video thứ hai → `25112026-ED01-02.mp4`.
+   - Số thứ tự cần có vì một editor có thể xong nhiều video trong một ngày; thiếu nó hai video sẽ trùng tên.
+   - Ngày đủ 8 chữ số (`05122026`, không viết `5122026`). Mã editor cố định cho mỗi người, viết hoa, không dấu, không khoảng trắng.
+   - Không dùng tên chung như "video 1", "final", "Copy". Tên file trên Drive và cột Tên video trong Excel giống nhau.
 2. **Có link Google Drive thì luôn điền cột Link video.** Phần mềm khớp theo mã link, không phụ thuộc tên file.
 3. **Mỗi video chỉ một dòng** trong file (kể cả nhiều tab). Muốn đăng lại video cũ thì tạo bài tay ở màn Nội dung.
 4. **Giữ nguyên dòng của video đã đăng**, không cần xóa.

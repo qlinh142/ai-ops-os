@@ -233,7 +233,7 @@ fn not_an_excel_file() {
 #[test]
 fn template_file_is_valid() {
     let mut conn = common::mem();
-    video(&conn, "Review son môi tháng 12.mp4", 30_000);
+    video(&conn, "25112026-ED01-01.mp4", 30_000);
     let p = Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../shared/mau-caption.xlsx"
