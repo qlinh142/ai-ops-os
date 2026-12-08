@@ -323,11 +323,11 @@ function PostPage(props: {
   onChanged: () => Promise<void>;
   setMessage: (m: Msg) => void;
 }) {
-  const [data, setData] = useState<{ view: PostView; videos: Video[] } | null>(null);
+  const [data, setData] = useState<{ view: PostView; videos: Video[]; now: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     Promise.all([api.calendarPost(props.post.post_id), api.videos("")]).then(
-      ([view, videos]) => setData({ view, videos }),
+      ([view, videos]) => setData({ view, videos, now: Date.now() }),
       (e: unknown) => setError(errorText(e)),
     );
   }, [props.post.post_id]);
@@ -344,7 +344,7 @@ function PostPage(props: {
     );
   }
   if (!data) return <p className="text-mute">Đang mở bài…</p>;
-  const { view, videos } = data;
+  const { view, videos, now } = data;
   const d = view.draft;
   const initial = { video_id: d.video_id, caption: d.caption, youtube_title: d.youtube_title, platforms: d.platforms, planned_at: d.planned_at };
   const isDraft = view.targets.length === 0;
@@ -360,6 +360,11 @@ function PostPage(props: {
               </li>
             ))}
           </ul>
+        )}
+        {!isDraft && view.at && Date.parse(view.at) < now && (
+          <p role="status" className="mb-3 rounded-lg bg-warn-soft p-3 text-sm text-warn">
+            Bài đã lỡ giờ ({dayTime(view.at)}). Sửa nội dung rồi chọn giờ mới trước khi lưu, hoặc bấm Đăng ngay.
+          </p>
         )}
         {!isDraft && <PostNow post={props.post} onDone={props.onDone} />}
         <Editor
@@ -941,5 +946,63 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
         </>
       )}
     </div>
+  );
+}
+
+/** Mở màn sửa một bài theo id (từ khối Cần xử lý hoặc Danh sách). Bài chưa đăng thì sửa được nội dung và giờ. */
+export function EditPostById({ postId, onClose }: { postId: string; onClose: (text?: string) => void }) {
+  const [state, setState] = useState<{ post: CalPost; privacy: Privacy } | { error: string } | null>(null);
+  const [message, setMessage] = useState<Msg>(null);
+  const load = useCallback(
+    () =>
+      Promise.all([api.calendarPost(postId), api.calendarSettings()]).then(
+        ([v, s]) =>
+          setState({
+            post: { post_id: postId, video_file_name: v.draft.video_file_name, caption: v.draft.caption, at: v.at ?? new Date().toISOString(), draft: v.targets.length === 0, targets: v.targets },
+            privacy: s.youtube_privacy,
+          }),
+        (e: unknown) => setState({ error: errorText(e) }),
+      ),
+    [postId],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (state === null) return <p className="text-mute">Đang mở bài…</p>;
+  if ("error" in state) {
+    return (
+      <div role="alert" className="rounded-card bg-bad-soft p-4 text-bad">
+        <p className="font-semibold">Không mở được bài.</p>
+        <p className="mt-1 text-sm">{state.error}</p>
+        <button className="mt-3 min-h-11 rounded-lg border border-bad px-4 font-semibold" onClick={() => onClose()}>
+          Quay lại
+        </button>
+      </div>
+    );
+  }
+  return (
+    <>
+      {message && (
+        <p role={message.ok ? "status" : "alert"} className={`mb-3 rounded-lg p-3 text-sm ${message.ok ? "bg-ok-soft text-ok" : "bg-bad-soft text-bad"}`}>
+          {message.text}
+        </p>
+      )}
+      <PostPage
+        post={state.post}
+        privacy={state.privacy}
+        onClose={() => onClose()}
+        onDone={async (text) => onClose(text)}
+        onMove={async (id, at) => {
+          try {
+            await api.calendarMovePost(id, at);
+            onClose(`Đã chuyển bài sang ${dayTime(at)}.`);
+          } catch (e) {
+            setMessage({ ok: false, text: errorText(e) });
+          }
+        }}
+        onChanged={load}
+        setMessage={setMessage}
+      />
+    </>
   );
 }

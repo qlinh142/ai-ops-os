@@ -9,7 +9,7 @@ type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "
  * P-030 Hàng đợi: bài chờ đăng, đang đăng, cần xử lý, đã đăng 7 ngày qua. Mọi bước đổi trạng thái do lõi quyết định;
  * ở đây chỉ gửi yêu cầu của người dùng và hiển thị kết quả. Tự tải lại mỗi 15 giây.
  */
-export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
+export function QueueScreen({ onOpenCompose, onEdit }: { onOpenCompose: () => void; onEdit?: (postId: string) => void }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -91,10 +91,10 @@ export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
         </div>
       ) : (
         <>
-          <Group title="Cần bạn xử lý" items={attention} act={act} />
-          <Group title="Đang đăng" items={publishing} act={act} />
-          <Group title="Chờ đăng" items={waiting} act={act} />
-          <Group title="Đã đăng (7 ngày qua)" items={done} act={act} />
+          <Group title="Cần bạn xử lý" items={attention} act={act} onEdit={onEdit} />
+          <Group title="Đang đăng" items={publishing} act={act} onEdit={onEdit} />
+          <Group title="Chờ đăng" items={waiting} act={act} onEdit={onEdit} />
+          <Group title="Đã đăng (7 ngày qua)" items={done} act={act} onEdit={onEdit} />
         </>
       )}
     </section>
@@ -103,7 +103,7 @@ export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
 
 export type Act = (task: () => Promise<unknown>, ok: string) => Promise<void>;
 
-function Group({ title, items, act }: { title: string; items: QueueItem[]; act: Act }) {
+function Group({ title, items, act, onEdit }: { title: string; items: QueueItem[]; act: Act; onEdit?: (postId: string) => void }) {
   if (items.length === 0) return null;
   return (
     <div className="mt-6">
@@ -112,7 +112,7 @@ function Group({ title, items, act }: { title: string; items: QueueItem[]; act: 
       </h2>
       <ul className="mt-2 flex flex-col gap-2">
         {items.map((i) => (
-          <Row key={i.target_id} item={i} act={act} />
+          <Row key={i.target_id} item={i} act={act} onEdit={onEdit} />
         ))}
       </ul>
     </div>
@@ -124,7 +124,7 @@ export function badge(i: QueueItem) {
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
 }
 
-export function Row({ item: i, act }: { item: QueueItem; act: Act }) {
+export function Row({ item: i, act, onEdit }: { item: QueueItem; act: Act; onEdit?: (postId: string) => void }) {
   const [mode, setMode] = useState<"none" | "time" | "url" | "cancel">("none");
   const [local, setLocal] = useState(isoToLocalInput(i.scheduled_at));
   const [url, setUrl] = useState("");
@@ -169,6 +169,11 @@ export function Row({ item: i, act }: { item: QueueItem; act: Act }) {
             {i.missed && (
               <button className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white" onClick={() => void act(() => api.reschedule(i.target_id, new Date().toISOString()), "Đã đưa bài lên đăng ngay.")}>
                 Đăng ngay
+              </button>
+            )}
+            {onEdit && (
+              <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => onEdit(i.post_id)}>
+                Sửa bài
               </button>
             )}
             <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => setMode(mode === "time" ? "none" : "time")}>
