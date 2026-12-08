@@ -14,7 +14,10 @@
 | Tình huống | Xử lý |
 | --- | --- |
 | Hai dòng cùng một video | Giữ dòng đầu, bỏ dòng sau, ghi vào báo cáo |
-| Nhập lại file khi video đã lên lịch hoặc đã đăng | Không tạo nháp mới, báo "N bỏ qua vì video đã lên lịch hoặc đã đăng" |
+| Nhập lại file, bài từ Excel còn là nháp | Cập nhật bài nháp theo file |
+| Nhập lại file, bài từ Excel đã lên lịch nhưng chưa đăng (từ 0.0.14) | Cập nhật theo file: rút lịch, lưu nội dung mới, đặt lại giờ cũ (hoặc giờ mới nếu cột Giờ đăng là giờ tương lai). Kiểm trước, nội dung mới lỗi hoặc nền tảng chưa kết nối thì giữ nguyên bài cũ và ghi lý do. Dưới 5 phút trước giờ đăng thì không đổi |
+| Cột Nền tảng để trống mà bài đã có (từ 0.0.14) | Giữ nền tảng đang chọn trong phần mềm |
+| Video đã đăng, đang đăng, cần xem lại, hoặc lên lịch từ bài soạn tay | Không tạo nháp mới, không sửa, báo "N bỏ qua vì video đã đăng hoặc đang đăng" |
 | Video đổi tên, chuyển thư mục, chép thêm bản, tải lại từ Drive | Coi là cùng nội dung nếu cùng dung lượng và thời lượng: bỏ qua khi nhập, chặn khi đặt lịch |
 | Đặt lịch (tay, "+ Thêm", Tự xếp lịch, Đăng ngay) cho video đã chờ đăng, đang đăng, đã đăng hoặc cần xem lại trên cùng nền tảng | Lõi từ chối, báo lý do; nền tảng khác vẫn đặt được |
 | Kho có nhiều video cùng tên, dòng không có link | Chọn bản mới nhất, cảnh báo nên đặt tên khác hoặc thêm link |

@@ -42,6 +42,9 @@ pub struct ImportReport {
     /// Dòng bỏ qua vì video đã có lịch đăng hoặc đã đăng ở bài khác (chống đăng trùng).
     #[serde(default)]
     pub already_posted: usize,
+    /// Bài đã lên lịch (chưa đăng) được cập nhật theo file: rút lịch, lưu nội dung mới, đặt lại giờ.
+    #[serde(default)]
+    pub rescheduled: usize,
     /// Tên video trong Excel mà kho chưa có (chưa quét hoặc sai tên).
     pub missing_videos: Vec<String>,
     pub notes: Vec<RowNote>,
@@ -395,6 +398,9 @@ pub fn import_grids(
         imported_at: now_iso(),
         ..Default::default()
     };
+    let now = OffsetDateTime::now_utc();
+    // Bài đã lên lịch cần cập nhật: làm sau khi ghi xong giao dịch nhập (sửa lịch có giao dịch riêng).
+    let mut resched: Vec<Resched> = Vec::new();
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     // Mỗi video chỉ một nháp từ Excel: dòng sau trùng video thì báo và bỏ qua, không ghi đè dòng trước.
     let mut first_row: HashMap<String, String> = HashMap::new();
@@ -476,6 +482,8 @@ pub fn import_grids(
             }
 
             let (mut platforms, bad) = parse_platforms(&cell_text(get(h.platforms)));
+            // Cột Nền tảng để trống: bài đã có thì giữ nền tảng đang chọn (chọn tay hoặc chọn hàng loạt).
+            let explicit_platforms = !platforms.is_empty();
             if !bad.is_empty() {
                 row_note(
                     &mut report,
@@ -508,7 +516,7 @@ pub fn import_grids(
                     None
                 }
             };
-            let input = DraftInput {
+            let mut input = DraftInput {
                 video_id: video.id.clone(),
                 caption,
                 youtube_title: (!title.is_empty()).then_some(title),
@@ -517,7 +525,56 @@ pub fn import_grids(
             };
             let existing = compose::find_excel_draft(&tx, &video.id)?;
             if existing.is_none() && video_in_use(&tx, &video.id)? {
-                // Video đã lên lịch hoặc đã đăng (bài từ Excel hay soạn tay): không tạo nháp mới để tránh đăng trùng.
+                // Bài từ Excel đã lên lịch nhưng chưa đăng: cập nhật theo file (nếu có thay đổi).
+                if let Some(post_id) = find_excel_scheduled(&tx, &video.id)? {
+                    let view = crate::calendar::post(&tx, &post_id)?;
+                    let cur = &view.draft;
+                    if !explicit_platforms {
+                        input.platforms = cur.platforms.clone();
+                    }
+                    let cur_at = view.at.clone().unwrap_or_default();
+                    // Giờ trong file còn ở tương lai thì dùng; giờ đã qua hoặc để trống thì giữ giờ đang hẹn.
+                    let at = input
+                        .planned_at
+                        .as_deref()
+                        .and_then(parse_iso)
+                        .filter(|t| *t > now + Duration::minutes(2))
+                        .map(to_iso)
+                        .unwrap_or_else(|| cur_at.clone());
+                    let mut wanted = input.platforms.clone();
+                    wanted.sort();
+                    let same = cur.caption == input.caption
+                        && cur.youtube_title == input.youtube_title
+                        && cur.platforms == wanted
+                        && at == cur_at;
+                    if same {
+                        report.unchanged += 1;
+                    } else if !view.content_editable {
+                        report.already_posted += 1;
+                    } else if parse_iso(&cur_at).is_some_and(|t| t <= now + Duration::minutes(5)) {
+                        row_note(
+                            &mut report,
+                            "Bài sắp đến giờ đăng (dưới 5 phút), không cập nhật theo file để tránh lỗi.".into(),
+                        );
+                    } else if let Some(why) = resched_blocker(&tx, &input, &video)? {
+                        // Kiểm trước: lỗi thì không rút lịch, bài vẫn chờ đăng với nội dung cũ.
+                        row_note(
+                            &mut report,
+                            format!("Không cập nhật bài đã lên lịch (giữ nội dung cũ): {why}."),
+                        );
+                    } else {
+                        resched.push(Resched {
+                            row: excel_row,
+                            tab: many.then(|| grid.name.clone()),
+                            post_id,
+                            input: input.clone(),
+                            at,
+                            privacy: view.youtube_privacy.clone(),
+                        });
+                    }
+                    continue;
+                }
+                // Video đã đăng, đang đăng, hoặc lên lịch từ bài soạn tay: không tạo nháp mới để tránh đăng trùng.
                 report.already_posted += 1;
                 continue;
             }
@@ -542,6 +599,9 @@ pub fn import_grids(
             match existing {
                 Some(id) => {
                     let cur = compose::get(&tx, &id)?;
+                    if !explicit_platforms {
+                        input.platforms = cur.platforms.clone();
+                    }
                     let mut wanted = input.platforms.clone();
                     wanted.sort();
                     if cur.caption == input.caption
@@ -570,7 +630,73 @@ pub fn import_grids(
         }
     }
     tx.commit()?;
+    for r in resched {
+        match crate::calendar::edit_scheduled(
+            conn,
+            &r.post_id,
+            &r.input,
+            &r.at,
+            r.privacy.as_deref(),
+            now,
+        ) {
+            Ok(_) => report.rescheduled += 1,
+            Err(e) => {
+                let m = format!("Chưa cập nhật được bài đã lên lịch: {e}");
+                match r.tab {
+                    Some(t) => note(&mut report, r.row, format!("[{t}] {m}")),
+                    None => note(&mut report, r.row, m),
+                }
+            }
+        }
+    }
     Ok(report)
+}
+
+/// Lý do bài đã lên lịch không đặt lại được với nội dung mới (lỗi nội dung hoặc nền tảng chưa kết nối).
+fn resched_blocker(
+    conn: &Connection,
+    input: &DraftInput,
+    video: &library::Video,
+) -> Result<Option<String>> {
+    let issues = compose::validate(
+        &input.caption,
+        input.youtube_title.as_deref(),
+        &input.platforms,
+        Some(video),
+    );
+    if let Some(i) = issues.iter().find(|i| i.level == compose::Level::Error) {
+        return Ok(Some(i.message.trim_end_matches('.').to_string()));
+    }
+    for &p in &input.platforms {
+        if crate::accounts::enabled_for(conn, p)?.is_none() {
+            return Ok(Some(format!("chưa kết nối {}", p.label())));
+        }
+    }
+    Ok(None)
+}
+
+struct Resched {
+    row: usize,
+    tab: Option<String>,
+    post_id: String,
+    input: DraftInput,
+    at: String,
+    privacy: Option<String>,
+}
+
+/// Bài từ Excel của video này đang chờ đăng (có nền tảng `scheduled`, chưa nền tảng nào đăng, đang đăng hay cần xem lại).
+fn find_excel_scheduled(conn: &Connection, video_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM posts p WHERE video_id = ?1 AND source = 'excel'
+             AND EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status = 'scheduled')
+             AND NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id
+                             AND t.status IN ('publishing', 'published', 'needs_review'))
+             ORDER BY updated_at DESC LIMIT 1",
+            [video_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 fn caption_key(c: &str) -> String {

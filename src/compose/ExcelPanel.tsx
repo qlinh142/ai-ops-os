@@ -103,7 +103,7 @@ export function ExcelPanel({ onImported, refresh = 0 }: { onImported: () => void
             <b>Bắt buộc:</b> luôn điền cột Link video (link Google Drive). Phần mềm khớp theo link, tên file đặt thế nào cũng không lỗi và không gây đăng trùng.
           </li>
           <li>Mỗi video chỉ một dòng. Muốn đăng lại video cũ thì tạo bài tay ở Nội dung.</li>
-          <li>Giữ nguyên dòng video đã đăng. Phần mềm bỏ qua video đã lên lịch hoặc đã đăng, kể cả bản đổi tên, chuyển thư mục hay chép thêm.</li>
+          <li>Giữ nguyên dòng video đã đăng. Bài đã lên lịch nhưng chưa đăng: sửa trong file là phần mềm cập nhật (giữ giờ, trừ khi đổi cột Giờ đăng). Bài đã đăng thì bỏ qua, kể cả bản đổi tên hay chép thêm.</li>
           <li>Caption mỗi dòng viết khác nhau, nhất là dòng đầu. Phần mềm cảnh báo caption giống hệt dòng khác hoặc bài đã đăng.</li>
         </ol>
       </details>
@@ -122,7 +122,8 @@ function summary(r: ImportReport): string {
   const parts = [`${r.created} bài mới`];
   if (r.updated > 0) parts.push(`${r.updated} bài cập nhật`);
   if (r.unchanged > 0) parts.push(`${r.unchanged} không đổi`);
-  if (r.already_posted) parts.push(`${r.already_posted} bỏ qua vì video đã lên lịch hoặc đã đăng (chống đăng trùng)`);
+  if (r.rescheduled) parts.push(`${r.rescheduled} bài đã lên lịch được cập nhật theo file`);
+  if (r.already_posted) parts.push(`${r.already_posted} bỏ qua vì video đã đăng hoặc đang đăng (chống đăng trùng)`);
   return `Đọc ${r.rows} dòng: ${parts.join(", ")}.`;
 }
 

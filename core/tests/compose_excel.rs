@@ -369,9 +369,9 @@ fn excel_reimport_skips_videos_already_scheduled_or_published() {
     .unwrap();
 
     // Nhập lại: bài unbox đã lên lịch nên không tạo nháp mới cho video này (tránh đăng trùng).
+    // Cột Nền tảng để trống: giữ Threads đã chọn tay, nội dung không đổi nên bài lịch giữ nguyên.
     let r = excel::import(&mut conn, Path::new(FX)).unwrap();
-    assert_eq!(r.already_posted, 1, "{r:?}");
-    assert_eq!(r.created, 0, "{r:?}");
+    assert_eq!((r.created, r.rescheduled, r.unchanged), (0, 0, 3), "{r:?}");
     let same_video: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM posts p JOIN videos v ON v.id = p.video_id WHERE v.file_name = 'unbox.mp4'",
@@ -405,5 +405,156 @@ fn excel_warns_about_same_caption_and_same_name() {
             .iter()
             .any(|n| n.row == 3 && n.message.contains("Caption giống hệt dòng 2")),
         "{r:?}"
+    );
+}
+
+#[test]
+fn excel_updates_scheduled_but_unpublished_post() {
+    let mut conn = common::mem();
+    video(&conn, "unbox.mp4", 30_000);
+    let fx = |n: &str| {
+        format!(
+            "{}/tests/fixtures/excel/{n}.xlsx",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    };
+    excel::import(&mut conn, Path::new(&fx("lich-v1"))).unwrap();
+    let d = compose::list(&conn).unwrap().pop().unwrap();
+    ai_ops_core::accounts::upsert(
+        &conn,
+        Platform::Threads,
+        "ext",
+        "Kênh",
+        "cp/threads",
+        &[],
+        None,
+    )
+    .unwrap();
+    let at = ai_ops_core::clock::to_iso(time::OffsetDateTime::now_utc() + time::Duration::days(2));
+    ai_ops_core::queue::schedule(
+        &mut conn,
+        &d.id,
+        Some(&at),
+        None,
+        time::OffsetDateTime::now_utc(),
+    )
+    .unwrap();
+
+    // File sửa caption: bài đã lên lịch được cập nhật, giữ nguyên giờ, vẫn chờ đăng, không tạo bài mới.
+    let r = excel::import(&mut conn, Path::new(&fx("lich-v2"))).unwrap();
+    assert_eq!(
+        (r.rescheduled, r.created, r.already_posted),
+        (1, 0, 0),
+        "{r:?}"
+    );
+    let (caption, status, when): (String, String, String) = conn
+        .query_row(
+            "SELECT caption, status, scheduled_at FROM post_targets WHERE post_id = ?1",
+            [&d.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (caption.as_str(), status.as_str()),
+        ("Caption mới #a", "scheduled")
+    );
+    assert_eq!(when, at);
+    let posts: i64 = conn
+        .query_row("SELECT COUNT(*) FROM posts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(posts, 1);
+
+    // Nhập lại cùng file: không đổi gì.
+    let r = excel::import(&mut conn, Path::new(&fx("lich-v2"))).unwrap();
+    assert_eq!((r.rescheduled, r.unchanged), (0, 1), "{r:?}");
+
+    // Đã đăng thì file không sửa được nữa.
+    conn.execute(
+        "UPDATE post_targets SET status = 'published', external_post_id = 'x' WHERE post_id = ?1",
+        [&d.id],
+    )
+    .unwrap();
+    let r = excel::import(&mut conn, Path::new(&fx("lich-v1"))).unwrap();
+    assert_eq!((r.rescheduled, r.already_posted), (0, 1), "{r:?}");
+}
+
+#[test]
+fn excel_does_not_unschedule_when_new_content_cannot_be_scheduled() {
+    let mut conn = common::mem();
+    video(&conn, "unbox.mp4", 30_000);
+    let fx = |n: &str| {
+        format!(
+            "{}/tests/fixtures/excel/{n}.xlsx",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    };
+    excel::import(&mut conn, Path::new(&fx("lich-v1"))).unwrap();
+    let d = compose::list(&conn).unwrap().pop().unwrap();
+    ai_ops_core::accounts::upsert(
+        &conn,
+        Platform::Threads,
+        "ext",
+        "Kênh",
+        "cp/threads",
+        &[],
+        None,
+    )
+    .unwrap();
+    let at = ai_ops_core::clock::to_iso(time::OffsetDateTime::now_utc() + time::Duration::days(2));
+    ai_ops_core::queue::schedule(
+        &mut conn,
+        &d.id,
+        Some(&at),
+        None,
+        time::OffsetDateTime::now_utc(),
+    )
+    .unwrap();
+    // Threads bị tắt: file mới không đặt lại được, bài phải giữ nguyên lịch và nội dung cũ.
+    conn.execute("UPDATE platform_accounts SET enabled = 0", [])
+        .unwrap();
+    let r = excel::import(&mut conn, Path::new(&fx("lich-v2"))).unwrap();
+    assert_eq!(r.rescheduled, 0, "{r:?}");
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.message.contains("giữ nội dung cũ")),
+        "{r:?}"
+    );
+    let (caption, status): (String, String) = conn
+        .query_row(
+            "SELECT caption, status FROM post_targets WHERE post_id = ?1",
+            [&d.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (caption.as_str(), status.as_str()),
+        ("Caption cũ #a", "scheduled")
+    );
+}
+
+#[test]
+fn excel_keeps_platforms_chosen_in_app_when_column_is_empty() {
+    let mut conn = common::mem();
+    video(&conn, "Review son.mp4", 30_000);
+    video(&conn, "unbox.mp4", 30_000);
+    video(&conn, "review son 2.mp4", 30_000);
+    excel::import(&mut conn, Path::new(FX)).unwrap();
+    let unbox = compose::list(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.video_file_name == "unbox.mp4")
+        .unwrap();
+    compose::set_platforms(
+        &mut conn,
+        std::slice::from_ref(&unbox.id),
+        &[Platform::Threads],
+    )
+    .unwrap();
+    let r = excel::import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!(r.updated, 0, "{r:?}");
+    assert_eq!(
+        compose::get(&conn, &unbox.id).unwrap().platforms,
+        vec![Platform::Threads]
     );
 }
