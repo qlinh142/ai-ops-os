@@ -77,6 +77,8 @@ let drafts: Draft[] = [];
 let excelPath: string | null = null;
 let driveKey = false;
 let driveDir: string | null = null;
+let driveAuto = true;
+let driveRetryAt: string | null = null;
 let driveSheet: string | null = null;
 let driveFolder: string | null = null;
 let driveReport: unknown = null;
@@ -276,7 +278,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:60;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.17: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.18: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -289,7 +291,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.17 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.18 (demo)", limits_verified_on: "2026-12-06" };
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
       case "unlock_pin":
@@ -350,7 +352,10 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "excel_source": return { path: excelPath, last_report: excelReport };
       case "excel_choose": if (videos.length === 0) throw "Kho video đang trống, thêm thư mục video trước."; return demoImport(String(args.path));
       case "excel_reimport": if (!excelPath) throw "Chưa chọn file Excel."; return demoImport(excelPath);
-      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: excelPath ? excelPath.split("\\").pop() ?? null : null, has_api_key: driveKey, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null };
+      case "drive_stop": return null;
+      case "drive_open_dir": return null;
+      case "drive_set_auto_retry": driveAuto = Boolean(args.on); return null;
+      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: excelPath ? excelPath.split("\\").pop() ?? null : null, has_api_key: driveKey, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null, retry_at: driveRetryAt, retry_round: driveRetryAt ? 1 : 0, auto_retry: driveAuto };
       case "drive_set_download_dir": driveDir = String(args.path ?? "") || null; return null;
       case "drive_set_api_key": driveKey = String(args.key).trim() !== ""; return null;
       case "drive_set_source": {
@@ -364,7 +369,8 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "drive_progress": return { stage: "tai_video", file_name: "Ruza.mp4", index: 1, total: 2, bytes: 30, size: 100 };
       case "drive_sync": {
         const imp = videos.length > 0 ? demoImport("caption.xlsx") : { file_name: "Google Sheet", imported_at: new Date().toISOString(), rows: 0, created: 0, updated: 0, unchanged: 0, missing_videos: [], notes: [] };
-        driveReport = { synced_at: new Date().toISOString(), downloaded: ["Ruza.mp4", "Matrix Event.mp4"], download_errors: ["brief.pdf: không phải video .mp4, bỏ qua."], paused: 12, import: imp };
+        driveReport = { synced_at: new Date().toISOString(), downloaded: ["Ruza.mp4", "Matrix Event.mp4"], download_errors: ["brief.pdf: không phải video .mp4, bỏ qua."], paused: 12, retry_later: 12, import: imp };
+        driveRetryAt = new Date(Date.now() + 15 * 60000).toISOString();
         return driveReport;
       }
       case "excel_save_template": return "C:\\Users\\ban\\Downloads\\Mau-caption-Content-Publisher.xlsx";

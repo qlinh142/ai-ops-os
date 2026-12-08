@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use ai_ops_core::drive_sync::{self, DriveSource, SyncProgress, SyncReport};
+use ai_ops_core::drive_sync::{self, DriveSource, Stop, SyncProgress, SyncReport};
 use ai_ops_core::platforms::gdrive::API_KEY_SECRET;
 use serde::Serialize;
 use tauri::{Manager, State};
@@ -129,31 +129,117 @@ pub async fn drive_sync(
     state: State<'_, AppState>,
 ) -> CmdResult<SyncReport> {
     require_unlocked(&state)?;
+    tauri::async_runtime::spawn_blocking(move || run_sync(&app))
+        .await
+        .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+}
+
+/// Mở thư mục chứa video tải về trong File Explorer. Chỉ mở đúng thư mục đã lưu trong cài đặt (không nhận
+/// đường dẫn từ giao diện), nên không cần mở thêm quyền trong capabilities.
+#[tauri::command]
+pub fn drive_open_dir(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    let dir = download_dir(&app, &state)?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|_| CommandError("Không tạo được thư mục tải về.".into()))?;
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map_err(|_| CommandError("Không mở được thư mục.".into()))?;
+    Ok(())
+}
+
+/// Bật/tắt tự tải tiếp video bị Google chặn.
+#[tauri::command]
+pub fn drive_set_auto_retry(state: State<'_, AppState>, on: bool) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    drive_sync::set_auto_retry(&*lock(&state)?, on)?;
+    Ok(())
+}
+
+/// Tạm dừng (`cancel` = false: tải nốt video đang tải rồi dừng) hoặc Dừng hẳn (cắt ngay).
+/// Không có lần đồng bộ nào đang chạy thì không làm gì.
+#[tauri::command]
+pub fn drive_stop(state: State<'_, AppState>, cancel: bool) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    if let Some(stop) = state
+        .drive_stop
+        .lock()
+        .map_err(|_| CommandError("Thử lại.".into()))?
+        .as_ref()
+    {
+        let flag = if cancel { &stop.cancel } else { &stop.pause };
+        flag.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+/// Thân một lần đồng bộ, chạy chặn (gọi trên luồng riêng). Dùng chung cho nút bấm và lần tự tải lại.
+fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
+    let state = app.state::<AppState>();
     let api_key = state.secrets.get(API_KEY_SECRET)?.ok_or_else(|| {
         CommandError("Chưa có khóa API Google. Dán khóa ở mục Google Drive trước.".into())
     })?;
-    let dest = download_dir(&app, &state)?;
+    let dest = download_dir(app, &state)?;
     if state.drive_running.swap(true, Ordering::SeqCst) {
         return Err(CommandError("Đang đồng bộ, chờ lần này xong.".into()));
     }
-    let db = state.db.clone();
+    let stop = Arc::new(Stop::default());
+    if let Ok(mut slot) = state.drive_stop.lock() {
+        *slot = Some(stop.clone());
+    }
     let progress = state.drive_progress.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let api = drive_sync::Google { api_key };
-        drive_sync::sync(&db, &api, &dest, &mut |p| {
-            if let Ok(mut slot) = progress.lock() {
-                *slot = Some(p);
-            }
-        })
-    })
-    .await;
-    state.drive_running.store(false, Ordering::SeqCst);
+    let api = drive_sync::Google {
+        api_key,
+        stop: stop.clone(),
+    };
+    let result = drive_sync::sync_with_stop(&state.db, &api, &dest, &stop, &mut |p| {
+        if let Ok(mut slot) = progress.lock() {
+            *slot = Some(p);
+        }
+    });
+    if let Ok(mut slot) = state.drive_stop.lock() {
+        *slot = None;
+    }
     if let Ok(mut slot) = state.drive_progress.lock() {
         *slot = None;
     }
-    result
-        .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
-        .map_err(|e| CommandError(drive_sync::plain(&e)))
+    state.drive_running.store(false, Ordering::SeqCst);
+    result.map_err(|e| CommandError(drive_sync::plain(&e)))
+}
+
+/// Tự đồng bộ lại khi tới giờ hẹn (còn video bị Google chặn). Kiểm mỗi phút, chỉ khi phần mềm đang mở
+/// và không có lần đồng bộ nào đang chạy. Không cần mở khóa: chỉ tải video và tạo bài nháp, không đăng.
+pub fn spawn_retry(app: tauri::AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        let state = app.state::<AppState>();
+        if state.drive_running.load(Ordering::SeqCst) {
+            continue;
+        }
+        let due = match state.db.lock() {
+            Ok(conn) => {
+                drive_sync::retry_due(&conn, time::OffsetDateTime::now_utc()).unwrap_or(false)
+            }
+            Err(_) => false,
+        };
+        if due {
+            match run_sync(&app) {
+                Ok(r) => eprintln!(
+                    "tự tải lại video Drive: tải được {}, còn {} bị chặn",
+                    r.downloaded.len(),
+                    r.retry_later
+                ),
+                Err(e) => eprintln!("tự tải lại video Drive thất bại: {}", e.0),
+            }
+        }
+    });
 }
 
 pub fn new_progress() -> Arc<std::sync::Mutex<Option<SyncProgress>>> {

@@ -36,6 +36,8 @@ pub struct AppState {
     /// Đang đồng bộ Google Drive (chỉ một lần một lúc) và tiến độ hiện tại.
     pub drive_running: AtomicBool,
     pub drive_progress: Arc<Mutex<Option<ai_ops_core::drive_sync::SyncProgress>>>,
+    /// Cờ Tạm dừng/Dừng hẳn của lần đồng bộ đang chạy (None khi không chạy).
+    pub drive_stop: Mutex<Option<Arc<ai_ops_core::drive_sync::Stop>>>,
 }
 
 impl AppState {
@@ -170,7 +172,9 @@ pub fn run() {
                 pending_pages: Mutex::new(Vec::new()),
                 drive_running: AtomicBool::new(false),
                 drive_progress: drive_cmds::new_progress(),
+                drive_stop: Mutex::new(None),
             });
+            drive_cmds::spawn_retry(handle.clone());
             build_tray(&handle)?;
             // Windows tự mở lúc khởi động máy thì chạy ẩn ở khay; người dùng tự mở thì hiện cửa sổ.
             if !std::env::args().any(|a| a == AUTOSTART_ARG) {
@@ -229,6 +233,9 @@ pub fn run() {
             drive_cmds::drive_set_download_dir,
             drive_cmds::drive_progress,
             drive_cmds::drive_sync,
+            drive_cmds::drive_stop,
+            drive_cmds::drive_set_auto_retry,
+            drive_cmds::drive_open_dir,
             commands::update_check_file,
             commands::update_install,
             queue_cmds::accounts_list,
