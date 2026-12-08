@@ -409,6 +409,9 @@ fn fetch_and_import(
         .collect();
     let wanted = excel::wanted(grids);
     let folder = library::add_folder(&lock(db), &dest_dir.to_string_lossy())?;
+    // Quét thư mục trước khi tính video thiếu: video đã có sẵn ở đây (lần trước dừng giữa chừng, hoặc
+    // người dùng chuyển file từ thư mục cũ sang) được nhận theo mã Drive trong tên file, không tải lại.
+    library::scan(&mut lock(db), &folder.id)?;
 
     // Xác định video cần tải (chưa có trong kho).
     let mut to_fetch: Vec<DriveFile> = Vec::new();

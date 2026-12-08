@@ -459,3 +459,23 @@ fn download_dir_is_checked_and_resettable() {
     );
     std::fs::remove_dir_all(&tmp).unwrap();
 }
+
+#[test]
+fn files_moved_into_new_folder_are_not_downloaded_again() {
+    let conn = common::mem();
+    drive_sync::set_source(
+        &conn,
+        "https://docs.google.com/spreadsheets/d/1SheetSheetSheetSheetSheet00/edit",
+        "https://drive.google.com/drive/folders/1FolderFolderFolderFolder00",
+    )
+    .unwrap();
+    let db = Mutex::new(conn);
+    // Người dùng tự chuyển video đã tải (tên giữ mã Drive) sang thư mục mới trước khi đồng bộ.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::copy(MP4, dir.path().join(format!("Ruza [{ID_RUZA}].mp4"))).unwrap();
+    let api = FakeGoogle::default();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(*api.downloads.borrow(), vec![ID_EDIT.to_string()], "{r:?}");
+    let drafts = compose::list(&db.lock().unwrap()).unwrap();
+    assert!(drafts.iter().any(|d| d.video_file_name.contains(ID_RUZA)));
+}
