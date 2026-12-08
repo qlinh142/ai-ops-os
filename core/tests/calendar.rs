@@ -114,7 +114,10 @@ fn plan_fills_free_slots_in_row_order_and_apply_schedules() {
     assert_eq!(at(&a).at.as_deref(), Some("2026-12-08T05:00:00Z"));
     assert!(at(&b).planned);
     assert_eq!(at(&b).at.as_deref(), Some("2026-12-08T12:00:00Z"));
-    assert_eq!(at(&c).problem.as_deref(), Some("Chưa kết nối Facebook: kết nối ở Tài khoản, hoặc bỏ Facebook khỏi bài ở Nội dung"));
+    assert_eq!(
+        at(&c).problem.as_deref(),
+        Some("Chưa kết nối Facebook: kết nối ở Tài khoản, hoặc bỏ Facebook khỏi bài ở Nội dung")
+    );
     assert_eq!(at(&c).at, None);
     assert_eq!(
         at(&d).at.as_deref(),
