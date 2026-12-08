@@ -1,0 +1,65 @@
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;font-family:"Inter","Segoe UI",Arial,sans-serif;background:#f7f5f0;color:#1f2a2a}
+.wrap{width:1400px;padding:36px 40px}
+h1{margin:0 0 4px;font-size:30px}.sub{color:#5f6b6b;margin:0 0 24px;font-size:16px}
+.row{display:flex;gap:14px;align-items:stretch}
+.step{flex:1;background:#fff;border:1px solid #dcd8cf;border-radius:14px;padding:16px 16px 14px;position:relative}
+.step h2{margin:0 0 8px;font-size:18px;display:flex;gap:10px;align-items:center}
+.n{width:30px;height:30px;border-radius:50%;background:#2f7d6d;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:16px;flex:none}
+.step p,.step li{font-size:14px;line-height:1.45;margin:0}
+.step ul{margin:6px 0 0;padding-left:18px}.where{display:inline-block;margin-top:10px;font-size:12px;font-weight:600;color:#2f7d6d;background:#e6f1ee;border-radius:6px;padding:3px 8px}
+.arrow{display:flex;align-items:center;color:#9aa5a3;font-size:28px;flex:none}
+.sec{margin-top:26px;font-weight:700;font-size:19px}
+.plat{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:14px;margin-top:12px}
+.card{background:#fff;border:1px solid #dcd8cf;border-radius:14px;padding:14px 16px}
+.card h3{margin:0 0 6px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+.tag{font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px}
+.ok{background:#e3f2e8;color:#23714a}.wait{background:#fdf1d8;color:#8a5a00}
+.chain{font-size:14px;line-height:1.5}.chain b{color:#2f7d6d}
+.conn{margin-top:26px;background:#fff;border:1px dashed #b9b3a6;border-radius:14px;padding:16px 18px}
+.conn .row{gap:10px;margin-top:10px}.pill{flex:1;background:#f2f0ea;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.4}
+.legend{margin-top:18px;font-size:13px;color:#5f6b6b}
+</style></head><body><div class="wrap">
+<h1>Content Publisher: luồng hoạt động</h1>
+<p class="sub">Bản 0.0.13 · cập nhật 08/12/2026 · mọi dữ liệu và token nằm trên máy của bạn</p>
+
+<div class="row">
+ <div class="step"><h2><span class="n">1</span>Chuẩn bị</h2>
+  <ul><li>File Excel caption trên máy: Tên video, Link Drive, Caption, (Giờ đăng)</li><li>Video trên Google Drive, để “Bất kỳ ai có liên kết”</li></ul>
+  <span class="where">Excel + Google Drive</span></div>
+ <div class="arrow">➜</div>
+ <div class="step"><h2><span class="n">2</span>Đồng bộ</h2>
+  <ul><li>Nội dung → <b>Đồng bộ ngay</b></li><li>Tải video về thư mục bạn chọn (ví dụ ổ D)</li><li>Google giới hạn thì tự chờ, thử lại</li><li>Tạo bài nháp từ từng dòng Excel</li></ul>
+  <span class="where">Tab Nội dung</span></div>
+ <div class="arrow">➜</div>
+ <div class="step"><h2><span class="n">3</span>Kiểm bài</h2>
+  <ul><li>Bài “Sẵn sàng” đăng được ngay</li><li>Bài “lỗi”: sửa theo gợi ý (ví dụ Instagram tối đa 5 hashtag) hoặc bỏ tick nền tảng đó</li></ul>
+  <span class="where">Tab Nội dung</span></div>
+ <div class="arrow">➜</div>
+ <div class="step"><h2><span class="n">4</span>Lên lịch</h2>
+  <ul><li><b>Tự xếp lịch</b>: khung giờ mỗi ngày (09:00, 12:00, 19:00…) → Xem trước → Đặt lịch</li><li>Bài có cột Giờ đăng giữ đúng giờ</li><li>Kéo thả để đổi giờ từng bài</li></ul>
+  <span class="where">Tab Lịch đăng bài</span></div>
+ <div class="arrow">➜</div>
+ <div class="step"><h2><span class="n">5</span>Tự đăng &amp; theo dõi</h2>
+  <ul><li>Đến giờ, máy đang bật thì tự đăng</li><li>Trễ quá 15 phút không tự đăng</li><li>Lỗi không rõ sau khi đã gửi: “Cần xem lại”, không đăng lại tự động</li></ul>
+  <span class="where">Lịch đăng bài → Danh sách</span></div>
+</div>
+
+<div class="sec">Bước 5 diễn ra thế nào với từng nền tảng</div>
+<div class="plat">
+ <div class="card"><h3>YouTube <span class="tag ok">Chạy được</span></h3><p class="chain">Máy tải video <b>thẳng</b> lên YouTube (Shorts), theo chế độ hiển thị đã chọn.</p></div>
+ <div class="card"><h3>Threads <span class="tag ok">Chạy được từ 0.0.12</span></h3><p class="chain">Máy xin link tạm từ <b>hàm đổi mã</b> → tải video lên <b>kho tạm</b> (Google Cloud, US) → Threads lấy video → <b>xóa ngay</b> khỏi kho tạm.</p></div>
+ <div class="card"><h3>Instagram <span class="tag wait">Chờ hồ sơ doanh nghiệp</span></h3><p class="chain">Dùng Unified login, không cần Page. Cần gắn Meta App vào hồ sơ doanh nghiệp rồi mới làm phần đăng nhập.</p></div>
+ <div class="card"><h3>Facebook Page <span class="tag wait">Chờ cấu hình đăng nhập</span></h3><p class="chain">Máy tải Reels <b>thẳng</b> lên Page. Cần tạo cấu hình đăng nhập (login config) trong Meta App.</p></div>
+</div>
+
+<div class="conn"><b>Kết nối tài khoản (làm một lần, tab Tài khoản)</b>
+ <div class="row">
+  <div class="pill">① Bấm <b>Kết nối</b> trong phần mềm</div><div class="arrow">➜</div>
+  <div class="pill">② Trình duyệt mở trang đăng nhập của Threads / Meta / Google, bạn bấm Cho phép</div><div class="arrow">➜</div>
+  <div class="pill">③ <b>Hàm đổi mã</b> (Firebase, Singapore) dùng App Secret đổi mã lấy token. App Secret chỉ nằm ở đây</div><div class="arrow">➜</div>
+  <div class="pill">④ Token về máy, cất trong <b>Windows Credential Manager</b>. Không lưu trên cloud</div>
+ </div>
+</div>
+<p class="legend">Thứ tự 1 → 5 là việc bạn làm mỗi đợt nội dung. Phần kết nối tài khoản chỉ làm lại khi đổi máy hoặc token hết hạn.</p>
+</div></body></html>

@@ -19,6 +19,8 @@ Lộ trình: **V1** Content Publisher → **V2** Marketing Automation → **V3**
 
 ---
 
+Sơ đồ luồng hoạt động (bản 0.0.13): [`so-do/luong-hoat-dong.png`](so-do/luong-hoat-dong.png), nguồn HTML cạnh đó.
+
 ## 1b. Lộ trình phát hành (đã chốt 06/12/2026)
 
 | Bản | Cho ai | Nội dung |
