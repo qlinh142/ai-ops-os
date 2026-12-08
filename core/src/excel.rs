@@ -555,7 +555,7 @@ fn mtime_iso(path: &Path) -> Result<String> {
     Ok(to_iso(OffsetDateTime::from(m)))
 }
 
-fn save_result(conn: &Connection, path: &Path, report: &ImportReport) -> Result<()> {
+pub(crate) fn save_result(conn: &Connection, path: &Path, report: &ImportReport) -> Result<()> {
     conn.execute(
         "UPDATE settings SET caption_excel_path = ?1, caption_excel_imported_mtime = ?2,
          caption_excel_last_report = ?3 WHERE id = 1",

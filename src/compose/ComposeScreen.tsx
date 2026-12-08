@@ -31,6 +31,13 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
     void reload();
   }, [reload]);
 
+  // Đồng bộ Drive cũng cập nhật báo cáo của khung Excel (cùng file): báo khung Excel đọc lại.
+  const [driveRuns, setDriveRuns] = useState(0);
+  const afterDrive = () => {
+    setDriveRuns((n) => n + 1);
+    void reload();
+  };
+
   if (load.kind === "loading") return <p className="text-mute">Đang tải bài nháp…</p>;
   if (load.kind === "error") {
     return (
@@ -47,8 +54,8 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
   if (load.videos.length === 0) {
     return (
       <section>
-        <ExcelPanel onImported={() => void reload()} />
-        <DrivePanel onImported={() => void reload()} />
+        <ExcelPanel onImported={() => void reload()} refresh={driveRuns} />
+        <DrivePanel onImported={afterDrive} />
         <div className="mx-auto mt-6 max-w-xl rounded-card border border-line bg-surface p-6 text-center">
           <h2 className="text-xl font-bold">Chưa có bài nháp</h2>
           <p className="mt-2 text-mute">
@@ -101,8 +108,8 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
 
   return (
     <section>
-      <ExcelPanel onImported={() => void reload()} />
-      <DrivePanel onImported={() => void reload()} />
+      <ExcelPanel onImported={() => void reload()} refresh={driveRuns} />
+      <DrivePanel onImported={afterDrive} />
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <h2 className="mr-auto text-xl font-bold">Bài nháp ({load.drafts.length})</h2>
         <button

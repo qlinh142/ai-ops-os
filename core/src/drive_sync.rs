@@ -381,7 +381,11 @@ pub fn sync_file(
         }
         None => Vec::new(),
     };
-    fetch_and_import(db, api, dest_dir, &file_name, &[grid], listing, on_progress)
+    let report = fetch_and_import(db, api, dest_dir, &file_name, &[grid], listing, on_progress)?;
+    // Cùng file với mục "Caption từ Excel": cập nhật báo cáo ở đó, để khung Excel không còn báo cũ
+    // ("không tìm thấy video") sau khi video đã tải về.
+    excel::save_result(&lock(db), path, &report.import)?;
+    Ok(report)
 }
 
 fn fetch_and_import(

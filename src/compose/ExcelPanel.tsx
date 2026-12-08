@@ -9,7 +9,7 @@ type State = { kind: "loading" } | { kind: "error"; message: string } | { kind: 
  * P-014 Nhập caption từ Excel: chọn file theo mẫu, phần mềm tự nhập lại khi file đổi (lõi kiểm mỗi 10 phút).
  * Mọi việc đọc file, khớp tên video, đổi giờ đều ở lõi; ở đây chỉ hiển thị báo cáo lõi trả về.
  */
-export function ExcelPanel({ onImported }: { onImported: () => void }) {
+export function ExcelPanel({ onImported, refresh = 0 }: { onImported: () => void; refresh?: number }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -21,7 +21,7 @@ export function ExcelPanel({ onImported }: { onImported: () => void }) {
     );
   }
 
-  useEffect(load, []);
+  useEffect(load, [refresh]);
 
   async function run(task: () => Promise<ImportReport>) {
     setBusy(true);
