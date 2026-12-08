@@ -45,6 +45,12 @@ const LIBRARY: Video[] = [
   v(4, "Khuyến mãi cuối tuần.mp4", 15_000, 1080, 1920, 12 * MB),
   v(5, "Hậu trường quay quảng cáo.mp4", 125_000, 1080, 1920, 96 * MB),
   v(6, "Phỏng vấn khách hàng.mp4", 210_000, 1920, 1080, 180 * MB),
+  v(7, "Mix đồ đi tiệc Noel [1ZV2kQp8rTx].mp4", 32_000, 1080, 1920, 26 * MB),
+  v(8, "Skincare buổi tối 5 bước [1Hq7Lm3NcVb].mp4", 58_000, 1080, 1920, 44 * MB),
+  v(9, "Đập hộp son mới [1Pz9Wd2KsRe].mp4", 41_000, 1080, 1920, 30 * MB),
+  v(10, "Mẹo trang điểm 5 phút [1Tg4Xn6YaMu].mp4", 52_000, 1080, 1920, 39 * MB),
+  v(11, "Feedback khách tháng 11 [1Bc8Vr5QeJo].mp4", 27_000, 1080, 1920, 19 * MB),
+  v(12, "Livestream highlight [1Nd3Ks7PwLi].mp4", 88_000, 1080, 1920, 70 * MB),
 ];
 
 let folders: { id: string; path: string; last_scanned_at: string | null }[] = [];
@@ -193,13 +199,87 @@ function calPlan(fromTomorrow: boolean) {
   });
 }
 
+/**
+ * Dữ liệu mẫu cho người thử: kho video, 4 tài khoản đã kết nối, bài nháp từ Excel (có bài còn lỗi), bài đã lên lịch
+ * trong tuần, bài đã đăng (Lịch sử đăng), một bài cần xem lại và một bài đăng lỗi. Mở `?trong` để bắt đầu từ trống.
+ */
+function seed() {
+  if (typeof location !== "undefined" && location.search.includes("trong")) return;
+  const now = Date.now();
+  const VN = 7 * 3600_000, DAY = 86_400_000, HOUR = 3600_000;
+  const today = Math.floor((now + VN) / DAY) * DAY - VN; // 00:00 hôm nay giờ VN, tính theo UTC
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  folders = [{ id: "11111111-1111-4111-8111-111111111111", path: "D:\\Video\\Content Publisher - Drive", last_scanned_at: iso(now - HOUR) }];
+  videos = [...LIBRARY];
+  const acc = (platform: string, name: string): Acc => ({ id: crypto.randomUUID(), platform, external_account_id: `${platform}-demo`, display_name: name, enabled: true, token_expires_at: null, connected_at: iso(now - 3 * DAY) });
+  accounts = [acc("facebook", "Shop Mỹ phẩm Demo"), acc("instagram", "@shopmypham.demo"), acc("threads", "@shopmypham.demo"), acc("youtube", "Kênh Shop Mỹ phẩm Demo")];
+  const byName = (n: string) => videos.find((x) => x.file_name.startsWith(n))!;
+  const cap = (head: string, tags: string) => `${head}\nLink sản phẩm ở bio nhé!\n\n${tags}`;
+  // Bài nháp từ Excel, chưa lên lịch.
+  const draftsSeed: [string, string, string[], string | null][] = [
+    ["Mix đồ đi tiệc Noel", cap("3 cách mix đồ đi tiệc Noel siêu xinh 🎄", "#noel #outfit #mixdo"), ["threads", "youtube", "instagram"], null],
+    ["Skincare buổi tối", cap("Skincare buổi tối 5 bước cho da dầu mụn ✨", "#skincare #damun #reviewmypham"), ["facebook", "instagram", "threads", "youtube"], null],
+    ["Mẹo trang điểm", cap("Trang điểm 5 phút đi làm vẫn xinh 💄", "#makeup #meotrangdiem"), ["threads", "youtube"], null],
+    ["Khuyến mãi cuối tuần", cap("Giảm 20% toàn bộ son cuối tuần này! " + "Nhanh tay kẻo lỡ. ".repeat(30), "#sale #son"), ["threads", "facebook"], null],
+  ];
+  for (const [n, c, ps, at] of draftsSeed) {
+    const vid = byName(n);
+    saveDraft(crypto.randomUUID(), { video_id: vid.id, caption: c, youtube_title: null, platforms: ps, planned_at: at }, "excel");
+  }
+  // Bài đã lên lịch / đã đăng / cần xem lại / lỗi.
+  const post = (n: string, head: string, tags: string, ps: string[], at: number, status: string, extra: Partial<QItem> = {}) => {
+    const vid = byName(n);
+    const id = crypto.randomUUID();
+    const d: Draft = { id, video_id: vid.id, video_file_name: vid.file_name, caption: cap(head, tags), youtube_title: head, platforms: ps, planned_at: iso(at), source: "excel", updated_at: iso(now), ...check({ video_id: vid.id, caption: cap(head, tags), youtube_title: head, platforms: ps, planned_at: null }) } as Draft;
+    scheduledDrafts.set(id, d);
+    for (const p of ps) {
+      const a = accounts.find((x) => x.platform === p)!;
+      const url = { youtube: "https://youtube.com/shorts/demo", threads: "https://www.threads.com/@shopmypham.demo/post/demo", facebook: "https://facebook.com/reel/demo", instagram: "https://instagram.com/reel/demo" }[p] ?? null;
+      queue.push({
+        target_id: crypto.randomUUID(), post_id: id, video_file_name: vid.file_name, platform: p, account_name: a.display_name, status,
+        scheduled_at: iso(at), published_at: status === "published" ? iso(at + 40_000) : null, external_url: status === "published" ? url : null,
+        error_message: null, caption: d.caption, title: p === "youtube" ? head : null, missed: false, ...extra,
+      });
+    }
+  };
+  post("Review son môi", "Review son môi tháng 12: màu nào đáng mua?", "#review #son", ["threads", "youtube", "facebook"], today - 3 * DAY + 19 * HOUR, "published");
+  post("Unbox quà Noel", "Unbox quà Noel cùng mình 🎁", "#unbox #noel", ["threads", "youtube"], today - 2 * DAY + 12 * HOUR, "published");
+  post("Feedback khách", "Khách nói gì sau 1 tháng dùng serum?", "#feedback", ["threads", "youtube", "instagram"], today - DAY + 19 * HOUR, "published");
+  post("Hậu trường quay", "Hậu trường quay quảng cáo vui xỉu 😂", "#behindthescenes", ["threads"], today - DAY + 9 * HOUR, "needs_review");
+  post("Phỏng vấn khách", "Phỏng vấn khách hàng thân thiết", "#khachhang", ["facebook"], today - DAY + 12 * HOUR, "failed", { error_message: "Facebook báo lỗi mạng khi tải video lên (đã thử 3 lần). Bấm Đăng lại hoặc chọn giờ khác." });
+  post("Đập hộp son", "Đập hộp son mới về: 5 màu hot nhất", "#unbox #son", ["threads", "youtube"], today + DAY + 9 * HOUR, "scheduled");
+  post("Livestream highlight", "Highlight livestream tối qua 🔥", "#livestream", ["threads", "youtube", "facebook"], today + 2 * DAY + 19 * HOUR, "scheduled");
+  post("Hướng dẫn dùng máy", "Hướng dẫn dùng máy rửa mặt đúng cách", "#huongdan", ["youtube"], today + 3 * DAY + 12 * HOUR, "scheduled");
+  excelPath = "D:\\Video\\caption-thang-12.xlsx";
+  excelReport = { file_name: "caption-thang-12.xlsx", imported_at: iso(now - HOUR), rows: 13, created: 4, updated: 1, unchanged: 7, already_posted: 3, rescheduled: 1, missing_videos: ["Video chưa quay.mp4"], notes: [{ row: 12, message: "Caption giống hệt dòng 4. Nên viết caption khác cho mỗi video." }] };
+  driveKey = true;
+  driveSheet = "1DemoSheetIdAbCdEf";
+  driveFolder = "1DemoFolderIdAbCdEf";
+}
+seed();
+
+/** Dải báo trên cùng: đây là bản demo. */
+if (typeof document !== "undefined") {
+  const add = () => {
+    if (document.getElementById("demo-ribbon")) return;
+    const d = document.createElement("div");
+    d.id = "demo-ribbon";
+    d.setAttribute("role", "note");
+    d.style.cssText = "position:sticky;top:0;z-index:60;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
+    d.textContent = "Bản demo Content Publisher 0.0.14: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    document.body.prepend(d);
+  };
+  if (document.body) add();
+  else document.addEventListener("DOMContentLoaded", add);
+}
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.1 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.14 (demo)", limits_verified_on: "2026-12-06" };
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
       case "unlock_pin":
@@ -211,7 +291,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         }
         return { kind: "wrong", attempts_left: 4, blocked_until: null };
       case "unlock_hello": return "not_configured";
-      case "update_scan": return { enabled: true, folder: "C:\\Users\\ban\\Downloads", found: UPDATE, rejected: 0 };
+      case "update_scan": return { enabled: true, folder: "C:\\Users\\ban\\Downloads", found: null, rejected: 0 };
       case "update_check_file": return UPDATE;
       case "update_install": throw "Bản demo không cài được cập nhật.";
       case "lock_now": unlocked = false; return null;
