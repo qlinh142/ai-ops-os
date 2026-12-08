@@ -289,7 +289,26 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
             </div>
           </details>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="mr-auto break-all text-mute">Video tải về: {displayPath(view.download_dir)}</p>
+            <p className="mr-auto break-all text-mute">
+              Video tải về:{" "}
+              <button
+                className="break-all text-left text-ink underline"
+                title="Mở thư mục trong File Explorer"
+                onClick={() => {
+                  api.driveOpenDir().catch((e: unknown) => setMessage({ ok: false, text: errorText(e) }));
+                }}
+              >
+                {displayPath(view.download_dir)}
+              </button>
+            </p>
+            <button
+              className="min-h-11 rounded-lg border border-line px-3 font-semibold"
+              onClick={() => {
+                api.driveOpenDir().catch((e: unknown) => setMessage({ ok: false, text: errorText(e) }));
+              }}
+            >
+              Mở thư mục
+            </button>
             <button
               className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
               disabled={busy || view.running}

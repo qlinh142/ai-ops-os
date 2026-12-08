@@ -148,6 +148,7 @@ export const api = {
   /** cancel=false: tải nốt video đang tải rồi dừng. cancel=true: cắt ngay. */
   driveStop: (cancel: boolean) => invoke<null>("drive_stop", { cancel }),
   driveSetAutoRetry: (on: boolean) => invoke<null>("drive_set_auto_retry", { on }),
+  driveOpenDir: () => invoke<null>("drive_open_dir"),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),

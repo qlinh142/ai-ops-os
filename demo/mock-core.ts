@@ -353,6 +353,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "excel_choose": if (videos.length === 0) throw "Kho video đang trống, thêm thư mục video trước."; return demoImport(String(args.path));
       case "excel_reimport": if (!excelPath) throw "Chưa chọn file Excel."; return demoImport(excelPath);
       case "drive_stop": return null;
+      case "drive_open_dir": return null;
       case "drive_set_auto_retry": driveAuto = Boolean(args.on); return null;
       case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: excelPath ? excelPath.split("\\").pop() ?? null : null, has_api_key: driveKey, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null, retry_at: driveRetryAt, retry_round: driveRetryAt ? 1 : 0, auto_retry: driveAuto };
       case "drive_set_download_dir": driveDir = String(args.path ?? "") || null; return null;

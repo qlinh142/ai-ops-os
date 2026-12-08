@@ -134,6 +134,27 @@ pub async fn drive_sync(
         .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
 }
 
+/// Mở thư mục chứa video tải về trong File Explorer. Chỉ mở đúng thư mục đã lưu trong cài đặt (không nhận
+/// đường dẫn từ giao diện), nên không cần mở thêm quyền trong capabilities.
+#[tauri::command]
+pub fn drive_open_dir(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    let dir = download_dir(&app, &state)?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|_| CommandError("Không tạo được thư mục tải về.".into()))?;
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(&dir)
+        .spawn()
+        .map_err(|_| CommandError("Không mở được thư mục.".into()))?;
+    Ok(())
+}
+
 /// Bật/tắt tự tải tiếp video bị Google chặn.
 #[tauri::command]
 pub fn drive_set_auto_retry(state: State<'_, AppState>, on: bool) -> CmdResult<()> {

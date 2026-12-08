@@ -235,6 +235,7 @@ pub fn run() {
             drive_cmds::drive_sync,
             drive_cmds::drive_stop,
             drive_cmds::drive_set_auto_retry,
+            drive_cmds::drive_open_dir,
             commands::update_check_file,
             commands::update_install,
             queue_cmds::accounts_list,
