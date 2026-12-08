@@ -99,8 +99,10 @@ export function ExcelPanel({ onImported, refresh = 0 }: { onImported: () => void
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer font-semibold text-brand">Quy tắc đặt tên video và caption để không đăng trùng</summary>
         <ol className="mt-1 list-decimal space-y-1 pl-5 text-mute">
-          <li>Tên video = ngày hoàn thành (ngàythángnăm) + mã editor + số thứ tự trong ngày, ví dụ 25112026-ED01-01 (hoàn thành 25/11/2026, editor ED01, video thứ nhất trong ngày). Không dùng tên chung như "video 1", "final", "Copy".</li>
-          <li>Có link Google Drive thì luôn điền cột Link video: phần mềm khớp theo mã link, không phụ thuộc tên.</li>
+          <li>
+            <b>Bắt buộc:</b> luôn điền cột Link video (link Google Drive). Phần mềm khớp theo link, tên file đặt thế nào cũng không lỗi và không gây đăng trùng.
+          </li>
+          <li>Nên: tên video = ngày hoàn thành + mã editor + số thứ tự, ví dụ 25112026-ED01-01, để dễ tìm trên lịch.</li>
           <li>Mỗi video chỉ một dòng. Muốn đăng lại video cũ thì tạo bài tay ở Nội dung.</li>
           <li>Giữ nguyên dòng video đã đăng. Phần mềm bỏ qua video đã lên lịch hoặc đã đăng, kể cả bản đổi tên, chuyển thư mục hay chép thêm.</li>
           <li>Caption mỗi dòng viết khác nhau, nhất là dòng đầu. Phần mềm cảnh báo caption giống hệt dòng khác hoặc bài đã đăng.</li>
