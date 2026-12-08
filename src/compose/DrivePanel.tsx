@@ -31,6 +31,9 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<DriveProgress | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  /** Lần đầu đồng bộ (chưa chọn thư mục, chưa đồng bộ lần nào): hỏi lưu video ở đâu trước. */
+  const [askDir, setAskDir] = useState(false);
+  const [stopping, setStopping] = useState<"pause" | "cancel" | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
   function load() {
@@ -49,13 +52,37 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
     return () => window.clearInterval(timer.current);
   }, []);
 
+  // Đồng bộ chạy nền (tự tải lại khi Google hết chặn, hoặc mở lại màn hình giữa lúc đang tải):
+  // vẫn hiện tiến độ và nút dừng, xong thì đọc lại báo cáo.
+  const background = state.kind === "ready" && state.view.running && !busy;
+  useEffect(() => {
+    if (!background) return;
+    const id = window.setInterval(() => {
+      api.driveProgress().then(setProgress, () => undefined);
+      api.driveGet().then(
+        (view) => {
+          if (!view.running) {
+            setStopping(null);
+            setState({ kind: "ready", view });
+            onImported();
+          }
+        },
+        () => undefined,
+      );
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [background, onImported]);
+
   async function saveKey() {
     setMessage(null);
     try {
       await api.driveSetApiKey(key);
       setKey("");
       setEditKey(false);
-      setMessage({ ok: true, text: "Đã lưu khóa API vào Windows Credential Manager." });
+      setMessage({
+        ok: true,
+        text: "Đã lưu khóa API vào Windows Credential Manager.",
+      });
       load();
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
@@ -77,19 +104,48 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
     setMessage(null);
     try {
       await api.driveSetDownloadDir(path);
-      setMessage({ ok: true, text: path ? "Đã đổi thư mục tải về. Video đã tải ở thư mục cũ vẫn dùng được, không tải lại." : "Đã về thư mục mặc định." });
+      setMessage({
+        ok: true,
+        text: path ? "Đã đổi thư mục tải về. Video đã tải ở thư mục cũ vẫn dùng được, không tải lại." : "Đã về thư mục mặc định.",
+      });
       load();
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
     }
   }
 
-  async function chooseDir() {
-    const picked = await open({ directory: true, multiple: false, title: "Chọn thư mục lưu video tải từ Drive" });
-    if (typeof picked === "string") await setDir(picked);
+  async function chooseDir(): Promise<boolean> {
+    const picked = await open({
+      directory: true,
+      multiple: false,
+      title: "Chọn thư mục lưu video tải từ Drive",
+    });
+    if (typeof picked !== "string") return false;
+    await setDir(picked);
+    return true;
+  }
+
+  function startSync() {
+    if (view && !view.custom_download_dir && !view.last_report) {
+      setAskDir(true);
+      return;
+    }
+    void sync();
+  }
+
+  async function stop(cancel: boolean) {
+    setStopping(cancel ? "cancel" : "pause");
+    try {
+      await api.driveStop(cancel);
+    } catch (e) {
+      setStopping(null);
+      setMessage({ ok: false, text: errorText(e) });
+    }
   }
 
   async function sync() {
+    setAskDir(false);
+    setStopping(null);
     setBusy(true);
     setMessage(null);
     setProgress(null);
@@ -105,6 +161,7 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
     } finally {
       window.clearInterval(timer.current);
       setBusy(false);
+      setStopping(null);
     }
   }
 
@@ -116,14 +173,39 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
     <section className="mt-4 rounded-card border border-line bg-surface p-4" aria-label="Caption và video từ Google Drive">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto font-semibold">Caption và video từ Google Drive</h2>
-        <button
-          className="min-h-11 rounded-lg bg-brand px-3 text-sm font-semibold text-white disabled:opacity-50"
-          disabled={!canSync}
-          onClick={() => void sync()}
-        >
+        <button className="min-h-11 rounded-lg bg-brand px-3 text-sm font-semibold text-white disabled:opacity-50" disabled={!canSync} onClick={startSync}>
           Đồng bộ ngay
         </button>
       </div>
+
+      {askDir && view && (
+        <div role="dialog" aria-label="Chọn nơi lưu video" className="mt-3 grid gap-2 rounded-lg border border-line p-3 text-sm">
+          <p className="font-semibold">Lưu video tải từ Drive ở đâu?</p>
+          <p className="text-mute">
+            Phần mềm quét thư mục này trước: video nào đã có sẵn (trùng tên và dung lượng với file trên Drive) thì dùng luôn, không tải lại. Nếu anh/chị đã tự
+            tải video về máy, chọn đúng thư mục đó.
+          </p>
+          <p className="break-all">Mặc định: {displayPath(view.download_dir)}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white"
+              onClick={() => {
+                void chooseDir().then((ok) => {
+                  if (ok) void sync();
+                });
+              }}
+            >
+              Chọn thư mục…
+            </button>
+            <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => void sync()}>
+              Dùng thư mục mặc định
+            </button>
+            <button className="min-h-11 rounded-lg px-3 underline" onClick={() => setAskDir(false)}>
+              Huỷ
+            </button>
+          </div>
+        </div>
+      )}
 
       {state.kind === "loading" && <p className="mt-2 text-sm text-mute">Đang đọc cài đặt…</p>}
       {state.kind === "error" && (
@@ -153,7 +235,11 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
                   onChange={(e) => setKey(e.target.value)}
                   placeholder="AIza…"
                 />
-                <button className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50" disabled={key.trim() === ""} onClick={() => void saveKey()}>
+                <button
+                  className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+                  disabled={key.trim() === ""}
+                  onClick={() => void saveKey()}
+                >
                   Lưu khóa
                 </button>
               </span>
@@ -174,12 +260,22 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
             <div className="mt-2 grid gap-3">
               <label className="grid gap-1">
                 <span className="font-semibold">Link file caption</span>
-                <input className="min-h-11 rounded-lg border border-line px-3" value={sheet} onChange={(e) => setSheet(e.target.value)} placeholder="Link Google Sheet hoặc file .xlsx trên Drive" />
+                <input
+                  className="min-h-11 rounded-lg border border-line px-3"
+                  value={sheet}
+                  onChange={(e) => setSheet(e.target.value)}
+                  placeholder="Link Google Sheet hoặc file .xlsx trên Drive"
+                />
                 <span className="text-mute">Để trống nếu dùng file Excel trên máy.</span>
               </label>
               <label className="grid gap-1">
                 <span className="font-semibold">Link thư mục video (không bắt buộc)</span>
-                <input className="min-h-11 rounded-lg border border-line px-3" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
+                <input
+                  className="min-h-11 rounded-lg border border-line px-3"
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/…"
+                />
                 <span className="text-mute">Chỉ cần khi có dòng không có link video: phần mềm tìm video theo cột Tên video trong thư mục này.</span>
               </label>
               {linksChanged && (
@@ -198,6 +294,7 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
               className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
               disabled={busy || view.running}
               onClick={() => void chooseDir()}
+              title="Video có sẵn trong thư mục mới (trùng tên và dung lượng) sẽ được dùng luôn, không tải lại"
             >
               Đổi thư mục…
             </button>
@@ -211,35 +308,95 @@ export function DrivePanel({ onImported }: { onImported: () => void }) {
               </button>
             )}
           </div>
+          <label className="flex min-h-11 items-center gap-2">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={view.auto_retry}
+              onChange={(e) => {
+                const on = e.target.checked;
+                api.driveSetAutoRetry(on).then(load, (err: unknown) => setMessage({ ok: false, text: errorText(err) }));
+              }}
+            />
+            <span>
+              Tự tải tiếp khi Google hết chặn <span className="text-mute">(chờ 15 phút mỗi đợt, lặp lại cho tới khi tải hết)</span>
+            </span>
+          </label>
         </div>
       )}
 
-      {busy && (
-        <p role="status" className="mt-2 text-sm">
-          {progressText(progress)}
-        </p>
+      {(busy || background) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <p role="status" className="mr-auto">
+            {stopping === "pause"
+              ? "Đang tải nốt video này rồi dừng…"
+              : stopping === "cancel"
+                ? "Đang dừng…"
+                : `${background ? "Tự tải lại video bị Google chặn. " : ""}${progressText(progress)}`}
+          </p>
+          <button
+            className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+            disabled={stopping !== null}
+            onClick={() => void stop(false)}
+            title="Tải nốt video đang tải rồi dừng. Bấm Đồng bộ ngay để làm tiếp."
+          >
+            Tạm dừng
+          </button>
+          <button
+            className="min-h-11 rounded-lg border border-line px-3 font-semibold text-bad disabled:opacity-50"
+            disabled={stopping === "cancel"}
+            onClick={() => void stop(true)}
+            title="Cắt ngay video đang tải, bỏ phần tải dở và bỏ lịch tự tải lại."
+          >
+            Dừng hẳn
+          </button>
+        </div>
       )}
       {message && (
         <p role={message.ok ? "status" : "alert"} className={message.ok ? "mt-2 text-sm text-ok" : "mt-2 text-sm text-bad"}>
           {message.text}
         </p>
       )}
-      {view?.last_report && <SyncView report={view.last_report} />}
+      {view?.last_report && <SyncView report={view.last_report} retryAt={view.retry_at} retryRound={view.retry_round} auto={view.auto_retry} />}
     </section>
   );
 }
 
-function SyncView({ report }: { report: DriveSyncReport }) {
+/** Số lần liên tiếp không tải thêm được video nào thì thôi tự tải (khớp RETRY_DELAYS_MIN trong lõi). */
+const MAX_RETRY = 4;
+
+function SyncView({ report, retryAt, retryRound, auto }: { report: DriveSyncReport; retryAt: string | null; retryRound: number; auto: boolean }) {
   const errors = report.download_errors;
+  const reused = report.reused ?? [];
+  const blocked = report.retry_later ?? 0;
   return (
     <div className="mt-3 text-sm">
       <p className="text-mute">
         Đồng bộ gần nhất {shortTime(report.synced_at)} ({report.import.file_name}): tải về {report.downloaded.length} video.
       </p>
-      {report.paused != null && (
+      {reused.length > 0 && <p className="mt-1 text-ok">{reused.length} video đã có sẵn trên máy (trùng tên và dung lượng), không tải lại.</p>}
+      {report.stopped != null && (
+        <p role="status" className="mt-2 rounded-lg bg-info-soft p-3">
+          {report.cancelled ? "Đã dừng hẳn" : "Đã tạm dừng"}, còn <b>{report.stopped} video</b> chưa tải. Bấm <b>Đồng bộ ngay</b> để tải tiếp phần còn thiếu.
+        </p>
+      )}
+      {blocked > 0 && retryAt && (
         <p role="status" className="mt-2 rounded-lg bg-warn-soft p-3">
-          Google tạm giới hạn lượt tải nên phần mềm dừng lại, còn <b>{report.paused} video</b> chưa tải. Đợi khoảng 15 đến 30 phút rồi bấm
-          <b> Đồng bộ ngay</b>: phần mềm chỉ tải phần còn thiếu.
+          Google tạm chặn, còn <b>{blocked} video</b> chưa tải.{" "}
+          {auto ? (
+            <>
+              Phần mềm tự tải tiếp lúc <b>{shortTime(retryAt)}</b> và cứ thế từng đợt cho tới khi hết (khi phần mềm đang mở, kể cả ẩn dưới khay).
+            </>
+          ) : (
+            <>Tự tải tiếp đang tắt.</>
+          )}{" "}
+          Bấm <b>Đồng bộ ngay</b> nếu muốn thử luôn.
+        </p>
+      )}
+      {blocked > 0 && !retryAt && !report.cancelled && retryRound > MAX_RETRY && (
+        <p role="alert" className="mt-2 rounded-lg bg-warn-soft p-3">
+          Đã tự thử {MAX_RETRY} lần liền không tải thêm được video nào, Google vẫn chặn <b>{blocked} video</b>. Thường do video bị tải quá nhiều: đợi một ngày, hoặc tải tay về thư mục video
+          rồi bấm <b>Đồng bộ ngay</b> (phần mềm nhận theo tên và dung lượng).
         </p>
       )}
       {errors.length > 0 && (

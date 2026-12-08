@@ -30,7 +30,20 @@ export type RowNote = { row: number; message: string };
 export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; already_posted?: number; rescheduled?: number; conflicts?: number; missing_videos: string[]; notes: RowNote[] };
 export type BulkReport = { updated: number; errors: string[] };
 export type ExcelSource = { path: string | null; last_report: ImportReport | null };
-export type DriveSyncReport = { synced_at: string; downloaded: string[]; download_errors: string[]; paused?: number | null; import: ImportReport };
+export type DriveSyncReport = {
+  synced_at: string;
+  downloaded: string[];
+  download_errors: string[];
+  paused?: number | null;
+  /** Video có sẵn trên máy (trùng tên và dung lượng), không tải lại. */
+  reused?: string[];
+  /** Người dùng bấm Tạm dừng/Dừng hẳn: còn bấy nhiêu video chưa tải. */
+  stopped?: number | null;
+  cancelled?: boolean;
+  /** Số video bị Google chặn tạm thời, sẽ tự tải lại. */
+  retry_later?: number;
+  import: ImportReport;
+};
 export type DriveView = {
   sheet_id: string | null;
   folder_id: string | null;
@@ -40,6 +53,11 @@ export type DriveView = {
   running: boolean;
   download_dir: string;
   custom_download_dir: boolean;
+  /** Lần tự tải lại tiếp theo (UTC ISO) khi còn video bị Google chặn. */
+  retry_at: string | null;
+  retry_round: number;
+  /** Tự tải tiếp khi Google hết chặn (người dùng bật/tắt). */
+  auto_retry: boolean;
 };
 export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video" | "cho_google"; file_name: string; index: number; total: number; bytes: number; size: number };
 export type CalTarget = { target_id: string; platform: Platform; status: TargetStatus; external_url: string | null; error_message?: string | null };
@@ -127,6 +145,9 @@ export const api = {
   driveSetDownloadDir: (path: string) => invoke<null>("drive_set_download_dir", { path }),
   driveProgress: () => invoke<DriveProgress | null>("drive_progress"),
   driveSync: () => invoke<DriveSyncReport>("drive_sync"),
+  /** cancel=false: tải nốt video đang tải rồi dừng. cancel=true: cắt ngay. */
+  driveStop: (cancel: boolean) => invoke<null>("drive_stop", { cancel }),
+  driveSetAutoRetry: (on: boolean) => invoke<null>("drive_set_auto_retry", { on }),
   backups: () => invoke<BackupFile[]>("backup_list"),
   backupNow: () => invoke<string>("backup_now"),
   restoreBackup: (name: string) => invoke<unknown>("backup_restore", { name }),

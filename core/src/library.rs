@@ -373,7 +373,7 @@ fn like_escape(s: &str) -> String {
         .replace('_', "\\_")
 }
 
-/// Video tải từ Drive theo mã file.
+/// Video tải từ Drive theo mã file: mã nằm trong tên file, hoặc đã ghép ở cột `drive_id`.
 pub fn find_by_drive_id(conn: &Connection, drive_id: &str) -> Result<Option<Video>> {
     if drive_id.is_empty() {
         return Ok(None);
@@ -381,13 +381,60 @@ pub fn find_by_drive_id(conn: &Connection, drive_id: &str) -> Result<Option<Vide
     Ok(conn
         .query_row(
             &format!(
-                "SELECT {VIDEO_COLS} FROM videos WHERE status = 'ready' AND file_name LIKE ?1 ESCAPE '\\'
+                "SELECT {VIDEO_COLS} FROM videos WHERE status = 'ready'
+                   AND (drive_id = ?2 OR file_name LIKE ?1 ESCAPE '\\')
                  ORDER BY source_modified_at DESC LIMIT 1"
             ),
-            [format!("% [{}].mp4", like_escape(drive_id))],
+            [
+                format!("% [{}].mp4", like_escape(drive_id)),
+                drive_id.to_string(),
+            ],
             video_from_row,
         )
         .optional()?)
+}
+
+/// Video có sẵn trên máy trùng tên (không phân biệt hoa thường, có hoặc không có mã Drive trong tên) và
+/// trùng đúng dung lượng với file trên Drive: coi là cùng một video, ghép mã Drive vào để lần sau tìm
+/// thẳng theo mã. Không trùng dung lượng thì không nhận (có thể là bản sửa khác cùng tên).
+pub fn adopt_same_file(
+    conn: &Connection,
+    drive_name: &str,
+    size: u64,
+    drive_id: &str,
+) -> Result<Option<Video>> {
+    let n = drive_name.trim();
+    if n.is_empty() || drive_id.is_empty() || size == 0 {
+        return Ok(None);
+    }
+    let with_ext = if is_mp4_name(n) {
+        n.to_string()
+    } else {
+        format!("{n}.mp4")
+    };
+    let stem = &with_ext[..with_ext.len() - 4];
+    let found = conn
+        .query_row(
+            &format!(
+                "SELECT {VIDEO_COLS} FROM videos WHERE status = 'ready' AND size_bytes = ?3
+                   AND (file_name = ?1 COLLATE NOCASE OR file_name LIKE ?2 ESCAPE '\\')
+                 ORDER BY source_modified_at DESC LIMIT 1"
+            ),
+            rusqlite::params![
+                with_ext,
+                format!("{} [%].mp4", like_escape(stem)),
+                size as i64
+            ],
+            video_from_row,
+        )
+        .optional()?;
+    if let Some(v) = &found {
+        conn.execute(
+            "UPDATE videos SET drive_id = ?2 WHERE id = ?1",
+            (&v.id, drive_id),
+        )?;
+    }
+    Ok(found)
 }
 
 /// Tìm video sẵn sàng theo tên file, không phân biệt hoa thường, có hoặc không có đuôi `.mp4`.

@@ -35,6 +35,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0008_sync_base",
         include_str!("../migrations/0008_sync_base.sql"),
     ),
+    (
+        "0009_drive_retry",
+        include_str!("../migrations/0009_drive_retry.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

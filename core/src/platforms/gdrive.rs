@@ -11,6 +11,7 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -106,9 +107,7 @@ fn google_error(status: u16, body: &str) -> CoreError {
         (400, r) if r.contains("keyInvalid") || r.contains("INVALID_ARGUMENT") => {
             "Khóa API Google không hợp lệ."
         }
-        (403, r) if r.contains("downloadQuotaExceeded") => {
-            "Google tạm chặn tải file này vì bị tải quá nhiều. Thử lại sau vài giờ."
-        }
+        (403, r) if r.contains("downloadQuotaExceeded") => QUOTA_EXCEEDED,
         (429, _) | (403, _) => RATE_LIMITED,
         _ => "Google báo lỗi khi đọc file.",
     };
@@ -164,12 +163,22 @@ pub fn is_rate_limited(e: &CoreError) -> bool {
     matches!(e, CoreError::Invalid(s) if s.starts_with(RATE_LIMITED))
 }
 
+/// Lời báo khi một file bị tải quá nhiều (Google chặn riêng file đó, thường vài giờ đến một ngày).
+pub const QUOTA_EXCEEDED: &str =
+    "Google tạm chặn tải file này vì bị tải quá nhiều. Thử lại sau vài giờ.";
+
+/// Lỗi tự hết sau một thời gian (giới hạn lượt gọi hoặc file bị tải quá nhiều): đáng tự thử lại.
+pub fn is_temporary(e: &CoreError) -> bool {
+    is_rate_limited(e) || matches!(e, CoreError::Invalid(s) if s.starts_with(QUOTA_EXCEEDED))
+}
+
 /// Tải file công khai về `dest`. Ghi vào file tạm `<dest>.tai` rồi đổi tên khi đủ byte, nên không bao giờ
-/// để lại video dở dang mang tên thật. `on_progress(đã_tải, tổng)` được gọi theo từng khối.
+/// để lại video dở dang mang tên thật. `cancel` bật thì cắt ngay, xóa file tạm. `on_progress(đã_tải, tổng)` được gọi theo từng khối.
 pub fn download(
     api_key: &str,
     file: &DriveFile,
     dest: &Path,
+    cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<()> {
     let total = file.size_bytes().ok_or_else(|| {
@@ -212,6 +221,9 @@ pub fn download(
                 .map_err(|_| CoreError::Invalid("mất kết nối khi tải video".into()))?;
             if n == 0 {
                 break;
+            }
+            if cancel.load(Ordering::SeqCst) {
+                return Err(CoreError::Invalid("đã dừng tải".into()));
             }
             out.write_all(&buf[..n])?;
             got += n as u64;

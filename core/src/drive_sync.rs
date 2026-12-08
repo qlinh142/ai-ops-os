@@ -5,12 +5,13 @@
 //! Mọi lời gọi Google đi qua trait `DriveApi` (bản thật ở `platforms::gdrive`), test dùng bản giả.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::clock::now_iso;
+use crate::clock::{now_iso, parse_iso, to_iso};
 use crate::excel::{self, Grid, GridCell, ImportReport};
 use crate::library;
 use crate::platforms::gdrive::{self, DriveFile, Tab};
@@ -30,9 +31,32 @@ pub trait DriveApi {
         dest: &Path,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<()>;
-    /// Chờ trước khi thử lại khi Google giới hạn. Bản giả trong test không chờ thật.
-    fn pause(&self, secs: u64) {
-        std::thread::sleep(std::time::Duration::from_secs(secs));
+    /// Chờ trước khi thử lại khi Google giới hạn; thôi chờ ngay khi người dùng bấm Dừng.
+    /// Bản giả trong test không chờ thật.
+    fn pause(&self, secs: u64, stop: &Stop) {
+        for _ in 0..secs {
+            if stop.any() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    }
+}
+
+/// Người dùng dừng giữa chừng. `pause`: tải nốt video đang tải rồi dừng. `cancel`: cắt ngay video đang
+/// tải (bỏ file tạm) và bỏ hẹn tự tải lại. Cả hai giữ video đã tải xong và vẫn nhập caption.
+#[derive(Debug, Default)]
+pub struct Stop {
+    pub pause: AtomicBool,
+    pub cancel: AtomicBool,
+}
+
+impl Stop {
+    pub fn any(&self) -> bool {
+        self.pause.load(Ordering::SeqCst) || self.cancel.load(Ordering::SeqCst)
+    }
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
     }
 }
 
@@ -43,6 +67,8 @@ const RATE_LIMIT_WAITS: [u64; 3] = [20, 60, 120];
 /// Bản thật: khóa API lấy từ kho bí mật, không lưu ở đây lâu hơn một lần đồng bộ.
 pub struct Google {
     pub api_key: String,
+    /// Nút Dừng hẳn bật `stop.cancel` thì cắt ngay lần tải đang chạy.
+    pub stop: std::sync::Arc<Stop>,
 }
 
 impl std::fmt::Debug for Google {
@@ -67,7 +93,7 @@ impl DriveApi for Google {
         dest: &Path,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<()> {
-        gdrive::download(&self.api_key, file, dest, on_progress)
+        gdrive::download(&self.api_key, file, dest, &self.stop.cancel, on_progress)
     }
 }
 
@@ -81,8 +107,25 @@ pub struct SyncReport {
     /// Google giới hạn số lần gọi nên dừng giữa chừng: còn bấy nhiêu video chưa tải, đồng bộ lại sau.
     #[serde(default)]
     pub paused: Option<usize>,
+    /// Video đã có sẵn trên máy (trùng tên và dung lượng với file trên Drive), không tải lại.
+    #[serde(default)]
+    pub reused: Vec<String>,
+    /// Người dùng bấm Tạm dừng hoặc Dừng hẳn: còn bấy nhiêu video chưa tải.
+    #[serde(default)]
+    pub stopped: Option<usize>,
+    /// Là Dừng hẳn (không phải Tạm dừng).
+    #[serde(default)]
+    pub cancelled: bool,
+    /// Số video bị Google chặn tạm thời (giới hạn lượt gọi hoặc file bị tải quá nhiều), sẽ tự thử lại.
+    #[serde(default)]
+    pub retry_later: usize,
     pub import: ImportReport,
 }
+
+/// Tự đồng bộ lại khi còn video bị Google chặn. Lần nào tải thêm được video thì chờ lại từ đầu (15 phút),
+/// cứ thế cho tới khi hết; chỉ giãn dần (1 giờ, 6 giờ, 24 giờ) khi liên tiếp không tải thêm được gì, và
+/// thôi hẳn sau 4 lần như vậy.
+pub const RETRY_DELAYS_MIN: [i64; 4] = [15, 60, 360, 1440];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DriveSource {
@@ -91,6 +134,12 @@ pub struct DriveSource {
     pub last_report: Option<SyncReport>,
     /// Tên file Excel trên máy đã chọn ở mục "Caption từ Excel" (dùng khi không dán link file caption).
     pub local_excel: Option<String>,
+    /// Lần tự đồng bộ lại tiếp theo (UTC ISO), khi còn video bị Google chặn.
+    pub retry_at: Option<String>,
+    /// Số lần liên tiếp không tải thêm được video nào mà vẫn bị chặn (0 = không chờ gì).
+    pub retry_round: u32,
+    /// Người dùng bật tự tải tiếp khi Google hết chặn.
+    pub auto_retry: bool,
 }
 
 /// Tiến độ cho giao diện: đang tải video thứ `index`/`total`, được `bytes`/`size`.
@@ -105,15 +154,30 @@ pub struct SyncProgress {
 }
 
 pub fn source(conn: &Connection) -> Result<DriveSource> {
-    let (sheet_id, folder_id, report, local): (
+    #[allow(clippy::type_complexity)]
+    let (sheet_id, folder_id, report, local, retry_at, retry_round, auto_retry): (
         Option<String>,
         Option<String>,
         Option<String>,
         Option<String>,
+        Option<String>,
+        u32,
+        bool,
     ) = conn.query_row(
-        "SELECT caption_sheet_id, video_drive_folder_id, drive_last_report, caption_excel_path FROM settings WHERE id = 1",
+        "SELECT caption_sheet_id, video_drive_folder_id, drive_last_report, caption_excel_path,
+                drive_retry_at, drive_retry_round, drive_auto_retry FROM settings WHERE id = 1",
         [],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
+        },
     )?;
     Ok(DriveSource {
         sheet_id,
@@ -125,7 +189,59 @@ pub fn source(conn: &Connection) -> Result<DriveSource> {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or(p)
         }),
+        retry_at,
+        retry_round,
+        auto_retry,
     })
+}
+
+/// Bật/tắt tự tải tiếp khi Google hết chặn. Tắt thì giữ giờ hẹn để hiện, nhưng không tự chạy.
+pub fn set_auto_retry(conn: &Connection, on: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE settings SET drive_auto_retry = ?1 WHERE id = 1",
+        [on],
+    )?;
+    Ok(())
+}
+
+/// Sau một lần đồng bộ: còn video bị chặn tạm thời thì hẹn lần tự thử lại, không thì xóa hẹn.
+/// Người dùng bấm Dừng hẳn thì cũng xóa hẹn (họ tự quyết lúc nào đồng bộ tiếp). Tạm dừng thì giữ hẹn
+/// cho video bị chặn như thường.
+pub fn plan_retry(conn: &Connection, report: &SyncReport, now: time::OffsetDateTime) -> Result<()> {
+    let prev: u32 = conn.query_row(
+        "SELECT drive_retry_round FROM settings WHERE id = 1",
+        [],
+        |r| r.get(0),
+    )?;
+    let (at, round) = if report.retry_later == 0 || report.cancelled {
+        (None, 0)
+    } else {
+        // Tải thêm được video: còn tiến triển, chờ lại từ mức ngắn nhất.
+        let round = if report.downloaded.is_empty() {
+            prev + 1
+        } else {
+            1
+        };
+        let at = RETRY_DELAYS_MIN
+            .get(round as usize - 1)
+            .map(|m| to_iso(now + time::Duration::minutes(*m)));
+        (at, round.min(RETRY_DELAYS_MIN.len() as u32 + 1))
+    };
+    conn.execute(
+        "UPDATE settings SET drive_retry_at = ?1, drive_retry_round = ?2 WHERE id = 1",
+        (&at, round),
+    )?;
+    Ok(())
+}
+
+/// Đã tới giờ tự đồng bộ lại chưa (và người dùng có bật tự tải tiếp).
+pub fn retry_due(conn: &Connection, now: time::OffsetDateTime) -> Result<bool> {
+    let (at, on): (Option<String>, bool) = conn.query_row(
+        "SELECT drive_retry_at, drive_auto_retry FROM settings WHERE id = 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(on && at.and_then(|a| parse_iso(&a)).is_some_and(|a| a <= now))
 }
 
 /// Thư mục người dùng chọn cho video tải từ Drive; `None` = dùng thư mục mặc định.
@@ -330,6 +446,18 @@ pub fn sync(
     dest_dir: &Path,
     on_progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<SyncReport> {
+    sync_with_stop(db, api, dest_dir, &Stop::default(), on_progress)
+}
+
+/// Như `sync`, dừng tải khi người dùng bấm Tạm dừng/Dừng hẳn (xem `Stop`). Video đã tải xong vẫn được
+/// nhập. Đồng bộ lại thì tải tiếp phần còn thiếu.
+pub fn sync_with_stop(
+    db: &Mutex<Connection>,
+    api: &dyn DriveApi,
+    dest_dir: &Path,
+    stop: &Stop,
+    on_progress: &mut dyn FnMut(SyncProgress),
+) -> Result<SyncReport> {
     let src = source(&lock(db))?;
     if src.sheet_id.is_none() {
         // Không dán link file caption: dùng file Excel trên máy đã chọn ở mục "File caption Excel".
@@ -339,7 +467,7 @@ pub fn sync(
             |r| r.get(0),
         )?;
         if let Some(path) = local.filter(|p| !p.is_empty()) {
-            return sync_file(db, api, dest_dir, Path::new(&path), on_progress);
+            return sync_file(db, api, dest_dir, Path::new(&path), stop, on_progress);
         }
     }
     if src.folder_id.is_none() && src.sheet_id.is_none() {
@@ -364,6 +492,7 @@ pub fn sync(
         &caption_file,
         &grids,
         listing,
+        stop,
         on_progress,
     )
 }
@@ -376,6 +505,7 @@ pub fn sync_file(
     api: &dyn DriveApi,
     dest_dir: &Path,
     path: &Path,
+    stop: &Stop,
     on_progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<SyncReport> {
     let src = source(&lock(db))?;
@@ -392,13 +522,23 @@ pub fn sync_file(
         }
         None => Vec::new(),
     };
-    let report = fetch_and_import(db, api, dest_dir, &file_name, &[grid], listing, on_progress)?;
+    let report = fetch_and_import(
+        db,
+        api,
+        dest_dir,
+        &file_name,
+        &[grid],
+        listing,
+        stop,
+        on_progress,
+    )?;
     // Cùng file với mục "Caption từ Excel": cập nhật báo cáo ở đó, để khung Excel không còn báo cũ
     // ("không tìm thấy video") sau khi video đã tải về.
     excel::save_result(&lock(db), path, &report.import)?;
     Ok(report)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fetch_and_import(
     db: &Mutex<Connection>,
     api: &dyn DriveApi,
@@ -406,6 +546,7 @@ fn fetch_and_import(
     caption_file: &str,
     grids: &[Grid],
     listing: Vec<(String, DriveFile)>,
+    stop: &Stop,
     on_progress: &mut dyn FnMut(SyncProgress),
 ) -> Result<SyncReport> {
     std::fs::create_dir_all(dest_dir)?;
@@ -446,6 +587,9 @@ fn fetch_and_import(
             (Some(id), _) => match api.file_info(id) {
                 Ok(f) => f,
                 Err(e) => {
+                    if gdrive::is_temporary(&e) {
+                        report.retry_later += 1;
+                    }
                     let who = w.name.clone().unwrap_or_else(|| format!("link {id}"));
                     err(&mut report, format!("{who}: {}", plain(&e)));
                     continue;
@@ -464,6 +608,16 @@ fn fetch_and_import(
             );
             continue;
         }
+        // Video người dùng tự tải hoặc tự chép vào máy (tên không có mã Drive): trùng tên và dung lượng
+        // thì nhận luôn, không tải thêm bản nữa.
+        if let Some(size) = file.size_bytes() {
+            if library::adopt_same_file(&lock(db), &file.name, size, &file.id)?.is_some() {
+                if !report.reused.contains(&file.name) {
+                    report.reused.push(file.name.clone());
+                }
+                continue;
+            }
+        }
         if !to_fetch.iter().any(|f| f.id == file.id) {
             to_fetch.push(file);
         }
@@ -471,6 +625,11 @@ fn fetch_and_import(
 
     let total = to_fetch.len();
     for (i, file) in to_fetch.iter().enumerate() {
+        if stop.any() {
+            report.stopped = Some(total - i);
+            report.cancelled = stop.cancelled();
+            break;
+        }
         let dest: PathBuf = dest_dir.join(library::drive_file_name(&file.name, &file.id));
         if dest.exists() {
             continue; // đã tải ở lần trước, chỉ chưa quét
@@ -491,11 +650,11 @@ fn fetch_and_import(
                 on_progress(tick("tai_video", b, s))
             });
             match got {
-                Err(e) if gdrive::is_rate_limited(&e) => match waits.next() {
+                Err(e) if gdrive::is_rate_limited(&e) && !stop.any() => match waits.next() {
                     Some(&secs) => {
                         // `bytes` mang số giây chờ để giao diện hiện "chờ … giây".
                         on_progress(tick("cho_google", secs, 0));
-                        api.pause(secs);
+                        api.pause(secs, stop);
                     }
                     None => break Err(e),
                 },
@@ -504,11 +663,22 @@ fn fetch_and_import(
         };
         match outcome {
             Ok(()) => report.downloaded.push(file.name.clone()),
-            Err(e) if gdrive::is_rate_limited(&e) => {
-                report.paused = Some(total - i);
+            Err(_) if stop.any() => {
+                report.stopped = Some(total - i);
+                report.cancelled = stop.cancelled();
                 break;
             }
-            Err(e) => err(&mut report, format!("{}: {}", file.name, plain(&e))),
+            Err(e) if gdrive::is_rate_limited(&e) => {
+                report.paused = Some(total - i);
+                report.retry_later += total - i;
+                break;
+            }
+            Err(e) => {
+                if gdrive::is_temporary(&e) {
+                    report.retry_later += 1;
+                }
+                err(&mut report, format!("{}: {}", file.name, plain(&e)))
+            }
         }
     }
 
@@ -516,6 +686,7 @@ fn fetch_and_import(
         let mut conn = lock(db);
         library::scan(&mut conn, &folder.id)?;
         report.import = excel::import_grids(&mut conn, caption_file, grids)?;
+        plan_retry(&conn, &report, time::OffsetDateTime::now_utc())?;
         conn.execute(
             "UPDATE settings SET drive_last_report = ?1 WHERE id = 1",
             [serde_json::to_string(&report).expect("báo cáo luôn ra JSON")],

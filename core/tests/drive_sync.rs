@@ -3,10 +3,12 @@ mod common;
 
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 use ai_ops_core::compose;
 use ai_ops_core::drive_sync::{self, DriveApi};
+use ai_ops_core::library;
 use ai_ops_core::platforms::gdrive::{Cell, DriveFile, Tab, RATE_LIMITED};
 use ai_ops_core::{CoreError, Result};
 
@@ -133,7 +135,7 @@ impl DriveApi for FakeGoogle {
         on_progress(n, n);
         Ok(())
     }
-    fn pause(&self, secs: u64) {
+    fn pause(&self, secs: u64, _: &drive_sync::Stop) {
         self.pauses.borrow_mut().push(secs);
     }
 }
@@ -547,4 +549,174 @@ fn rate_limit_that_persists_stops_and_reports_remaining() {
     let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
     assert_eq!(r2.downloaded.len(), 2);
     assert_eq!(r2.paused, None);
+}
+
+#[test]
+fn own_copy_with_same_name_and_size_is_not_downloaded() {
+    let db = synced_source();
+    // Người dùng tự tải "Ruza.mp4" (tên không có mã Drive) vào thư mục kho riêng.
+    let own = tempfile::tempdir().unwrap();
+    std::fs::copy(MP4, own.path().join("Ruza.mp4")).unwrap();
+    {
+        let mut conn = db.lock().unwrap();
+        let f = library::add_folder(&conn, &own.path().to_string_lossy()).unwrap();
+        library::scan(&mut conn, &f.id).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert!(
+        !api.downloads.borrow().contains(&ID_RUZA.to_string()),
+        "{r:?}"
+    );
+    assert_eq!(r.reused, vec!["Ruza.mp4".to_string()]);
+    let v = library::find_by_drive_id(&db.lock().unwrap(), ID_RUZA)
+        .unwrap()
+        .expect("đã ghép mã Drive vào video có sẵn");
+    assert!(v.source_path.starts_with(&*own.path().to_string_lossy()));
+    // Lần sau tìm thẳng theo mã, không cần so tên nữa.
+    let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert!(r2.reused.is_empty() && r2.downloaded.is_empty(), "{r2:?}");
+}
+
+#[test]
+fn same_name_but_different_size_is_still_downloaded() {
+    let db = synced_source();
+    let own = tempfile::tempdir().unwrap();
+    std::fs::write(own.path().join("Ruza.mp4"), b"ban sua khac").unwrap();
+    {
+        let mut conn = db.lock().unwrap();
+        let f = library::add_folder(&conn, &own.path().to_string_lossy()).unwrap();
+        library::scan(&mut conn, &f.id).unwrap();
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert!(r.reused.is_empty());
+    assert!(api.downloads.borrow().contains(&ID_RUZA.to_string()));
+}
+
+#[test]
+fn pause_stops_before_next_video_and_resumes_later() {
+    let db = synced_source();
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    let stop = drive_sync::Stop::default();
+    stop.pause.store(true, Ordering::SeqCst);
+    let r = drive_sync::sync_with_stop(&db, &api, dir.path(), &stop, &mut |_| {}).unwrap();
+    assert!(api.downloads.borrow().is_empty());
+    assert_eq!(r.stopped, Some(2));
+    assert!(!r.cancelled);
+    assert_eq!(r.import.file_name, "Kịch bản chung", "vẫn nhập caption");
+    let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(r2.downloaded.len(), 2);
+    assert_eq!(r2.stopped, None);
+}
+
+#[test]
+fn blocked_videos_are_retried_later_with_growing_delay() {
+    let db = synced_source();
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    *api.limited.borrow_mut() = 1000;
+    let before = time::OffsetDateTime::now_utc();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(r.retry_later, 2, "{r:?}");
+    let src = drive_sync::source(&db.lock().unwrap()).unwrap();
+    assert_eq!(src.retry_round, 1);
+    let at = ai_ops_core::clock::parse_iso(src.retry_at.as_deref().unwrap()).unwrap();
+    assert!(
+        at >= before + time::Duration::minutes(14) && at <= before + time::Duration::minutes(16)
+    );
+    {
+        let conn = db.lock().unwrap();
+        assert!(!drive_sync::retry_due(&conn, before).unwrap());
+        assert!(drive_sync::retry_due(&conn, before + time::Duration::minutes(16)).unwrap());
+        // Người dùng tắt tự tải tiếp: không chạy dù tới giờ.
+        drive_sync::set_auto_retry(&conn, false).unwrap();
+        assert!(!drive_sync::retry_due(&conn, before + time::Duration::minutes(16)).unwrap());
+        drive_sync::set_auto_retry(&conn, true).unwrap();
+    }
+    // Vẫn không tải thêm được gì: lần sau chờ lâu hơn (1 giờ).
+    drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let src = drive_sync::source(&db.lock().unwrap()).unwrap();
+    assert_eq!(src.retry_round, 2);
+    let at = ai_ops_core::clock::parse_iso(src.retry_at.as_deref().unwrap()).unwrap();
+    assert!(at >= before + time::Duration::minutes(59));
+    // Lần 3, 4 vẫn bị chặn; lần 5 thì thôi không hẹn nữa.
+    for _ in 0..3 {
+        drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    }
+    let src = drive_sync::source(&db.lock().unwrap()).unwrap();
+    assert_eq!(src.retry_at, None, "hết 4 lượt thì dừng tự thử");
+    assert_eq!(src.retry_round, 5);
+    // Google hết chặn, tải được: xóa hẹn.
+    *api.limited.borrow_mut() = 0;
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(r.downloaded.len(), 2);
+    let src = drive_sync::source(&db.lock().unwrap()).unwrap();
+    assert_eq!((src.retry_at, src.retry_round), (None, 0));
+}
+
+#[test]
+fn cancel_drops_the_retry_plan() {
+    let db = synced_source();
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    *api.limited.borrow_mut() = 1000;
+    drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(
+        drive_sync::source(&db.lock().unwrap()).unwrap().retry_round,
+        1
+    );
+    let stop = drive_sync::Stop::default();
+    stop.cancel.store(true, Ordering::SeqCst);
+    let r = drive_sync::sync_with_stop(&db, &api, dir.path(), &stop, &mut |_| {}).unwrap();
+    assert!(r.cancelled);
+    let src = drive_sync::source(&db.lock().unwrap()).unwrap();
+    assert_eq!((src.retry_at, src.retry_round), (None, 0));
+}
+
+#[test]
+fn progress_resets_the_wait_so_it_keeps_going_until_done() {
+    let db = synced_source();
+    let dir = tempfile::tempdir().unwrap();
+    let api = FakeGoogle::default();
+    *api.limited.borrow_mut() = 1000;
+    drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(
+        drive_sync::source(&db.lock().unwrap()).unwrap().retry_round,
+        2
+    );
+    // Google cho tải 1 video rồi lại chặn: có tiến triển, quay về chờ 15 phút.
+    *api.limited.borrow_mut() = 0;
+    struct OneThenBlocked<'a>(&'a FakeGoogle);
+    impl DriveApi for OneThenBlocked<'_> {
+        fn read_sheet(&self, id: &str) -> Result<Vec<Tab>> {
+            self.0.read_sheet(id)
+        }
+        fn file_info(&self, id: &str) -> Result<DriveFile> {
+            self.0.file_info(id)
+        }
+        fn list_files(&self, id: &str) -> Result<Vec<(String, DriveFile)>> {
+            self.0.list_files(id)
+        }
+        fn download(&self, f: &DriveFile, dest: &Path, p: &mut dyn FnMut(u64, u64)) -> Result<()> {
+            if !self.0.downloads.borrow().is_empty() {
+                *self.0.limited.borrow_mut() = 1000;
+            }
+            self.0.download(f, dest, p)
+        }
+        fn pause(&self, _: u64, _: &drive_sync::Stop) {}
+    }
+    let r = drive_sync::sync(&db, &OneThenBlocked(&api), dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(r.downloaded.len(), 1, "{r:?}");
+    assert_eq!(r.retry_later, 1);
+    let src = drive_sync::source(&db.lock().unwrap()).unwrap();
+    assert_eq!(
+        src.retry_round, 1,
+        "có tải thêm được thì chờ lại từ 15 phút"
+    );
+    assert!(src.retry_at.is_some());
 }
