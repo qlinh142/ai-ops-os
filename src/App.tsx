@@ -81,6 +81,7 @@ export function App() {
       onPlanConsumed={() => setPlanIds(null)}
       onOpenContent={() => go("content")}
       onOpenAccounts={() => go("accounts")}
+      onOpenHistory={() => go("history")}
     />
   );
   const body = {
