@@ -96,6 +96,16 @@ export function ExcelPanel({ onImported, refresh = 0 }: { onImported: () => void
           {displayPath(path)}
         </p>
       )}
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer font-semibold text-brand">Quy tắc đặt tên video và caption để không đăng trùng</summary>
+        <ol className="mt-1 list-decimal space-y-1 pl-5 text-mute">
+          <li>Mỗi video một tên riêng trong cả kho, ví dụ 081226-review-son-01. Tránh tên chung như "video 1", "final", "Copy".</li>
+          <li>Có link Google Drive thì luôn điền cột Link video: phần mềm khớp theo mã link, không phụ thuộc tên.</li>
+          <li>Mỗi video chỉ một dòng. Muốn đăng lại video cũ thì tạo bài tay ở Nội dung.</li>
+          <li>Giữ nguyên dòng video đã đăng. Phần mềm bỏ qua video đã lên lịch hoặc đã đăng, kể cả bản đổi tên, chuyển thư mục hay chép thêm.</li>
+          <li>Caption mỗi dòng viết khác nhau, nhất là dòng đầu. Phần mềm cảnh báo caption giống hệt dòng khác hoặc bài đã đăng.</li>
+        </ol>
+      </details>
       {busy && <p className="mt-2 text-sm text-mute">Đang nhập…</p>}
       {message && (
         <p role={message.ok ? "status" : "alert"} className={message.ok ? "mt-2 text-sm text-ok" : "mt-2 text-sm text-bad"}>

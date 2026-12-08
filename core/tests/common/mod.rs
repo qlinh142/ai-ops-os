@@ -21,7 +21,7 @@ pub fn seed_target(conn: &Connection, platform: &str, status: &str) -> String {
     .unwrap();
     conn.execute(
         "INSERT INTO videos (id, folder_id, source_path, file_name, size_bytes, source_modified_at, first_seen_at, last_seen_at)
-         VALUES (?1, ?2, ?3, 'a.mp4', 100, ?4, ?4, ?4)",
+         VALUES (?1, ?2, ?3, 'a.mp4', 100 + (SELECT COUNT(*) FROM videos), ?4, ?4, ?4)",
         (&video, &folder, format!("/videos/{video}.mp4"), &now),
     )
     .unwrap();

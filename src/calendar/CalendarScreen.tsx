@@ -365,6 +365,7 @@ function PostPage(props: {
             ))}
           </ul>
         )}
+        {!isDraft && <PostNow post={props.post} onDone={props.onDone} />}
         <Editor
           id={d.id}
           initial={initial}
@@ -387,8 +388,62 @@ function PostPage(props: {
       <p className="mt-2 rounded-lg bg-warn-soft p-3 text-sm text-warn">
         Bài đã bắt đầu đăng trên ít nhất một nền tảng nên không sửa nội dung được. Bạn vẫn đổi giờ được cho nền tảng còn chờ.
       </p>
+      <PostNow post={props.post} onDone={props.onDone} />
       <Detail post={props.post} onClose={props.onClose} onMove={props.onMove} onChanged={props.onChanged} setMessage={props.setMessage} privacy={props.privacy} />
     </section>
+  );
+}
+
+/**
+ * Đăng ngay bài đang chờ lịch: đưa giờ đăng các nền tảng còn chờ về bây giờ, bộ đăng chạy nền nhận trong khoảng
+ * nửa phút. Hỏi lại một lần vì đã đăng thì không rút lại được.
+ */
+function PostNow(props: { post: CalPost; onDone: (text: string) => Promise<void> }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const waiting = props.post.targets.filter((t) => t.status === "scheduled");
+  if (waiting.length === 0) return null;
+  const names = waiting.map((t) => PLATFORM_NAME[t.platform]).join(", ");
+
+  async function go() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.calendarMovePost(props.post.post_id, new Date().toISOString());
+      await props.onDone(`Đang đăng ngay lên ${names}. Trạng thái cập nhật trên lịch sau ít giây.`);
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface p-3 text-sm">
+      {confirm ? (
+        <>
+          <span className="mr-auto font-semibold">Đăng ngay lên {names}? Đã đăng thì không rút lại được.</span>
+          <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" disabled={busy} onClick={() => setConfirm(false)}>
+            Thôi
+          </button>
+          <button className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void go()}>
+            {busy ? "Đang gửi…" : "Đăng ngay"}
+          </button>
+        </>
+      ) : (
+        <>
+          <span className="mr-auto text-mute">Không muốn chờ lịch? Đăng bài này ngay bây giờ.</span>
+          <button className="min-h-11 rounded-lg border border-brand px-3 font-semibold text-brand" onClick={() => setConfirm(true)}>
+            Đăng ngay
+          </button>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="w-full text-bad">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -501,6 +556,7 @@ function AddPanel(props: {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Draft | null>(null);
+  const [nowFor, setNowFor] = useState<string | null>(null); // bài đang hỏi lại "Đăng ngay"
   // Giờ mặc định: khung giờ còn trống đầu tiên trong ngày (chưa qua), không có thì 09:00.
   const [time, setTime] = useState(() => props.slots.find((t) => !props.taken.includes(t) && Date.parse(slotIso(props.day, t)) > props.now) ?? "09:00");
   const at = slotIso(props.day, time);
@@ -527,6 +583,17 @@ function AddPanel(props: {
       await props.onDone(`Đã đặt ${prettyName(d.video_file_name)} lúc ${dayTime(at)}.`);
     } catch (e) {
       setError(errorText(e));
+    }
+  }
+
+  async function postNow(d: Draft) {
+    setError(null);
+    try {
+      await api.schedule(d.id, null, d.platforms.includes("youtube") ? props.privacy : null);
+      await props.onDone(`Đang đăng ngay ${prettyName(d.video_file_name)}. Trạng thái cập nhật trên lịch sau ít giây.`);
+    } catch (e) {
+      setError(errorText(e));
+      setNowFor(null);
     }
   }
 
@@ -625,6 +692,20 @@ function AddPanel(props: {
                     <button className="min-h-11 shrink-0 rounded-lg border border-line px-3 font-semibold hover:border-brand" onClick={() => setEditing(d)}>
                       Sửa
                     </button>
+                    {nowFor === d.id ? (
+                      <button className="min-h-11 shrink-0 rounded-lg bg-bad px-3 font-semibold text-white" onClick={() => void postNow(d)}>
+                        Xác nhận đăng ngay
+                      </button>
+                    ) : (
+                      <button
+                        className="min-h-11 shrink-0 rounded-lg border border-brand px-3 font-semibold text-brand disabled:opacity-40"
+                        disabled={!ready}
+                        title={ready ? "Đăng ngay, không chờ lịch" : "Sửa lỗi trước khi đăng"}
+                        onClick={() => setNowFor(d.id)}
+                      >
+                        Đăng ngay
+                      </button>
+                    )}
                     <button
                       className="min-h-11 shrink-0 rounded-lg bg-brand px-3 font-semibold text-white disabled:opacity-40"
                       disabled={!ready}

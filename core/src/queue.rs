@@ -29,7 +29,13 @@ pub fn check_time(at: &str, now: OffsetDateTime) -> Result<String> {
     Ok(to_iso(t.max(now)))
 }
 
-/// Chống đăng trùng: video này đã có bài khác chờ đăng, đang đăng, đã đăng hoặc cần xem lại trên nền tảng `p`?
+/// Hai dòng video `v` và `me` là cùng một nội dung: cùng dòng, hoặc cùng dung lượng và cùng thời lượng
+/// (file đổi tên, chuyển thư mục, chép thêm bản, tải lại từ Drive). Hai video khác nhau trùng đúng từng byte
+/// dung lượng và thời lượng gần như không xảy ra.
+pub(crate) const SAME_CONTENT: &str = "(v.id = me.id OR (v.size_bytes = me.size_bytes
+     AND (v.duration_ms IS NULL OR me.duration_ms IS NULL OR v.duration_ms = me.duration_ms)))";
+
+/// Chống đăng trùng: video này (hoặc bản chép, đổi tên của nó) đã có bài khác chờ đăng, đang đăng, đã đăng hoặc cần xem lại trên nền tảng `p`?
 /// Trả về trạng thái tìm thấy. Target `failed` không tính (chắc chắn chưa lên mạng xã hội, đăng lại được).
 pub fn duplicate_on(
     conn: &Connection,
@@ -40,12 +46,15 @@ pub fn duplicate_on(
     use rusqlite::OptionalExtension;
     let s: Option<String> = conn
         .query_row(
-            "SELECT t.status FROM post_targets t JOIN posts p ON p.id = t.post_id
-             WHERE p.video_id = ?1 AND t.platform = ?2 AND p.id <> ?3
-               AND t.status IN ('scheduled', 'publishing', 'published', 'needs_review')
+            &format!(
+                "SELECT t.status FROM post_targets t JOIN posts p ON p.id = t.post_id
+                 JOIN videos v ON v.id = p.video_id JOIN videos me ON me.id = ?1
+                 WHERE {SAME_CONTENT} AND t.platform = ?2 AND p.id <> ?3
+                   AND t.status IN ('scheduled', 'publishing', 'published', 'needs_review')
              ORDER BY CASE t.status WHEN 'published' THEN 0 WHEN 'publishing' THEN 1
-                      WHEN 'needs_review' THEN 2 ELSE 3 END
-             LIMIT 1",
+                          WHEN 'needs_review' THEN 2 ELSE 3 END
+                 LIMIT 1"
+            ),
             (video_id, p.as_str(), except_post.unwrap_or("")),
             |r| r.get(0),
         )

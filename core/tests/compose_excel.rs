@@ -31,7 +31,7 @@ fn video(conn: &Connection, name: &str, duration_ms: i64) -> String {
     let id = ai_ops_core::db::new_id();
     conn.execute(
         "INSERT INTO videos (id, folder_id, source_path, file_name, size_bytes, duration_ms, width, height, source_modified_at, first_seen_at, last_seen_at)
-         VALUES (?1, ?2, ?3, ?4, 1000000, ?5, 1080, 1920, ?6, ?6, ?6)",
+         VALUES (?1, ?2, ?3, ?4, 1000000 + (SELECT COUNT(*) FROM videos), ?5, 1080, 1920, ?6, ?6, ?6)",
         rusqlite::params![id, folder, format!("/v/{name}"), name, duration_ms, now],
     )
     .unwrap();
@@ -380,4 +380,30 @@ fn excel_reimport_skips_videos_already_scheduled_or_published() {
         )
         .unwrap();
     assert_eq!(same_video, 1);
+}
+
+#[test]
+fn excel_warns_about_same_caption_and_same_name() {
+    let mut conn = common::mem();
+    video(&conn, "Review son.mp4", 30_000);
+    video(&conn, "Review son [1AbCdEfGhIjK].mp4", 30_000);
+    video(&conn, "unbox.mp4", 30_000);
+    let path = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/excel/trung-caption.xlsx"
+    ));
+    let r = excel::import(&mut conn, path).unwrap();
+    assert_eq!(r.created, 2, "caption trùng chỉ cảnh báo: {r:?}");
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.row == 2 && n.message.contains("Kho có 2 video")),
+        "{r:?}"
+    );
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.row == 3 && n.message.contains("Caption giống hệt dòng 2")),
+        "{r:?}"
+    );
 }

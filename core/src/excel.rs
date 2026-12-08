@@ -398,6 +398,8 @@ pub fn import_grids(
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     // Mỗi video chỉ một nháp từ Excel: dòng sau trùng video thì báo và bỏ qua, không ghi đè dòng trước.
     let mut first_row: HashMap<String, String> = HashMap::new();
+    // Caption (bỏ khoảng trắng thừa, không phân biệt hoa thường) → dòng đầu tiên dùng caption đó.
+    let mut first_caption: HashMap<String, String> = HashMap::new();
     for (grid, h) in &tabs {
         let rows = &grid.rows;
         for (i, r) in rows.iter().enumerate().skip(h.idx + 1).take(MAX_ROWS) {
@@ -432,6 +434,7 @@ pub fn import_grids(
                 Some(id) => library::find_by_drive_id(&tx, id)?,
                 None => None,
             };
+            let linked = by_link.is_some();
             let found = match by_link {
                 Some(v) => Some(v),
                 None => library::find_by_name(&tx, &name)?,
@@ -456,7 +459,18 @@ pub fn import_grids(
                 );
                 continue;
             }
-            first_row.insert(video.id.clone(), place);
+            if !linked {
+                let same = library::count_by_name(&tx, &name)?;
+                if same > 1 {
+                    row_note(
+                        &mut report,
+                        format!(
+                            "Kho có {same} video tên \"{name}\", đã chọn bản mới nhất. Đặt tên khác nhau hoặc thêm Link video để chọn đúng."
+                        ),
+                    );
+                }
+            }
+            first_row.insert(video.id.clone(), place.clone());
             if caption.is_empty() {
                 row_note(&mut report, "Chưa có caption.".into());
             }
@@ -507,6 +521,24 @@ pub fn import_grids(
                 report.already_posted += 1;
                 continue;
             }
+            // Caption trùng chỉ cảnh báo (vẫn nhập): đăng cùng nội dung nhiều lần dễ bị nền tảng coi là spam.
+            let key = caption_key(&input.caption);
+            if !key.is_empty() {
+                if let Some(first) = first_caption.get(&key) {
+                    row_note(
+                        &mut report,
+                        format!("Caption giống hệt {first}. Nên viết caption khác cho mỗi video."),
+                    );
+                } else {
+                    first_caption.insert(key, place);
+                    if caption_in_use(&tx, &input.caption)? {
+                        row_note(
+                            &mut report,
+                            "Caption giống hệt một bài đã lên lịch hoặc đã đăng. Nên viết caption khác.".into(),
+                        );
+                    }
+                }
+            }
             match existing {
                 Some(id) => {
                     let cur = compose::get(&tx, &id)?;
@@ -541,11 +573,32 @@ pub fn import_grids(
     Ok(report)
 }
 
-/// Video đã có target chờ đăng, đang đăng, đã đăng hoặc cần xem lại (target lỗi không tính).
+fn caption_key(c: &str) -> String {
+    c.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Caption đã dùng cho một bài chờ đăng, đang đăng, đã đăng hoặc cần xem lại.
+fn caption_in_use(conn: &Connection, caption: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM post_targets
+         WHERE caption = ?1 AND status IN ('scheduled', 'publishing', 'published', 'needs_review'))",
+        [caption],
+        |r| r.get(0),
+    )?)
+}
+
+/// Video (hoặc bản chép, đổi tên của nó) đã có target chờ đăng, đang đăng, đã đăng hoặc cần xem lại (target lỗi không tính).
 fn video_in_use(conn: &Connection, video_id: &str) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM post_targets t JOIN posts p ON p.id = t.post_id
-         WHERE p.video_id = ?1 AND t.status IN ('scheduled', 'publishing', 'published', 'needs_review'))",
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM post_targets t JOIN posts p ON p.id = t.post_id
+             JOIN videos v ON v.id = p.video_id JOIN videos me ON me.id = ?1
+             WHERE {} AND t.status IN ('scheduled', 'publishing', 'published', 'needs_review'))",
+            crate::queue::SAME_CONTENT
+        ),
         [video_id],
         |r| r.get(0),
     )?)
