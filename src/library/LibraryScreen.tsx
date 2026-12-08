@@ -75,7 +75,7 @@ export function LibraryScreen() {
   if (folders.length === 0) {
     return (
       <section className="mx-auto max-w-xl rounded-card border border-line bg-surface p-6 text-center">
-        <h1 className="text-2xl font-bold">Chọn thư mục video</h1>
+        <h2 className="text-xl font-bold">Chọn thư mục video</h2>
         <p className="mt-2 text-mute">
           Phần mềm chỉ đọc video MP4 trong thư mục bạn chọn (kể cả thư mục con), không sửa hay di chuyển file.
         </p>
@@ -94,7 +94,7 @@ export function LibraryScreen() {
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-bold">Kho video</h1>
+        <h2 className="mr-auto text-xl font-bold">Thư mục video</h2>
         <input
           type="search"
           value={query}

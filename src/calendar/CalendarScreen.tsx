@@ -129,7 +129,7 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
   return (
     <section>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-bold">Lịch</h1>
+        <h2 className="mr-auto text-xl font-bold">Lịch tuần</h2>
         <button
           className={`min-h-11 rounded-lg px-4 font-semibold ${showPlan ? "border border-line" : "bg-brand text-white"}`}
           onClick={() => setShowPlan((v) => !v)}
@@ -394,7 +394,7 @@ function Detail(props: {
             </button>
           )}
           {canMove && (
-            <button className="min-h-11 px-3 font-semibold text-bad disabled:opacity-50" disabled={busy} onClick={() => void run(() => api.cancelPost(p.post_id), "Đã hủy lịch, bài quay lại Soạn bài.")}>
+            <button className="min-h-11 px-3 font-semibold text-bad disabled:opacity-50" disabled={busy} onClick={() => void run(() => api.cancelPost(p.post_id), "Đã hủy lịch, bài quay lại Nội dung.")}>
               Hủy lịch
             </button>
           )}
@@ -441,7 +441,7 @@ function AddPanel(props: { at: string; privacy: Privacy; onClose: () => void; on
         <p className="mt-2 text-sm text-mute">
           Chưa có bài nháp sẵn sàng (đã chọn nền tảng, không còn lỗi).{" "}
           <button className="font-semibold underline" onClick={props.onOpenCompose}>
-            Mở Soạn bài
+            Mở Nội dung
           </button>
         </p>
       )}
@@ -530,7 +530,7 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
         Phần mềm lấy bài nháp theo thứ tự trong file Excel, bài có cột Giờ đăng giữ giờ đó, bài khác lấp lần lượt vào các khung giờ còn trống. Xem trước rồi mới đặt lịch.
       </p>
       <p className="mt-1 text-mute">
-        Muốn lên lịch sẵn (tự làm hoặc nhờ Claude): tải file mẫu, điền cột Giờ đăng, chọn file ở Soạn bài → Caption từ Excel, rồi quay lại đây bấm Xem trước.{" "}
+        Muốn lên lịch sẵn (tự làm hoặc nhờ Claude): tải file mẫu, điền cột Giờ đăng, chọn file ở Nội dung → Caption từ Excel, rồi quay lại đây bấm Xem trước.{" "}
         <button className="font-semibold text-brand underline" onClick={() => void template()}>
           Tải file mẫu lịch đăng
         </button>
@@ -578,7 +578,7 @@ function PlanPanel(props: { settings: CalSettings; onDone: (text: string) => Pro
         <p className="mt-3 text-mute">
           Không có bài nháp nào để xếp.{" "}
           <button className="font-semibold underline" onClick={props.onOpenCompose}>
-            Mở Soạn bài
+            Mở Nội dung
           </button>
         </p>
       )}

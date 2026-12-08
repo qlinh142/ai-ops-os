@@ -62,25 +62,27 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
   if (load.videos.length === 0) {
     return (
       <section>
-        <div className="mx-auto max-w-xl rounded-card border border-line bg-surface p-6 text-center">
-          <h1 className="text-2xl font-bold">Chưa có video để soạn bài</h1>
+        <ExcelPanel onImported={() => void reload()} />
+        <DrivePanel onImported={() => void reload()} />
+        <div className="mx-auto mt-6 max-w-xl rounded-card border border-line bg-surface p-6 text-center">
+          <h2 className="text-xl font-bold">Chưa có bài nháp</h2>
           <p className="mt-2 text-mute">
-            Lấy video và caption từ Google Drive hoặc file Excel ở hai khung bên dưới, hoặc thêm thư mục video ở Kho video.
+            Lấy video và caption từ file Excel hoặc Google Drive ở hai khung bên trên. Video đã có sẵn trên máy thì thêm thư mục ở tab Thư mục video.
           </p>
           <button className="mt-5 min-h-11 rounded-lg border border-line px-5 font-semibold" onClick={onOpenLibrary}>
-            Mở Kho video
+            Mở Thư mục video
           </button>
         </div>
-        <DrivePanel onImported={() => void reload()} />
-        <ExcelPanel onImported={() => void reload()} />
       </section>
     );
   }
 
   return (
     <section>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-2xl font-bold">Soạn bài</h1>
+      <ExcelPanel onImported={() => void reload()} />
+      <DrivePanel onImported={() => void reload()} />
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <h2 className="mr-auto text-xl font-bold">Bài nháp ({load.drafts.length})</h2>
         <button
           className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white"
           onClick={() => {
@@ -96,9 +98,6 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
           {notice}
         </p>
       )}
-
-      <DrivePanel onImported={() => void reload()} />
-      <ExcelPanel onImported={() => void reload()} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <DraftList
@@ -121,7 +120,7 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
               void reload();
             }}
             onScheduled={(count) => {
-              setNotice(`Đã đưa ${count} bài vào Hàng đợi. Xem và theo dõi ở mục Hàng đợi.`);
+              setNotice(`Đã lên lịch ${count} bài. Xem và theo dõi ở mục Lịch đăng bài.`);
               setEditing(null);
               void reload();
             }}
@@ -401,7 +400,7 @@ function Editor(props: {
       )}
 
       <fieldset className="mt-5 rounded-lg border border-line p-3">
-        <legend className="px-1 text-sm font-semibold">Đưa vào hàng đợi</legend>
+        <legend className="px-1 text-sm font-semibold">Lên lịch đăng</legend>
         <div className="flex flex-wrap gap-2">
           {(["now", "at"] as const).map((w) => (
             <label key={w} className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 ${when === w ? "border-brand bg-brand-soft" : "border-line"}`}>
@@ -427,7 +426,7 @@ function Editor(props: {
           disabled={busy || !input.video_id || (check?.issues.some((i) => i.level === "error") ?? true)}
           onClick={() => void enqueue()}
         >
-          Lưu và đưa vào hàng đợi
+          Lưu và lên lịch
         </button>
         <p className="mt-1 text-xs text-mute">Cần kết nối tài khoản các nền tảng đã chọn ở mục Tài khoản. Hết lỗi thì nút mới bấm được.</p>
       </fieldset>
