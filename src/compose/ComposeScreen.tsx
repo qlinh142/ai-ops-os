@@ -61,12 +61,18 @@ export function ComposeScreen({ onOpenLibrary }: { onOpenLibrary: () => void }) 
 
   if (load.videos.length === 0) {
     return (
-      <section className="mx-auto max-w-xl rounded-card border border-line bg-surface p-6 text-center">
-        <h1 className="text-2xl font-bold">Chưa có video để soạn bài</h1>
-        <p className="mt-2 text-mute">Thêm thư mục video ở Kho video trước, rồi quay lại đây.</p>
-        <button className="mt-5 min-h-11 rounded-lg bg-brand px-5 font-semibold text-white" onClick={onOpenLibrary}>
-          Mở Kho video
-        </button>
+      <section>
+        <div className="mx-auto max-w-xl rounded-card border border-line bg-surface p-6 text-center">
+          <h1 className="text-2xl font-bold">Chưa có video để soạn bài</h1>
+          <p className="mt-2 text-mute">
+            Lấy video và caption từ Google Drive hoặc file Excel ở hai khung bên dưới, hoặc thêm thư mục video ở Kho video.
+          </p>
+          <button className="mt-5 min-h-11 rounded-lg border border-line px-5 font-semibold" onClick={onOpenLibrary}>
+            Mở Kho video
+          </button>
+        </div>
+        <DrivePanel onImported={() => void reload()} />
+        <ExcelPanel onImported={() => void reload()} />
       </section>
     );
   }

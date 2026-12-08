@@ -177,3 +177,10 @@ export function shortTime(iso: string): string {
 }
 
 export const PRIVACY_NAME: Record<Privacy, string> = { public: "Công khai", unlisted: "Không công khai (ai có link mới xem)", private: "Riêng tư" };
+
+/** Đường dẫn Windows dễ đọc: bỏ tiền tố `\\?\` mà Windows thêm khi chuẩn hóa đường dẫn. */
+export function displayPath(p: string): string {
+  if (p.startsWith("\\\\?\\UNC\\")) return "\\\\" + p.slice(8);
+  if (p.startsWith("\\\\?\\")) return p.slice(4);
+  return p;
+}

@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 
-import { api, errorText, shortTime, type ExcelSource, type ImportReport } from "../lib/api";
+import { api, displayPath, errorText, shortTime, type ExcelSource, type ImportReport } from "../lib/api";
 
 type State = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; source: ExcelSource };
 
@@ -91,7 +91,7 @@ export function ExcelPanel({ onImported }: { onImported: () => void }) {
       {path && (
         <p className="mt-2 break-all text-sm">
           <span className="text-mute">File: </span>
-          {path}
+          {displayPath(path)}
         </p>
       )}
       {busy && <p className="mt-2 text-sm text-mute">Đang nhập…</p>}
