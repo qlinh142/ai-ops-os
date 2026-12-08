@@ -20,6 +20,7 @@ import {
   type Privacy,
   type TargetStatus,
 } from "../lib/api";
+import { STATUS_BADGE } from "../lib/status";
 
 const DAY = 86_400_000;
 const VN = 7 * 3_600_000;
@@ -58,14 +59,7 @@ function overall(p: CalPost): TargetStatus | "draft" {
   const order: TargetStatus[] = ["needs_review", "failed", "publishing", "scheduled", "published", "draft"];
   return order.find((s) => p.targets.some((t) => t.status === s)) ?? "scheduled";
 }
-const STATUS: Record<TargetStatus | "draft", [string, string]> = {
-  draft: ["bg-line text-mute", "Nháp có giờ"],
-  scheduled: ["bg-brand-soft text-brand", "Chờ đăng"],
-  publishing: ["bg-brand-soft text-brand", "Đang đăng…"],
-  published: ["bg-ok-soft text-ok", "Đã đăng"],
-  failed: ["bg-bad-soft text-bad", "Lỗi"],
-  needs_review: ["bg-warn-soft text-warn", "Cần kiểm tra"],
-};
+const STATUS: Record<TargetStatus | "draft", [string, string]> = { ...STATUS_BADGE, failed: ["bg-bad-soft text-bad", "Lỗi"] };
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; posts: CalPost[]; settings: CalSettings; now: number };
 type Msg = { ok: boolean; text: string } | null;
@@ -242,7 +236,7 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
                       {here.length > 0 && <span className="ml-1 font-normal text-mute">· {here.length} bài</span>}
                     </p>
                     {here.map((p) => (
-                      <Card key={p.post_id} post={p} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
+                      <Card key={p.post_id} post={p} now={now} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
                     ))}
                     {future && (
                       <button className="mt-auto min-h-11 w-full rounded-lg text-mute hover:bg-bg hover:text-brand" onClick={() => setAdding(d)}>
@@ -277,9 +271,11 @@ export function CalendarScreen({ onOpenCompose }: { onOpenCompose: () => void })
   );
 }
 
-function Card({ post: p, active, onClick }: { post: CalPost; active: boolean; onClick: () => void }) {
+function Card({ post: p, now, active, onClick }: { post: CalPost; now: number; active: boolean; onClick: () => void }) {
   const st = overall(p);
-  const [cls, label] = STATUS[st];
+  // Lỡ giờ: chờ đăng mà đã quá giờ hơn 15 phút (chỉ là cách hiển thị, trạng thái vẫn là chờ đăng).
+  const missed = st === "scheduled" && Date.parse(p.at) < now - 15 * 60_000;
+  const [cls, label] = missed ? STATUS_BADGE.missed : STATUS[st];
   const draggable = !p.draft && p.targets.some((t) => t.status === "scheduled");
   return (
     <div className="relative mb-1">
@@ -488,15 +484,32 @@ function Detail(props: {
       </div>
       <p className="mt-2 text-sm">{p.caption}</p>
       {p.targets.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1 text-sm">
+        <ul className="mt-2 flex flex-col gap-2 text-sm">
           {p.targets.map((t) => (
-            <li key={t.target_id} className="flex items-center gap-2">
-              <span className="w-24 font-semibold">{PLATFORM_NAME[t.platform]}</span>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[t.status][0]}`}>{STATUS[t.status][1]}</span>
-              {t.external_url && (
-                <a className="underline" href={t.external_url} target="_blank" rel="noreferrer">
-                  Xem bài
-                </a>
+            <li key={t.target_id}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-24 font-semibold">{PLATFORM_NAME[t.platform]}</span>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[t.status][0]}`}>{STATUS[t.status][1]}</span>
+                {t.external_url && (
+                  <a className="underline" href={t.external_url} target="_blank" rel="noreferrer">
+                    Xem bài
+                  </a>
+                )}
+                {t.status === "failed" && (
+                  <button
+                    className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => void run(() => api.retry(t.target_id, null), `Đã cho đăng lại ${PLATFORM_NAME[t.platform]} ngay.`)}
+                  >
+                    Đăng lại ngay
+                  </button>
+                )}
+              </div>
+              {(t.status === "failed" || t.status === "needs_review") && (
+                <p className={`mt-1 rounded-lg p-2 ${t.status === "failed" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn"}`}>
+                  {t.error_message ?? (t.status === "failed" ? "Đăng lỗi, chưa rõ lý do." : "Không chắc bài đã lên hay chưa.")}
+                  {t.status === "needs_review" && " Kiểm tra trên nền tảng rồi xử lý ở khối Cần xử lý đầu màn này. Phần mềm không tự đăng lại để tránh trùng."}
+                </p>
               )}
             </li>
           ))}

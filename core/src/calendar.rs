@@ -105,6 +105,8 @@ pub struct CalTarget {
     pub platform: String,
     pub status: String,
     pub external_url: Option<String>,
+    /// Lý do lỗi gần nhất (bài lỗi hoặc cần kiểm tra), để người dùng biết cần làm gì.
+    pub error_message: Option<String>,
 }
 
 /// Một bài trên lịch: bài đã đặt lịch/đã đăng (có `targets`), hoặc bài nháp có giờ dự kiến.
@@ -138,7 +140,7 @@ pub fn range(conn: &Connection, from: &str, to: &str) -> Result<Vec<CalPost>> {
     let mut posts: BTreeMap<String, CalPost> = BTreeMap::new();
     {
         let mut st = conn.prepare(
-            "SELECT t.id, t.post_id, v.file_name, p.base_caption, t.platform, t.status, t.external_url,
+            "SELECT t.id, t.post_id, v.file_name, p.base_caption, t.platform, t.status, t.external_url, t.last_error_message,
                     CASE WHEN t.status = 'published' THEN COALESCE(t.published_at, t.scheduled_at) ELSE t.scheduled_at END AS at
              FROM post_targets t
              JOIN posts p ON p.id = t.post_id
@@ -153,11 +155,12 @@ pub fn range(conn: &Connection, from: &str, to: &str) -> Result<Vec<CalPost>> {
                     platform: r.get(4)?,
                     status: r.get(5)?,
                     external_url: r.get(6)?,
+                    error_message: r.get(7)?,
                 },
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
-                r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
             ))
         })?;
         for x in rows {
@@ -242,7 +245,8 @@ pub struct PostView {
 pub fn post(conn: &Connection, post_id: &str) -> Result<PostView> {
     let draft = compose::get(conn, post_id)?;
     let mut st = conn.prepare(
-        "SELECT id, platform, status, external_url, scheduled_at, privacy_status, publish_requested_at
+        "SELECT id, platform, status, external_url, scheduled_at, privacy_status, publish_requested_at,
+                last_error_message
          FROM post_targets WHERE post_id = ?1 AND status <> 'draft' ORDER BY platform",
     )?;
     let rows = st.query_map([post_id], |r| {
@@ -252,6 +256,7 @@ pub fn post(conn: &Connection, post_id: &str) -> Result<PostView> {
                 platform: r.get(1)?,
                 status: r.get(2)?,
                 external_url: r.get(3)?,
+                error_message: r.get(7)?,
             },
             r.get::<_, Option<String>>(4)?,
             r.get::<_, Option<String>>(5)?,

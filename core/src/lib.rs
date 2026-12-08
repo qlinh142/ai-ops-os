@@ -19,6 +19,7 @@ pub mod limits;
 pub mod platforms;
 pub mod queue;
 pub mod scheduler;
+pub mod sync_base;
 pub mod targets;
 pub mod update_file;
 pub mod update_guard;

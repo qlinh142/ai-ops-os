@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { PLATFORM_NAME, api, errorText, isoToLocalInput, localInputToIso, shortTime, type QueueItem } from "../lib/api";
+import { STATUS_BADGE } from "../lib/status";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; items: QueueItem[]; paused: boolean };
 
@@ -83,7 +84,7 @@ export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
       {items.length === 0 ? (
         <div className="mt-6 rounded-card border border-line bg-surface p-6 text-center">
           <p className="font-semibold">Chưa có bài nào được lên lịch.</p>
-          <p className="mt-1 text-mute">Dùng Tự xếp lịch ở tab Lịch tuần, hoặc mở Nội dung, sửa bài nháp rồi bấm “Lưu và lên lịch”.</p>
+          <p className="mt-1 text-mute">Dùng Tự xếp lịch ở tab Lịch tuần, hoặc mở Nội dung, sửa bài nháp rồi chọn Đăng ngay hoặc Đặt lịch.</p>
           <button className="mt-4 min-h-11 rounded-lg bg-brand px-5 font-semibold text-white" onClick={onOpenCompose}>
             Mở Nội dung
           </button>
@@ -100,7 +101,7 @@ export function QueueScreen({ onOpenCompose }: { onOpenCompose: () => void }) {
   );
 }
 
-type Act = (task: () => Promise<unknown>, ok: string) => Promise<void>;
+export type Act = (task: () => Promise<unknown>, ok: string) => Promise<void>;
 
 function Group({ title, items, act }: { title: string; items: QueueItem[]; act: Act }) {
   if (items.length === 0) return null;
@@ -118,21 +119,12 @@ function Group({ title, items, act }: { title: string; items: QueueItem[]; act: 
   );
 }
 
-function badge(i: QueueItem) {
-  if (i.missed) return <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn">Lỡ giờ</span>;
-  const map = {
-    draft: ["bg-line text-mute", "Nháp"],
-    scheduled: ["bg-brand-soft text-brand", "Chờ đăng"],
-    publishing: ["bg-brand-soft text-brand", "Đang đăng…"],
-    published: ["bg-ok-soft text-ok", "Đã đăng"],
-    failed: ["bg-bad-soft text-bad", "Lỗi, chưa đăng"],
-    needs_review: ["bg-warn-soft text-warn", "Cần kiểm tra"],
-  } as const;
-  const [cls, label] = map[i.status];
+export function badge(i: QueueItem) {
+  const [cls, label] = STATUS_BADGE[i.missed ? "missed" : i.status];
   return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
 }
 
-function Row({ item: i, act }: { item: QueueItem; act: Act }) {
+export function Row({ item: i, act }: { item: QueueItem; act: Act }) {
   const [mode, setMode] = useState<"none" | "time" | "url" | "cancel">("none");
   const [local, setLocal] = useState(isoToLocalInput(i.scheduled_at));
   const [url, setUrl] = useState("");

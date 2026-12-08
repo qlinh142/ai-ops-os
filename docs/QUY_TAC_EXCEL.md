@@ -14,8 +14,9 @@
 | Tình huống | Xử lý |
 | --- | --- |
 | Hai dòng cùng một video | Giữ dòng đầu, bỏ dòng sau, ghi vào báo cáo |
-| Nhập lại file, bài từ Excel còn là nháp | Cập nhật bài nháp theo file |
-| Nhập lại file, bài từ Excel đã lên lịch nhưng chưa đăng (từ 0.0.14) | Cập nhật theo file: rút lịch, lưu nội dung mới, đặt lại giờ cũ (hoặc giờ mới nếu cột Giờ đăng là giờ tương lai). Kiểm trước, nội dung mới lỗi hoặc nền tảng chưa kết nối thì giữ nguyên bài cũ và ghi lý do. Dưới 5 phút trước giờ đăng thì không đổi |
+| Nhập lại file, bài từ Excel còn là nháp | Từ 0.0.15: so từng trường với lần đồng bộ trước. Chỉ trường file đổi mà phần mềm chưa sửa mới lấy theo file |
+| Sửa trong phần mềm rồi nhập lại file (từ 0.0.15) | File không đổi trường đó: giữ bản phần mềm. File cũng đổi (khác): bài vào "Cần chọn phiên bản" ở màn Lịch, giữ bản phần mềm tới khi bạn chọn; lần nhập sau không tự đổi trường đó |
+| Nhập lại file, bài từ Excel đã lên lịch nhưng chưa đăng (từ 0.0.14) | Trường file đổi mà phần mềm chưa sửa (0.0.15) thì cập nhật theo file: rút lịch, lưu nội dung mới, đặt lại giờ cũ (hoặc giờ mới nếu cột Giờ đăng là giờ tương lai). Kiểm trước, nội dung mới lỗi hoặc nền tảng chưa kết nối thì giữ nguyên bài cũ và ghi lý do. Dưới 5 phút trước giờ đăng thì không đổi |
 | Cột Nền tảng để trống mà bài đã có (từ 0.0.14) | Giữ nền tảng đang chọn trong phần mềm |
 | Video đã đăng, đang đăng, cần xem lại, hoặc lên lịch từ bài soạn tay | Không tạo nháp mới, không sửa, báo "N bỏ qua vì video đã đăng hoặc đang đăng" |
 | Video đổi tên, chuyển thư mục, chép thêm bản, tải lại từ Drive | Coi là cùng nội dung nếu cùng dung lượng và thời lượng: bỏ qua khi nhập, chặn khi đặt lịch |

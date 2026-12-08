@@ -138,6 +138,11 @@ export function ReportView({ report, title = true }: { report: ImportReport; tit
         {summary(report)}
         {missing.length > 0 && <> {missing.length} dòng chưa có video trên máy.</>}
       </p>
+      {report.conflicts ? (
+        <p role="status" className="mt-1 rounded-lg bg-warn-soft p-2 text-warn">
+          {report.conflicts} bài cần chọn phiên bản: bạn đã sửa trong phần mềm và file cũng đổi. Bài đang giữ bản trong phần mềm. Chọn ở màn Lịch đăng bài, khối Cần xử lý.
+        </p>
+      ) : null}
       {issues > 0 && (
         <details className="mt-1">
           <summary className="cursor-pointer text-mute underline">Xem {issues} dòng cần kiểm tra</summary>

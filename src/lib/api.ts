@@ -27,7 +27,7 @@ export type DraftInput = { video_id: string; caption: string; youtube_title: str
 export type Draft = DraftInput & { id: string; video_file_name: string; source: "manual" | "excel"; updated_at: string; counts: Counts; issues: Issue[] };
 export type DraftCheck = { counts: Counts; issues: Issue[]; suggested_title: string | null };
 export type RowNote = { row: number; message: string };
-export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; already_posted?: number; rescheduled?: number; missing_videos: string[]; notes: RowNote[] };
+export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; already_posted?: number; rescheduled?: number; conflicts?: number; missing_videos: string[]; notes: RowNote[] };
 export type BulkReport = { updated: number; errors: string[] };
 export type ExcelSource = { path: string | null; last_report: ImportReport | null };
 export type DriveSyncReport = { synced_at: string; downloaded: string[]; download_errors: string[]; paused?: number | null; import: ImportReport };
@@ -42,12 +42,24 @@ export type DriveView = {
   custom_download_dir: boolean;
 };
 export type DriveProgress = { stage: "doc_sheet" | "doc_thu_muc" | "tai_video" | "cho_google"; file_name: string; index: number; total: number; bytes: number; size: number };
-export type CalTarget = { target_id: string; platform: Platform; status: TargetStatus; external_url: string | null };
+export type CalTarget = { target_id: string; platform: Platform; status: TargetStatus; external_url: string | null; error_message?: string | null };
 export type CalPost = { post_id: string; video_file_name: string; caption: string; at: string; draft: boolean; targets: CalTarget[] };
 export type CalSettings = { slots: string[]; youtube_privacy: Privacy };
 export type PlanItem = { post_id: string; video_file_name: string; caption: string; at: string | null; planned: boolean; problem: string | null };
 export type PostView = { draft: Draft; at: string | null; youtube_privacy: Privacy | null; content_editable: boolean; targets: CalTarget[] };
 export type ApplyReport = { scheduled: number; errors: string[] };
+/** P-066: trường bị sửa ở cả file và phần mềm, chờ chọn phiên bản. Nền tảng là mảng JSON, giờ là ISO UTC. */
+export type SyncField = "caption" | "youtube_title" | "platforms" | "planned_at";
+export type SyncConflict = {
+  post_id: string;
+  video_file_name: string;
+  field: SyncField;
+  field_label: string;
+  app_value: string | null;
+  file_value: string | null;
+  scheduled: boolean;
+  detected_at: string;
+};
 export type TargetStatus = "draft" | "scheduled" | "publishing" | "published" | "failed" | "needs_review";
 export type QueueItem = {
   target_id: string; post_id: string; video_file_name: string; platform: Platform; account_name: string;
@@ -135,6 +147,9 @@ export const api = {
     invoke<number>("calendar_edit_scheduled", { postId, input, at, youtubePrivacy }),
   calendarMovePost: (postId: string, at: string) => invoke<number>("calendar_move_post", { postId, at }),
   queue: () => invoke<QueueItem[]>("queue_list"),
+  syncConflicts: () => invoke<SyncConflict[]>("sync_conflicts"),
+  resolveConflict: (postId: string, field: SyncField, useFile: boolean) => invoke<null>("sync_conflict_resolve", { postId, field, useFile }),
+  resolveConflictAll: (field: SyncField, useFile: boolean) => invoke<{ done: number; failed: string[] }>("sync_conflict_resolve_all", { field, useFile }),
   history: (query: string, platform: Platform | null, offset: number) => invoke<HistoryPage>("history_list", { query, platform, offset }),
   schedule: (postId: string, at: string | null, youtubePrivacy: Privacy | null) => invoke<number>("queue_schedule", { postId, at, youtubePrivacy }),
   cancelPost: (postId: string) => invoke<number>("queue_cancel", { postId }),

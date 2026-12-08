@@ -5,7 +5,7 @@ import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type H
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; page: HistoryPage };
 
 /**
- * Lịch sử đăng bài: mọi bài đã đăng (và bài cần xem lại vì có thể đã lên mạng), mới nhất trước. Chỉ xem, tra cứu
+ * Lịch sử đăng bài: mọi bài đã đăng, mới nhất trước. Chỉ xem, tra cứu
  * khi nhập file Excel mới để biết video nào đã đăng, ở đâu, link nào.
  */
 export function HistoryScreen() {
@@ -117,22 +117,19 @@ function Row({ e }: { e: HistoryEntry }) {
     <li className="rounded-card border border-line bg-surface p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{prettyName(e.video_file_name)}</span>
-        <span className="rounded px-1.5 text-xs font-semibold bg-brand-soft text-brand">{PLATFORM_NAME[e.platform]}</span>
-        {e.status === "needs_review" && <span className="rounded-full bg-warn-soft px-2 text-xs font-semibold text-warn">Cần xem lại</span>}
+        <span className="rounded px-1.5 text-xs font-semibold bg-line text-ink">{PLATFORM_NAME[e.platform]}</span>
         <span className="ml-auto text-xs text-mute">
-          {e.at ? (e.status === "published" ? `Đăng ${shortTime(e.at)}` : `Hẹn ${shortTime(e.at)}`) : ""}
+          {e.at ? `Đăng ${shortTime(e.at)}` : ""}
           {" · "}
           {e.account_name}
         </span>
       </div>
       {e.title && e.platform === "youtube" && <p className="mt-1 font-semibold">{e.title}</p>}
       <p className="mt-1 line-clamp-2 whitespace-pre-line text-mute">{e.caption || "(không có caption)"}</p>
-      {e.external_url ? (
+      {e.external_url && (
         <a className="mt-1 inline-block font-semibold text-brand underline" href={e.external_url} target="_blank" rel="noreferrer">
           Xem bài trên {PLATFORM_NAME[e.platform]}
         </a>
-      ) : (
-        e.status === "needs_review" && <p className="mt-1 text-xs text-warn">Không chắc đã lên mạng chưa. Kiểm tra trên {PLATFORM_NAME[e.platform]} rồi xử lý ở tab Danh sách.</p>
       )}
     </li>
   );

@@ -24,6 +24,11 @@ Ràng buộc chính (giữ từ bản server):
 - `post_targets`: `UNIQUE(post_id, platform_account_id)`; `scheduled` phải có `scheduled_at`; YouTube khác `draft` phải có `privacy_status`; `published` phải có `external_post_id`; trigger kiểm `platform` khớp tài khoản.
 - `audit_log`: trigger `BEFORE UPDATE/DELETE` báo lỗi.
 
+## Đồng bộ an toàn (0008, 0.0.15, P-066)
+
+- `sync_base(post_id PK → posts, caption, youtube_title, platforms JSON, planned_at, updated_at)`: mốc đồng bộ, giá trị từng trường sau lần đồng bộ gần nhất. Bài tạo trước 0.0.15 không có dòng.
+- `sync_conflicts(post_id → posts, field ∈ caption|youtube_title|platforms|planned_at, file_value, detected_at)`, khóa (post_id, field): trường bị sửa ở cả file và phần mềm, chờ người dùng chọn. Logic ở `core/src/sync_base.rs`.
+
 ## Bước chuyển hợp lệ của `post_targets.status`
 
 Giữ nguyên bản server. Kiểm ở `core/src/targets.rs` bằng `UPDATE … WHERE id = ? AND status = ?` trong giao dịch `BEGIN IMMEDIATE` (đổi 0 dòng thì trả lỗi xung đột).

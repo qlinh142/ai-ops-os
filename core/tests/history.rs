@@ -1,11 +1,11 @@
-//! Lịch sử đăng bài: chỉ bài đã đăng hoặc cần xem lại, tìm theo tên/caption, lọc theo nền tảng.
+//! Lịch sử đăng bài: chỉ bài đã đăng (cần xem lại nằm ở Cần xử lý), tìm theo tên/caption, lọc theo nền tảng.
 mod common;
 
 use ai_ops_core::compat::Platform;
 use ai_ops_core::history;
 
 #[test]
-fn history_lists_published_and_review_only_with_search_and_filter() {
+fn history_lists_published_only_with_search_and_filter() {
     let conn = common::mem();
     let a = common::seed_target(&conn, "youtube", "published");
     let b = common::seed_target(&conn, "threads", "published");
@@ -24,9 +24,9 @@ fn history_lists_published_and_review_only_with_search_and_filter() {
     .unwrap();
 
     let all = history::list(&conn, "", None, 0).unwrap();
-    assert_eq!(all.total, 3);
+    assert_eq!(all.total, 2);
     let ids: Vec<_> = all.entries.iter().map(|e| e.target_id.clone()).collect();
-    assert!(ids.contains(&a) && ids.contains(&b) && ids.contains(&c));
+    assert!(ids.contains(&a) && ids.contains(&b) && !ids.contains(&c));
     assert!(
         all.entries.iter().position(|e| e.target_id == b)
             < all.entries.iter().position(|e| e.target_id == a),
@@ -48,6 +48,6 @@ fn history_lists_published_and_review_only_with_search_and_filter() {
     assert_eq!(history::list(&conn, "%", None, 0).unwrap().total, 1);
 
     let threads = history::list(&conn, "", Some(Platform::Threads), 0).unwrap();
-    assert_eq!(threads.total, 2);
+    assert_eq!(threads.total, 1);
     assert!(history::list(&conn, &"a".repeat(201), None, 0).is_err());
 }

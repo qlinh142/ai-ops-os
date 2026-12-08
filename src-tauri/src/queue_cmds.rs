@@ -279,3 +279,42 @@ pub fn history_list(
     let conn = lock(&state)?;
     Ok(ai_ops_core::history::list(&conn, &query, platform, offset)?)
 }
+
+/// Bài cần chọn phiên bản sau đồng bộ (P-066).
+#[tauri::command]
+pub async fn sync_conflicts(
+    state: State<'_, AppState>,
+) -> CmdResult<Vec<ai_ops_core::sync_base::Conflict>> {
+    require_unlocked(&state)?;
+    with_db(&state, |c| ai_ops_core::sync_base::list(c)).await
+}
+
+/// Chọn phiên bản cho một trường: `use_file` = lấy bản trong file, không thì giữ bản phần mềm.
+#[tauri::command]
+pub async fn sync_conflict_resolve(
+    state: State<'_, AppState>,
+    post_id: String,
+    field: ai_ops_core::sync_base::Field,
+    use_file: bool,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    with_db(&state, move |c| {
+        ai_ops_core::sync_base::resolve(c, &post_id, field, use_file, now())
+    })
+    .await
+}
+
+/// "Áp dụng cho tất cả": chỉ các xung đột cùng loại trường.
+#[tauri::command]
+pub async fn sync_conflict_resolve_all(
+    state: State<'_, AppState>,
+    field: ai_ops_core::sync_base::Field,
+    use_file: bool,
+) -> CmdResult<ai_ops_core::sync_base::ResolveAll> {
+    require_unlocked(&state)?;
+    with_db(&state, move |c| {
+        ai_ops_core::sync_base::resolve_all(c, field, use_file, now())
+    })
+    .await
+}
