@@ -14,7 +14,7 @@ type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "
 
 type Kind = "youtube" | "meta" | "instagram" | "threads";
 
-const IG_DIRECT_HINT = "Đăng nhập Instagram trên trang của Instagram. Cần tài khoản chuyên nghiệp (Business hoặc Creator), không cần Facebook Page.";
+const IG_DIRECT_HINT = "Đăng nhập trên trang của Meta rồi chọn tài khoản Instagram. Cần tài khoản chuyên nghiệp (Business hoặc Creator), không cần Facebook Page.";
 const IG_DIRECT_SWITCH = "Đổi tài khoản: đăng xuất Instagram trên trình duyệt trước, rồi bấm Đổi tài khoản. Bài đã lên lịch chưa đăng được chuyển sang tài khoản mới.";
 
 const HINT: Record<Platform, string> = {

@@ -35,6 +35,8 @@ jobs:
       # (META_APP_ID + META_LOGIN_CONFIG_ID: Facebook; INSTAGRAM_APP_ID: Instagram riêng; THREADS_APP_ID: Threads).
       CP_META_APP_ID: ${{ secrets.META_APP_ID }}
       CP_INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
+      # Instagram API with Unified Login (app Meta mới): mã cấu hình Facebook Login for Business cho Instagram.
+      CP_INSTAGRAM_CONFIG_ID: ${{ secrets.INSTAGRAM_CONFIG_ID }}
       CP_META_LOGIN_CONFIG_ID: ${{ secrets.META_LOGIN_CONFIG_ID }}
       CP_THREADS_APP_ID: ${{ secrets.THREADS_APP_ID }}
       CP_EXCHANGE_URL: ${{ secrets.EXCHANGE_URL }}
@@ -77,12 +79,12 @@ jobs:
           export CP_UPDATE_PUBKEY="$(printf '%s' "$CP_UPDATE_PUBKEY" | tr -d '\r\n ')"
           export CP_GOOGLE_CLIENT_ID="$(printf '%s' "$CP_GOOGLE_CLIENT_ID" | tr -d '\r\n ')"
           export CP_GOOGLE_CLIENT_SECRET="$(printf '%s' "$CP_GOOGLE_CLIENT_SECRET" | tr -d '\r\n ')"
-          for v in CP_META_APP_ID CP_META_LOGIN_CONFIG_ID CP_INSTAGRAM_APP_ID CP_THREADS_APP_ID CP_EXCHANGE_URL; do
+          for v in CP_META_APP_ID CP_META_LOGIN_CONFIG_ID CP_INSTAGRAM_APP_ID CP_INSTAGRAM_CONFIG_ID CP_THREADS_APP_ID CP_EXCHANGE_URL; do
             export "$v=$(printf '%s' "${!v}" | tr -d '\r\n ')"
           done
           [ -n "$CP_EXCHANGE_URL" ] || echo "::warning::Chưa có EXCHANGE_URL: bản này chưa kết nối được Facebook/Instagram/Threads."
           [ -n "$CP_META_APP_ID" ] || echo "::notice::Chưa có META_APP_ID: nút Kết nối Facebook tắt."
-          [ -n "$CP_INSTAGRAM_APP_ID" ] || echo "::notice::Chưa có INSTAGRAM_APP_ID: Instagram chỉ kết nối được qua Facebook."
+          [ -n "$CP_INSTAGRAM_APP_ID$CP_INSTAGRAM_CONFIG_ID" ] || echo "::notice::Chưa có INSTAGRAM_APP_ID hay INSTAGRAM_CONFIG_ID: Instagram chỉ kết nối được qua Facebook."
           [ -n "$CP_THREADS_APP_ID" ] || echo "::notice::Chưa có THREADS_APP_ID: nút Kết nối Threads tắt."
           npx tauri build --bundles nsis
       - if: steps.need.outputs.go == 'true'

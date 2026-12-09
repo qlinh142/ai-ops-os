@@ -27,6 +27,9 @@ pub struct MetaApp {
     pub app_id: Option<String>,
     pub login_config_id: Option<String>,
     pub instagram_app_id: Option<String>,
+    /// Cấu hình Facebook Login for Business của "Instagram API with Unified Login" (app Meta mới từ 10/2026
+    /// không còn Instagram Login). Dùng chung mã app Meta và đường chuyển về `/meta`.
+    pub instagram_config_id: Option<String>,
     pub threads_app_id: Option<String>,
     pub exchange_url: String,
 }
@@ -36,9 +39,13 @@ impl MetaApp {
     pub fn facebook_ready(&self) -> bool {
         self.app_id.is_some() && self.login_config_id.is_some()
     }
-    /// Instagram kết nối riêng được (Instagram Login).
+    /// Instagram kết nối riêng được (Instagram Login hoặc Unified Login), không cần Page.
     pub fn instagram_ready(&self) -> bool {
-        self.instagram_app_id.is_some()
+        self.instagram_app_id.is_some() || self.unified_ready()
+    }
+    /// Instagram qua Unified Login (cần mã app Meta và mã cấu hình Instagram).
+    pub fn unified_ready(&self) -> bool {
+        self.app_id.is_some() && self.instagram_config_id.is_some()
     }
     pub fn threads_ready(&self) -> bool {
         self.threads_app_id.is_some()
@@ -99,6 +106,21 @@ pub fn facebook_auth_url(app: &MetaApp, p: &Pending) -> String {
         enc(&p.state)
     )
 }
+
+/// Trang đăng nhập Instagram API with Unified Login: cùng hộp thoại Facebook Login for Business nhưng cấu hình
+/// riêng cho Instagram (token người dùng hệ thống, tài sản là tài khoản Instagram). Mã về `/meta` như Facebook.
+pub fn unified_auth_url(app: &MetaApp, p: &Pending) -> String {
+    format!(
+        "https://www.facebook.com/{GRAPH_VERSION}/dialog/oauth?client_id={}&redirect_uri={}&config_id={}&response_type=code&override_default_response_type=true&state={}",
+        enc(app.app_id.as_deref().unwrap_or_default()),
+        enc(&app.meta_redirect()),
+        enc(app.instagram_config_id.as_deref().unwrap_or_default()),
+        enc(&p.state)
+    )
+}
+
+/// Quyền đặt trong cấu hình Unified Login (để ghi vào tài khoản đã kết nối).
+pub const UNIFIED_SCOPES: &str = "instagram_basic,instagram_content_publish";
 
 pub const THREADS_SCOPES: &str = "threads_basic,threads_content_publish";
 
@@ -289,9 +311,14 @@ mod tests {
             app_id: Some("123".into()),
             login_config_id: Some("456".into()),
             instagram_app_id: Some("321".into()),
+            instagram_config_id: Some("654".into()),
             threads_app_id: Some("789".into()),
             exchange_url: "https://asia-southeast1-x.cloudfunctions.net/doima/".into(),
         };
+        let un = unified_auth_url(&app, &p);
+        assert!(un.starts_with("https://www.facebook.com/v27.0/dialog/oauth?client_id=123&"));
+        assert!(un.contains("config_id=654"));
+        assert!(un.contains("%2Fdoima%2Fmeta"));
         let u = facebook_auth_url(&app, &p);
         assert!(u.contains("config_id=456"));
         assert!(u.contains(
@@ -312,6 +339,20 @@ mod tests {
             ..Default::default()
         };
         assert!(only_ig.instagram_ready() && !only_ig.facebook_ready() && !only_ig.threads_ready());
+        // Unified Login: cần cả mã app Meta và mã cấu hình Instagram; không có cấu hình Facebook vẫn được.
+        let unified = MetaApp {
+            app_id: Some("123".into()),
+            instagram_config_id: Some("654".into()),
+            exchange_url: "https://x".into(),
+            ..Default::default()
+        };
+        assert!(unified.unified_ready() && unified.instagram_ready() && !unified.facebook_ready());
+        let half = MetaApp {
+            instagram_config_id: Some("654".into()),
+            exchange_url: "https://x".into(),
+            ..Default::default()
+        };
+        assert!(!half.instagram_ready());
         assert!(!format!(
             "{:?}",
             Delivered::Meta {
