@@ -1,4 +1,4 @@
-# Hướng dẫn: kết nối Instagram, Threads và Facebook (bản 0.0.11)
+# Hướng dẫn: kết nối Instagram, Threads và Facebook (bản 0.0.23)
 
 Bạn làm việc này một lần, mất khoảng 45 phút. Cả ba mạng dùng chung **một Meta App**. Instagram và Threads **không cần fanpage**, và mỗi mạng có thể dùng một tài khoản (email) khác nhau.
 
@@ -36,7 +36,18 @@ Bạn có thể làm Instagram và Threads trước, rồi thêm Facebook sau: �
 
 Ghi các mã vào một ghi chú trên máy. **App Secret thì không ghi lại**: để nguyên trên trang, đến bước D mới mở ra chép.
 
-**Instagram**
+**Instagram, app Meta tạo từ cuối 10/2026 (Unified login)**
+
+App mới không còn mục "API setup with Instagram login". Instagram dùng **API setup with Unified login**: cần Business Portfolio, **không** cần gắn Instagram với Page.
+- U1. Tạo Business Portfolio ở [business.facebook.com](https://business.facebook.com/overview) (điện thoại được: bật "Trang web cho máy tính"). Không cần xác minh doanh nghiệp.
+- U2. Trong app: **Trường hợp sử dụng → Quản lý nhắn tin và nội dung trên Instagram → Tùy chỉnh → API setup with Unified login**, bấm **+ Trang quản lý tài sản doanh nghiệp**, chọn portfolio ở U1.
+- U3. Tạo configuration cho Instagram: Access token **System-user access token**, hết hạn **Never**; tài sản **Instagram accounts**; quyền `instagram_basic`, `instagram_content_publish`. Ghi lại **Configuration ID** (dùng ở bước F, tên `INSTAGRAM_CONFIG_ID`).
+- U4. Ghi **App ID** ở **App settings → Basic** (cũng là `META_APP_ID`); App Secret dùng ở bước D (ô `META_APP_SECRET`). Ở bước D bấm Enter bỏ trống INSTAGRAM_APP_ID.
+- U5. Đường chuyển về dùng chung với Facebook: `<địa chỉ hàm>/meta` (bước E.3).
+
+Bỏ qua mục 1 đến 3 dưới đây nếu làm theo Unified login.
+
+**Instagram, app Meta cũ (Instagram login)**
 1. Menu trái: **Instagram → API setup with Instagram login**.
 2. Mục **1. Generate access tokens → Add account**: đăng nhập tài khoản Instagram sẽ đăng bài. Bước này mời tài khoản đó làm **Instagram Tester**. Mở Instagram trên web: **Cài đặt → Ứng dụng và trang web → Lời mời tester**, rồi bấm **Chấp nhận**.
 3. Mục **3. Set up Instagram business login → Business login settings**: ghi lại **Instagram App ID**. Ô **Instagram app secret** dùng ở bước D.
@@ -85,7 +96,8 @@ Vào [Actions secrets](https://github.com/qlinh142/ai-ops-os/settings/secrets/ac
 | Tên | Giá trị | Khi nào |
 | --- | --- | --- |
 | `EXCHANGE_URL` | Địa chỉ hàm (D.4), không có `/` ở cuối | Bắt buộc |
-| `INSTAGRAM_APP_ID` | Instagram App ID (C.3) | Instagram |
+| `INSTAGRAM_APP_ID` | Instagram App ID (C.3) | Instagram, app cũ |
+| `INSTAGRAM_CONFIG_ID` | Configuration ID của Unified login (C.U3), cần cả `META_APP_ID` | Instagram, app mới |
 | `THREADS_APP_ID` | Threads App ID (C.4) | Threads |
 | `META_APP_ID` | App ID (C.6) | Facebook |
 | `META_LOGIN_CONFIG_ID` | Configuration ID (C.7) | Facebook |
@@ -95,7 +107,7 @@ Các giá trị này không phải bí mật. App Secret thì có, nhưng nó đ
 ## G. Kết nối trong phần mềm
 
 1. Cập nhật lên bản mới: tải file `_cap-nhat.zip` vào thư mục Tải về, rồi vào **Cài đặt → Cập nhật**.
-2. **Tài khoản → Kết nối Instagram**: đăng nhập Instagram chuyên nghiệp, bấm **Cho phép**.
+2. **Tài khoản → Kết nối Instagram**: đăng nhập Instagram chuyên nghiệp, bấm **Cho phép**. Với Unified login, trang đăng nhập là của Facebook/Meta: chọn portfolio, tích tài khoản Instagram, rồi bấm **Lưu/Tiếp tục**.
 3. **Tài khoản → Kết nối Threads**: đăng nhập Threads, bấm **Cho phép**.
 4. **Tài khoản → Kết nối Facebook**: đăng nhập Facebook, rồi chọn Page.
 5. Đăng thử mỗi mạng một bài.

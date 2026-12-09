@@ -815,6 +815,35 @@ fn parse_ig_me(v: &serde_json::Value) -> (String, String) {
     (id, s(o, "username"))
 }
 
+/// Tài khoản Instagram mà người dùng cấp cho app khi đăng nhập Unified Login (mã tài khoản, tên người dùng).
+/// Token là token người dùng hệ thống, gọi graph.facebook.com như token Page.
+pub fn assigned_instagram_accounts(token: &str) -> Result<Vec<(String, String)>, PublishError> {
+    let v = get(
+        &agent(None),
+        &format!("{GRAPH}/{GRAPH_VERSION}/me/assigned_instagram_accounts?fields=id,username&limit=100"),
+        token,
+    )
+    .map_err(before)?;
+    Ok(parse_assigned(&v))
+}
+
+fn parse_assigned(v: &serde_json::Value) -> Vec<(String, String)> {
+    v["data"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|o| {
+                    let id = o["id"]
+                        .as_str()
+                        .map(String::from)
+                        .or_else(|| o["id"].as_i64().map(|n| n.to_string()))?;
+                    Some((id, s(o, "username")))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Tên hiển thị của hồ sơ Threads.
 pub fn threads_me(token: &str) -> Result<(String, String), PublishError> {
     let v = get(
@@ -860,6 +889,16 @@ mod tests {
         assert!(!serde_json::to_string(&t)
             .unwrap()
             .contains("instagram_login"));
+    }
+
+    #[test]
+    fn assigned_accounts_parse() {
+        let v = serde_json::json!({"data":[{"id":"1784","username":"shop"},{"id":17_850_i64,"username":"b"},{"username":"thieu_id"}]});
+        assert_eq!(
+            parse_assigned(&v),
+            vec![("1784".into(), "shop".into()), ("17850".into(), "b".into())]
+        );
+        assert!(parse_assigned(&serde_json::json!({})).is_empty());
     }
 
     #[test]

@@ -37,6 +37,7 @@ pub fn meta_app() -> Option<MetaApp> {
         app_id: get(option_env!("CP_META_APP_ID")),
         login_config_id: get(option_env!("CP_META_LOGIN_CONFIG_ID")),
         instagram_app_id: get(option_env!("CP_INSTAGRAM_APP_ID")),
+        instagram_config_id: get(option_env!("CP_INSTAGRAM_CONFIG_ID")),
         threads_app_id: get(option_env!("CP_THREADS_APP_ID")),
         exchange_url,
     })
@@ -310,6 +311,8 @@ pub fn connect_youtube(
 enum MetaLogin {
     Facebook,
     Instagram,
+    /// Instagram API with Unified Login (app Meta mới).
+    Unified,
     Threads,
 }
 
@@ -320,7 +323,8 @@ fn meta_round_trip(which: MetaLogin) -> Result<Delivered, String> {
     let app = meta_app().ok_or(not_ready)?;
     let ready = match which {
         MetaLogin::Facebook => app.facebook_ready(),
-        MetaLogin::Instagram => app.instagram_ready(),
+        MetaLogin::Instagram => app.instagram_app_id.is_some(),
+        MetaLogin::Unified => app.unified_ready(),
         MetaLogin::Threads => app.threads_ready(),
     };
     if !ready {
@@ -331,6 +335,7 @@ fn meta_round_trip(which: MetaLogin) -> Result<Delivered, String> {
     let url = match which {
         MetaLogin::Facebook => meta_login::facebook_auth_url(&app, &pending),
         MetaLogin::Instagram => meta_login::instagram_auth_url(&app, &pending),
+        MetaLogin::Unified => meta_login::unified_auth_url(&app, &pending),
         MetaLogin::Threads => meta_login::threads_auth_url(&app, &pending),
     };
     let delivered = wait_callback(listener, "/cb", &url, |q| match query_param(q, "d") {
@@ -459,6 +464,10 @@ pub fn connect_instagram(
     db: &Mutex<Connection>,
     store: &dyn SecretStore,
 ) -> Result<accounts::Account, String> {
+    // App Meta mới (từ 10/2026) không còn Instagram Login: có mã cấu hình Unified Login thì dùng nó trước.
+    if meta_app().is_some_and(|m| m.unified_ready()) {
+        return connect_instagram_unified(db, store);
+    }
     match meta_round_trip(MetaLogin::Instagram)? {
         Delivered::Instagram {
             token, expires_in, ..
@@ -492,6 +501,53 @@ pub fn connect_instagram(
                     secret_json: &json,
                     scopes: &scopes,
                     expires_at: Some(&ai_ops_core::clock::to_iso(exp)),
+                },
+            )
+        }
+        _ => Err("Kết quả đăng nhập không đúng loại.".into()),
+    }
+}
+
+/// Instagram qua Unified Login: token người dùng hệ thống (không hết hạn), đăng qua graph.facebook.com như
+/// Instagram gắn Page. Người dùng chọn tài khoản Instagram ngay trong hộp thoại của Meta; lấy tài khoản đầu tiên.
+fn connect_instagram_unified(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+) -> Result<accounts::Account, String> {
+    match meta_round_trip(MetaLogin::Unified)? {
+        Delivered::Meta { user_token, .. } => {
+            let found = meta::assigned_instagram_accounts(&user_token).map_err(|e| e.message)?;
+            let Some((id, username)) = found.into_iter().next() else {
+                return Err(
+                    "Meta không cấp tài khoản Instagram nào. Kết nối lại và tích chọn tài khoản Instagram ở bước chọn tài sản; tài khoản cần là tài khoản chuyên nghiệp."
+                        .into(),
+                );
+            };
+            let json = serde_json::to_string(&StoredToken {
+                token: user_token,
+                expires_at: None,
+                instagram_login: false,
+            })
+            .map_err(|e| e.to_string())?;
+            let scopes: Vec<String> = meta_login::UNIFIED_SCOPES
+                .split(',')
+                .map(String::from)
+                .collect();
+            let name = if username.is_empty() {
+                "Instagram".to_string()
+            } else {
+                format!("@{username}")
+            };
+            save_account(
+                db,
+                store,
+                NewAccount {
+                    platform: Platform::Instagram,
+                    external_id: &id,
+                    name: &name,
+                    secret_json: &json,
+                    scopes: &scopes,
+                    expires_at: None,
                 },
             )
         }

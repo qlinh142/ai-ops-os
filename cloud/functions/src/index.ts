@@ -1,6 +1,7 @@
 /**
  * Hàm đổi mã của Content Publisher (ADR-B-08). Bốn đường:
- *  GET  /meta            Facebook Login for Business trả mã về đây → token người dùng dài hạn.
+ *  GET  /meta            Facebook Login for Business trả mã về đây → token người dùng dài hạn. Instagram API with
+ *                        Unified Login dùng chung đường này (cấu hình riêng) → token người dùng hệ thống.
  *  GET  /instagram       Instagram Login (không cần Page) trả mã về đây → token Instagram dài hạn (60 ngày).
  *  GET  /threads         Threads Login trả mã về đây → token Threads dài hạn (60 ngày).
  *  POST /threads-upload  Cấp địa chỉ ký tạm để tải video lên kho cloud, vì Threads và Instagram Login chỉ nhận
@@ -59,6 +60,8 @@ async function metaExchange(code: string, redirectUri: string): Promise<Delivery
   const short = await json(
     `${GRAPH}/oauth/access_token?${new URLSearchParams({ client_id: id, client_secret: secret, redirect_uri: redirectUri, code })}`,
   );
+  // Instagram API with Unified Login (cấu hình "System-user access token, hết hạn Never") trả thẳng token
+  // người dùng hệ thống không hết hạn; Meta có thể từ chối đổi token này sang dài hạn. Khi đó dùng token vừa nhận.
   const long = await json(
     `${GRAPH}/oauth/access_token?${new URLSearchParams({
       grant_type: "fb_exchange_token",
@@ -66,7 +69,7 @@ async function metaExchange(code: string, redirectUri: string): Promise<Delivery
       client_secret: secret,
       fb_exchange_token: String(short.access_token),
     })}`,
-  );
+  ).catch(() => short);
   return { kind: "meta", user_token: String(long.access_token) };
 }
 
