@@ -820,7 +820,9 @@ fn parse_ig_me(v: &serde_json::Value) -> (String, String) {
 pub fn assigned_instagram_accounts(token: &str) -> Result<Vec<(String, String)>, PublishError> {
     let v = get(
         &agent(None),
-        &format!("{GRAPH}/{GRAPH_VERSION}/me/assigned_instagram_accounts?fields=id,username&limit=100"),
+        &format!(
+            "{GRAPH}/{GRAPH_VERSION}/me/assigned_instagram_accounts?fields=id,username&limit=100"
+        ),
         token,
     )
     .map_err(before)?;
