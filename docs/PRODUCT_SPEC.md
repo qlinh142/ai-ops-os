@@ -1,6 +1,6 @@
 # Product Spec — AI Ops OS · V1 Content Publisher
 
-Cập nhật: 08/12/2026 21:00 (giờ Việt Nam) · **Giai đoạn: v0.0 nội bộ, 0.0.15 phát hành 08/12**
+Cập nhật: 10/12/2026 12:30 (giờ Việt Nam) · **Giai đoạn: v0.0 nội bộ, 0.0.31 phát hành 10/12 — chủ dự án tạm chấp nhận (10/12)**
 
 File này lưu tiến độ chốt tính năng. Quy ước:
 
@@ -20,6 +20,18 @@ Lộ trình: **V1** Content Publisher → **V2** Marketing Automation → **V3**
 ---
 
 Sơ đồ luồng hoạt động (bản 0.0.13): [`so-do/luong-hoat-dong.png`](so-do/luong-hoat-dong.png), nguồn HTML cạnh đó.
+
+## 1a. Trạng thái 10/12/2026: v0.0 tạm chấp nhận ở 0.0.31
+
+Chủ dự án xác nhận phần mềm "tạm thời OK" (10/12/2026). Đăng thật thành công trên **Facebook Page, YouTube, Threads**; Instagram có bản sửa 0.0.26 (tải qua kho tạm), chờ một lần đăng thật; chuỗi bình luận Threads (0.0.27) chờ một lần đăng thật sau khi kết nối lại Threads.
+
+Tài liệu đi kèm:
+- [`LUONG_TINH_NANG.md`](LUONG_TINH_NANG.md): mô tả các luồng tính năng đang chạy.
+- [`huong-dan-ket-noi-meta.md`](huong-dan-ket-noi-meta.md): thiết lập một lần cho chủ phần mềm (Meta App, Business Portfolio, Firebase, Google Cloud, GitHub secrets).
+- [`huong-dan-nguoi-dung-ket-noi.md`](huong-dan-nguoi-dung-ket-noi.md): từng người dùng tự kết nối tài khoản mạng xã hội của mình.
+- [`SU_CO_KET_NOI_MXH.md`](SU_CO_KET_NOI_MXH.md): nhật ký sự cố khi kết nối và đăng, nguyên nhân, cách xử lý.
+
+Còn lại của v0.0 (chưa làm): bước D9 nghiệm thu chính thức; lọc và lịch sử lần thử ở Hàng đợi; tiếp tục phiên tải lên dở; giới hạn riêng từng nền tảng; ảnh thu nhỏ video.
 
 ## 1b. Lộ trình phát hành (đã chốt 06/12/2026)
 
@@ -88,7 +100,7 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | P-035 | **Cài đặt đăng bài** chỉnh được: số bài tối đa mỗi ngày từng nền tảng (không vượt giới hạn API), khoảng cách tối thiểu giữa 2 bài, khung giờ đăng, nền tảng mặc định, chế độ YouTube mặc định | Một phần, code 0.0.10 (08/12): khung giờ đăng mỗi ngày (số khung = số bài tối đa/ngày, tối đa 12) và chế độ YouTube mặc định. Chưa có: nền tảng mặc định (0.0.15, P1: mặc định = các nền tảng đang kết nối), giới hạn riêng từng nền tảng và khoảng cách tối thiểu (làm sau nếu thực tế cần) | Đề xuất mặc định an toàn thấp hơn nhiều so với giới hạn API | 06/12 |
 | P-036 | **Hai cách lên lịch: Thủ công và Có hỗ trợ (bán tự động)** | Đã chốt 08/12 (thay bản 06/12, lịch sử ở mục 4) · code 0.0.10–0.0.13: màn **Lịch** (1/2/4 tuần, mỗi ngày một ô, bài xếp theo giờ, thẻ gọn có nút ✎ sửa, kéo sang ngày khác giữ giờ; + Thêm mở danh sách nội dung: tìm, Sửa chi tiết, Đặt giờ, Đăng ngay) và **Tự xếp lịch** (tick từng bài, xem trước rồi đặt lịch; bài có Giờ đăng trong Excel giữ giờ, bài khác lấp ô trống) | **Thủ công:** người dùng tự chọn bài và thời gian (hoặc Đăng ngay). **Có hỗ trợ:** phần mềm đề xuất lịch → người dùng xem trước → xác nhận → bộ đăng tự thực hiện. Không có chế độ Tự động với nút Chạy/Dừng; Tạm dừng toàn bộ bộ đăng là đủ | 08/12 |
 | P-037 | **Bài lỡ giờ khi máy tắt** | Đã chốt (06/12) · code cách (1) ở 0.0.4: trễ hơn 15 phút không tự đăng, bài vào mục cần xử lý để chọn giờ mới hoặc hủy. 0.0.15 (P0): xử lý hàng loạt bài lỡ giờ ở khối Cần xử lý (Đăng tất cả ngay / Xếp lại lịch). Cách (2) dồn lịch tự động để P2 | Trễ dưới 15 phút: đăng luôn. Trễ hơn: theo cài đặt, chọn 1 trong 2 cách. **(1) Chuyển sang thủ công:** bài vào danh sách chờ, người dùng tự chọn giờ đăng. **(2) Dồn lịch:** bài lỡ được xếp lần lượt vào các ô giờ tiếp theo theo cài đặt đăng (P-035), các bài đã lên lịch phía sau lùi lại để giữ đúng thứ tự. Đề xuất mặc định (1). Facebook/YouTube có thể giao lịch cho nền tảng nên ít bị lỡ (ADR-B-07) | 06/12 |
-| P-040 | Kết nối 1 Page, 1 Instagram, 1 Threads, 1 kênh YouTube | Đã chốt · code xong (0.0.4–0.0.12). **Threads chạy thật từ 0.0.12 (08/12)**: hàm đổi mã trên Firebase (asia-southeast1), video qua kho tạm US và xóa ngay khi Threads nhận xong. **Instagram**: Instagram Login (0.0.11) không còn mở cho app mới; Meta chỉ cho "API setup with Unified login" (cần app gắn hồ sơ doanh nghiệp, không cần Page) hoặc qua Facebook Login (cần Page). Chọn Unified login, đang chờ gắn hồ sơ doanh nghiệp. **Facebook**: chờ cấu hình đăng nhập (login config) | Meta App và Google Cloud Project thuộc chủ dự án | 06/12 |
+| P-040 | Kết nối 1 Page, 1 Instagram, 1 Threads, 1 kênh YouTube | Đã chốt · **chạy thật 10/12**: Facebook (0.0.25), YouTube, Threads (0.0.12); Instagram Unified login kết nối được, đăng qua kho tạm từ 0.0.26 (chờ đăng thật). Hướng dẫn: `huong-dan-ket-noi-meta.md`, `huong-dan-nguoi-dung-ket-noi.md`; sự cố: `SU_CO_KET_NOI_MXH.md`. Ghi chú cũ: code xong (0.0.4–0.0.12). **Threads chạy thật từ 0.0.12 (08/12)**: hàm đổi mã trên Firebase (asia-southeast1), video qua kho tạm US và xóa ngay khi Threads nhận xong. **Instagram**: Instagram Login (0.0.11) không còn mở cho app mới; Meta chỉ cho "API setup with Unified login" (cần app gắn hồ sơ doanh nghiệp, không cần Page) hoặc qua Facebook Login (cần Page). Chọn Unified login, đang chờ gắn hồ sơ doanh nghiệp. **Facebook**: chờ cấu hình đăng nhập (login config) | Meta App và Google Cloud Project thuộc chủ dự án | 06/12 |
 | P-044 | YouTube: chọn public / unlisted / private | Code xong 0.0.4 (mặc định trong Cài đặt lịch, chọn lại khi đặt từng bài) | Không cần audit từ 02/11/2026. Tùy chọn khác (dành cho trẻ em, danh mục…) đề xuất ở 0.0.15 | 06/12 |
 | P-050 | Theo dõi trạng thái và link bài từng nền tảng | Code xong 0.0.4 (Danh sách: chờ, đang đăng, cần xử lý, đã đăng 7 ngày). 0.0.13: tab **Lịch sử đăng** (mọi bài đã đăng và cần xem lại, mới nhất trước, link xem bài, tìm theo tên/caption/tiêu đề/link, lọc và đếm theo nền tảng) | Dùng để tra video nào đã đăng khi nhập file Excel mới | 08/12 |
 | P-052 | Cài webapp như app trên desktop từ Chrome/Edge | Thay bằng phần mềm PC (P-060) | Có thể thay bằng phần mềm PC (P-060) | 06/12 |
@@ -148,6 +160,11 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | 08/12/2026 | Đề xuất 0.0.14: tùy chọn đăng theo nền tảng làm mặc định trong Cài đặt (YouTube: dành cho trẻ em, danh mục, báo người đăng ký, khai báo nội dung AI; Instagram: hiện trên lưới; Threads: ai được trả lời). Hiện đặt cứng: YouTube không dành cho trẻ em, danh mục 22; Instagram share_to_feed | Thread |
 | 08/12/2026 | Định vị V1 bán tự động; bỏ chế độ Tự động có nút Chạy/Dừng (P-036). Thêm mục 1d: nguyên tắc vận hành, thuật ngữ, 5 luật bất biến, 3 luồng chuẩn. "Lỡ giờ" giữ là trạng thái giao diện, không thành trạng thái lưu. Thứ tự 0.0.15: P0 đồng bộ an toàn (P-066), màn điều hành + xử lý hàng loạt bài lỡ giờ (P-067, P-037); P1 nền tảng mặc định, sức chứa lịch, xem thay đổi sau đồng bộ; P2 tùy chọn riêng từng nền tảng, dồn lịch tự động | Thread (góp ý GPT + chủ dự án chốt) |
 | 08/12/2026 | P-036 bản 06/12 (đã thay): "Tự động: chỉnh cài đặt rồi bấm Chạy; phần mềm lấy video có caption từ Excel, xếp lịch và tự đăng; Tạm dừng (giữ hàng đợi) và Dừng (kết thúc lượt, bài chưa đăng về danh sách chờ)". Thay bằng Có hỗ trợ (mục 1d). P-001 thay bằng P-063/P-064. P-012 sửa: cloud chỉ để có link công khai, không giúp đăng khi máy tắt. P-066 thêm: trường đang xung đột không bị đồng bộ sau tự đổi; "áp dụng cho tất cả" chỉ cùng loại trường. P-067 thêm thứ tự ưu tiên hiển thị. Thêm P-068 (góp ý giao diện) | Thread |
+| 09/12/2026 | 0.0.23–0.0.24: Instagram qua Unified login (system-user token, không hết hạn), Facebook Login for Business (config "Post Fanpage"). Business Portfolio do tài khoản B tạo; vai trò app gán qua Business Suite | Thread |
+| 10/12/2026 | 0.0.25: sửa đăng Facebook (Content-Length, đọc `debug_info`), nút Xem bài mở trình duyệt. 0.0.26: Instagram tải qua kho tạm (`video_url`) | Thẻ quyết định |
+| 10/12/2026 | Threads caption dài: chủ dự án chốt hashtag luôn ở bài chính, phần nội dung dư đăng thành bình luận (0.0.27); chân bài sau hashtag (cảnh báo rượu bia) giữ ở bài chính (0.0.28) | Thread |
+| 10/12/2026 | 0.0.29–0.0.30: mỗi video một mã V-0001, bấm video mở bài, lưu nháp về danh sách, nút Quay lại to; bỏ thư mục, gộp video trùng, thư mục lồng không đếm hai lần. 0.0.31: hủy lịch ngay trên bảng Lịch đăng | Thẻ quyết định |
+| 10/12/2026 | Chủ dự án tạm chấp nhận phần mềm ở 0.0.31; lưu luồng tính năng, hướng dẫn kết nối (chủ phần mềm, người dùng) và nhật ký sự cố | Thread |
 
 ---
 
@@ -157,8 +174,8 @@ Lộ trình bảo mật theo số người dùng và 4 mức báo động đã c
 | --- | --- |
 | Tài liệu V1 (kiến trúc, schema, quyết định, kế hoạch, test) | Xong, cập nhật theo các quyết định trên |
 | Tài liệu kỹ thuật cho mô hình B | Xong 06/12: ARCHITECTURE, DECISIONS (ADR-B-01…09), DATABASE_SCHEMA (SQLite), FEATURES (D-100…108), IMPLEMENTATION_PLAN (D0–D9), TEST-PLAN, CLAUDE.md. Bản server lưu ở `future/v1-server/` |
-| Code phần mềm PC | Đang chờ duyệt demo **0.0.21** (Lịch đăng: khung giờ, sức chứa, xem trước Dự kiến), **0.0.20** (thanh bên, màn Nội dung mới, UX_GUIDE) và **0.0.19** (08/12): video chuyển thư mục thì bài đi theo, chọn lại thư mục video, báo sớm khi mất file. 0.0.18: tải video Drive không trùng, Tạm dừng/Dừng hẳn, tự tải tiếp khi Google chặn (P-015). Trước đó 0.0.15: đồng bộ an toàn (P-066), khối điều hành (P-067), giao diện P0 (P-068); 0.0.16 Sửa bài; 0.0.17 Instagram giữ 5 hashtag. Tiếp theo **0.0.16**: phần P1 của P-068, nền tảng mặc định, sức chứa lịch, xem thay đổi sau đồng bộ. Có: kho video, khóa PIN/Windows Hello, sao lưu, tự cập nhật có chữ ký, soạn bài và kiểm luật, nhập Excel/Google Drive, hàng đợi và bộ đăng chạy nền, lịch tuần, Tự xếp lịch, chống đăng trùng, Lịch sử đăng. 135 test lõi Rust + 14 test giao diện; CI build bộ cài Windows mỗi lần merge |
+| Code phần mềm PC | **0.0.31** phát hành 10/12, chủ dự án tạm chấp nhận. Luồng tính năng: `LUONG_TINH_NANG.md` |
 | Repo GitHub `ai-ops-os` | Có (private), CI kiểm tra và workflow Phát hành tạo bộ cài + gói cập nhật |
-| Kết nối nền tảng | Threads chạy thật (0.0.12). YouTube code xong. Instagram chờ gắn hồ sơ doanh nghiệp (Unified login). Facebook chờ cấu hình đăng nhập |
+| Kết nối nền tảng | 10/12: Facebook, YouTube, Threads đăng thật thành công. Instagram kết nối được (Unified login), bản đăng qua kho tạm 0.0.26 chờ đăng thật. Threads chia caption dài thành bình luận (0.0.27–0.0.28) |
 | AI gợi ý metadata | Hoãn (P-021) |
 | Bản demo cho người thử | Xong 08/12 (P-065) |
