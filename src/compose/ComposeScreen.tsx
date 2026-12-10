@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type Draft, type DraftInput, type Platform, type Video } from "../lib/api";
 import { Editor } from "./Editor";
@@ -13,15 +13,42 @@ const EMPTY: DraftInput = { video_id: "", caption: "", youtube_title: null, plat
  * P-020 Soạn bài: chọn video, viết caption chung, chọn nền tảng, lưu nháp. Mọi luật nền tảng kiểm ở lõi
  * (lệnh compose_check); giao diện chỉ hiển thị bộ đếm và lỗi lõi trả về.
  */
-export function ComposeScreen({ onOpenLibrary, onSchedule }: { onOpenLibrary: () => void; onSchedule: (postIds: string[]) => void }) {
+/** Mở thẳng một bài khi bấm video ở Thư mục video: bài nháp có sẵn, hoặc bài mới cho video đó. */
+export type ComposeStart = { draftId: string } | { videoId: string };
+
+export function ComposeScreen({
+  onOpenLibrary,
+  onSchedule,
+  start,
+  onBackToVideos,
+}: {
+  onOpenLibrary: () => void;
+  onSchedule: (postIds: string[]) => void;
+  start?: ComposeStart | null;
+  onBackToVideos?: () => void;
+}) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [editing, setEditing] = useState<{ id: string | null; input: DraftInput } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Bài cần mở ngay khi tải xong (bấm video ở Thư mục video); dùng một lần.
+  const startRef = useRef(start ?? null);
 
   const reload = useCallback(
     () =>
       Promise.all([api.drafts(), api.videos("")]).then(
-        ([drafts, videos]) => setLoad({ kind: "ready", drafts, videos }),
+        ([drafts, videos]) => {
+          setLoad({ kind: "ready", drafts, videos });
+          const st = startRef.current;
+          if (!st) return;
+          startRef.current = null;
+          if ("draftId" in st) {
+            const d = drafts.find((x) => x.id === st.draftId);
+            if (d) setEditing({ id: d.id, input: { video_id: d.video_id, caption: d.caption, youtube_title: d.youtube_title, platforms: d.platforms, planned_at: d.planned_at } });
+            else setNotice("Không thấy bài nháp của video này, có thể đã được lên lịch.");
+          } else {
+            setEditing({ id: null, input: { ...EMPTY, video_id: st.videoId } });
+          }
+        },
         (e: unknown) => setLoad({ kind: "error", message: errorText(e) }),
       ),
     [],
@@ -76,10 +103,12 @@ export function ComposeScreen({ onOpenLibrary, onSchedule }: { onOpenLibrary: ()
           id={editing.id}
           initial={editing.input}
           videos={load.videos}
-          onSaved={(d, msg) => {
+          onSaved={(_d, msg) => {
+            // Lưu xong về danh sách (yêu cầu 10/12); mở từ Thư mục video thì về Thư mục video.
             setNotice(msg);
-            setEditing({ id: d.id, input: { video_id: d.video_id, caption: d.caption, youtube_title: d.youtube_title, platforms: d.platforms, planned_at: d.planned_at } });
+            setEditing(null);
             void reload();
+            if (start && onBackToVideos) onBackToVideos();
           }}
           onScheduled={(count) => {
             setNotice(`Đã lên lịch ${count} bài. Xem và theo dõi ở mục Lịch đăng bài.`);
@@ -94,6 +123,8 @@ export function ComposeScreen({ onOpenLibrary, onSchedule }: { onOpenLibrary: ()
           onClose={() => {
             setNotice(null);
             setEditing(null);
+            // Mở từ Thư mục video thì quay lại đúng chỗ đó.
+            if (start && onBackToVideos) onBackToVideos();
           }}
         />
       </section>

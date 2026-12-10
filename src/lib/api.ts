@@ -20,7 +20,12 @@ export type Video = {
   height: number | null;
   status: string;
   compat: Compat[];
+  /** Mã số ngắn, hiện là V-0012 (videoCode). */
+  code: number;
+  /** Bài mới nhất làm từ video này. */
+  post: { post_id: string; state: "draft" | "scheduled" | "published" | "problem"; published: number; total: number } | null;
 };
+export const videoCode = (code: number) => `V-${String(code).padStart(4, "0")}`;
 export type Issue = { platform: Platform | null; level: "error" | "warning"; message: string };
 export type Counts = { chars: number; hashtags: number; links: number };
 export type DraftInput = { video_id: string; caption: string; youtube_title: string | null; platforms: Platform[]; planned_at: string | null };

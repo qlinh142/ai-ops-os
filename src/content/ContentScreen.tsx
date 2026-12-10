@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-import { ComposeScreen } from "../compose/ComposeScreen";
+import { EditPostById } from "../calendar/CalendarScreen";
+import { ComposeScreen, type ComposeStart } from "../compose/ComposeScreen";
+import type { Video } from "../lib/api";
 import { LibraryScreen } from "../library/LibraryScreen";
 
 type Tab = "drafts" | "videos";
@@ -11,6 +13,27 @@ type Tab = "drafts" | "videos";
  */
 export function ContentScreen({ onSchedule }: { onSchedule: (postIds: string[]) => void }) {
   const [tab, setTab] = useState<Tab>("drafts");
+  // Bấm một video: bài nháp/bài mới mở ở tab Bài nháp; bài đã lên lịch hoặc đã đăng mở ngay tại đây.
+  const [start, setStart] = useState<ComposeStart | null>(null);
+  const [postId, setPostId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  function openVideo(v: Video) {
+    setNotice(null);
+    if (!v.post) {
+      setStart({ videoId: v.id });
+      setTab("drafts");
+    } else if (v.post.state === "draft") {
+      setStart({ draftId: v.post.post_id });
+      setTab("drafts");
+    } else {
+      setPostId(v.post.post_id);
+    }
+  }
+  const backToVideos = () => {
+    setStart(null);
+    setTab("videos");
+  };
   const tabs: { id: Tab; label: string }[] = [
     { id: "drafts", label: "Bài nháp" },
     { id: "videos", label: "Thư mục video" },
@@ -26,14 +49,37 @@ export function ContentScreen({ onSchedule }: { onSchedule: (postIds: string[]) 
             role="tab"
             aria-selected={tab === t.id}
             className={`-mb-px min-h-11 border-b-2 px-4 font-semibold ${tab === t.id ? "border-brand text-brand" : "border-transparent text-mute hover:text-ink"}`}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setStart(null);
+              setPostId(null);
+              setTab(t.id);
+            }}
           >
             {t.label}
           </button>
         ))}
       </div>
       <div className="mt-4" role="tabpanel">
-        {tab === "drafts" ? <ComposeScreen onOpenLibrary={() => setTab("videos")} onSchedule={onSchedule} /> : <LibraryScreen />}
+        {tab === "drafts" ? (
+          <ComposeScreen key={start ? JSON.stringify(start) : "list"} onOpenLibrary={() => setTab("videos")} onSchedule={onSchedule} start={start} onBackToVideos={backToVideos} />
+        ) : postId ? (
+          <EditPostById
+            postId={postId}
+            onClose={(text) => {
+              setPostId(null);
+              setNotice(text ?? null);
+            }}
+          />
+        ) : (
+          <>
+            {notice && (
+              <p role="status" className="mb-3 rounded-lg bg-ok-soft p-3 text-sm text-ok">
+                {notice}
+              </p>
+            )}
+            <LibraryScreen onOpenVideo={openVideo} />
+          </>
+        )}
       </div>
     </section>
   );

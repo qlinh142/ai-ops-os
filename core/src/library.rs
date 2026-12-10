@@ -52,6 +52,39 @@ pub struct Video {
     pub height: Option<u32>,
     pub status: String,
     pub compat: Vec<Compat>,
+    /// Mã số ngắn của video (hiện là V-0012), cấp khi phần mềm thấy video lần đầu.
+    pub code: i64,
+    /// Bài mới nhất làm từ video này (nếu có), để bấm video mở thẳng bài.
+    pub post: Option<VideoPost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VideoPost {
+    pub post_id: String,
+    /// `draft`: chưa lên lịch; `scheduled`: còn nền tảng chờ hoặc đang đăng; `published`: đã đăng hết;
+    /// `problem`: có nền tảng lỗi hoặc cần kiểm tra.
+    pub state: String,
+    pub published: u32,
+    pub total: u32,
+}
+
+/// Trạng thái gộp của một bài từ trạng thái các nền tảng.
+pub fn post_state(statuses: &[&str]) -> &'static str {
+    let any = |xs: &[&str]| statuses.iter().any(|s| xs.contains(s));
+    if statuses.is_empty() || statuses.iter().all(|s| *s == "draft") {
+        "draft"
+    } else if any(&["failed", "needs_review"]) {
+        "problem"
+    } else if any(&["scheduled", "publishing", "draft"]) {
+        "scheduled"
+    } else {
+        "published"
+    }
+}
+
+/// Mã hiển thị của video: V-0012.
+pub fn video_code_label(code: i64) -> String {
+    format!("V-{code:04}")
 }
 
 pub fn is_mp4_name(name: &str) -> bool {
@@ -309,8 +342,11 @@ fn moved_from(
 }
 
 /// Danh sách video đang có (không gồm file đã mất), mới nhất trước, lọc theo tên nếu có `query`.
-const VIDEO_COLS: &str =
-    "id, file_name, source_path, size_bytes, duration_ms, width, height, status";
+const VIDEO_COLS: &str = "id, file_name, source_path, size_bytes, duration_ms, width, height, status,
+     COALESCE(code, 0),
+     (SELECT p.id FROM posts p WHERE p.video_id = videos.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1) AS lp,
+     (SELECT group_concat(t.status) FROM post_targets t WHERE t.post_id =
+        (SELECT p.id FROM posts p WHERE p.video_id = videos.id ORDER BY p.created_at DESC, p.id DESC LIMIT 1))";
 
 fn video_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Video> {
     let size: i64 = r.get(3)?;
@@ -333,6 +369,20 @@ fn video_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Video> {
         height,
         status: r.get(7)?,
         compat: compat::all(&facts),
+        code: r.get(8)?,
+        post: r.get::<_, Option<String>>(9)?.map(|post_id| {
+            let joined: Option<String> = r.get(10).unwrap_or(None);
+            let statuses: Vec<&str> = joined
+                .as_deref()
+                .map(|j| j.split(',').collect())
+                .unwrap_or_default();
+            VideoPost {
+                post_id,
+                state: post_state(&statuses).to_string(),
+                published: statuses.iter().filter(|s| **s == "published").count() as u32,
+                total: statuses.len() as u32,
+            }
+        }),
     })
 }
 
@@ -347,11 +397,20 @@ pub fn list_videos(conn: &Connection, query: Option<&str>) -> Result<Vec<Video>>
     });
     let mut stmt = conn.prepare(&format!(
         "SELECT {VIDEO_COLS} FROM videos
-         WHERE status = 'ready' AND (?1 IS NULL OR file_name LIKE ?1 ESCAPE '\\')
+         WHERE status = 'ready' AND (?1 IS NULL OR file_name LIKE ?1 ESCAPE '\\' OR code = ?2)
          ORDER BY source_modified_at DESC
          LIMIT 3000"
     ))?;
-    let rows = stmt.query_map([pattern], video_from_row)?;
+    // Tìm theo mã: "V-0012", "v12", "12".
+    let code: Option<i64> = query.and_then(|q| {
+        let q = q.trim();
+        let digits = q
+            .strip_prefix(['V', 'v'])
+            .map(|r| r.trim_start_matches('-'))
+            .unwrap_or(q);
+        digits.parse().ok()
+    });
+    let rows = stmt.query_map(rusqlite::params![pattern, code], video_from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
