@@ -76,7 +76,7 @@ Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phi
 - **Hàng đợi**: Cần xử lý / Đang đăng / Chờ đăng; lỗi tiếng Việt ngay trên thẻ; tự tải lại.
 - **Cần xử lý**: `failed` (Đăng lại ngay / vào giờ khác), `needs_review` (mở nền tảng kiểm tra rồi bấm "Bài đã lên" kèm link hoặc "Chưa lên, đăng lại"), lỡ giờ, tài khoản hết hạn, xung đột đồng bộ. Mọi thao tác ghi audit.
 - **Tạm dừng / Tiếp tục đăng**: dừng toàn bộ bộ đăng; lượt đang gửi dở được làm nốt.
-- **Lịch sử**: bài đã đăng, lọc theo nền tảng, nút **Xem bài** mở trình duyệt (0.0.25). 0.0.33: mặc định xem **dạng lịch tuần** (1/2/4 tuần, mỗi thẻ là một bài, bấm tên nền tảng mở bài), vẫn chuyển được sang Danh sách. Bài đã đăng xong mọi nền tảng không còn hiện ở Lịch đăng (vẫn tính vào sức chứa ngày).
+- **Lịch sử**: bài đã đăng, lọc theo nền tảng, nút **Xem bài** mở trình duyệt (0.0.25). 0.0.33: mặc định xem **dạng lịch tuần** (1/2/4 tuần, mỗi thẻ là một bài, bấm tên nền tảng mở bài), vẫn chuyển được sang Danh sách. 0.0.34: bấm tên bài trên lịch để xem toàn bộ nội dung (caption, tiêu đề YouTube, link từng nền tảng), chỉ xem, không sửa. Bài đã đăng xong mọi nền tảng không còn hiện ở Lịch đăng (vẫn tính vào sức chứa ngày).
 
 ## 7. Vận hành
 

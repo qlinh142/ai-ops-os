@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { DAY, VN, WEEKDAY, dm, hhmm, monday, vnDay } from "../calendar/week";
-import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type CalPost, type HistoryEntry, type HistoryPage, type Platform } from "../lib/api";
+import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type CalPost, type PostView, type HistoryEntry, type HistoryPage, type Platform } from "../lib/api";
 import { PostLink } from "../lib/PostLink";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; page: HistoryPage };
@@ -175,6 +175,7 @@ function HistoryWeek({ query, platform }: { query: string; platform: Platform | 
   const [start, setStart] = useState(() => monday(vnDay(Date.now())));
   const [weeks, setWeeks] = useState(1);
   const [load, setLoad] = useState<WeekLoad>({ kind: "loading" });
+  const [open, setOpen] = useState<string | null>(null);
   const end = start + weeks * 7 * DAY;
 
   const reload = useCallback(
@@ -203,6 +204,8 @@ function HistoryWeek({ query, platform }: { query: string; platform: Platform | 
       </div>
     );
   }
+
+  if (open) return <PostDetail postId={open} onClose={() => setOpen(null)} />;
 
   const q = fold(query.trim());
   const posts = load.posts
@@ -265,10 +268,10 @@ function HistoryWeek({ query, platform }: { query: string; platform: Platform | 
                   </div>
                   {here.map((p) => (
                     <div key={p.post_id} className="mb-1 rounded-lg border border-line bg-ok-soft/40 p-2">
-                      <p className="text-xs font-semibold text-ok">{hhmm(p.at)}</p>
-                      <p className="line-clamp-2 font-semibold" title={p.video_file_name}>
-                        {prettyName(p.video_file_name)}
-                      </p>
+                      <button className="block w-full text-left" title="Xem nội dung bài" onClick={() => setOpen(p.post_id)}>
+                        <span className="block text-xs font-semibold text-ok">{hhmm(p.at)}</span>
+                        <span className="line-clamp-2 font-semibold underline decoration-line underline-offset-2 hover:text-brand">{prettyName(p.video_file_name)}</span>
+                      </button>
                       <p className="mt-1 flex flex-wrap gap-1">
                         {p.targets.map((t) =>
                           t.external_url ? (
@@ -290,7 +293,79 @@ function HistoryWeek({ query, platform }: { query: string; platform: Platform | 
           </div>
         </div>
       ))}
-      <p className="mt-2 text-xs text-mute">Bấm tên nền tảng để mở bài. Giờ là giờ hẹn đăng (giờ Việt Nam). Video đã có ở đây sẽ không được đặt lịch lại trên cùng nền tảng.</p>
+      <p className="mt-2 text-xs text-mute">Bấm tên bài để xem nội dung, bấm tên nền tảng để mở bài. Giờ là giờ hẹn đăng (giờ Việt Nam). Video đã có ở đây sẽ không được đặt lịch lại trên cùng nền tảng.</p>
+    </div>
+  );
+}
+
+type DetailLoad = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; view: PostView };
+
+/** 0.0.34: xem nội dung bài đã đăng (chỉ xem: bài đã lên mạng xã hội thì không sửa trong phần mềm). */
+function PostDetail({ postId, onClose }: { postId: string; onClose: () => void }) {
+  const [load, setLoad] = useState<DetailLoad>({ kind: "loading" });
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    api.calendarPost(postId).then(
+      (view) => alive && setLoad({ kind: "ready", view }),
+      (e: unknown) => alive && setLoad({ kind: "error", message: errorText(e) }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [postId, nonce]);
+
+  return (
+    <div className="mt-3 rounded-card border border-line bg-surface p-4">
+      <button className="min-h-11 rounded-lg border-2 border-line px-4 font-semibold" onClick={onClose}>
+        ← Quay lại lịch
+      </button>
+      {load.kind === "loading" && <p className="mt-3 text-mute">Đang tải bài…</p>}
+      {load.kind === "error" && (
+        <div role="alert" className="mt-3 rounded-lg bg-bad-soft p-3 text-bad">
+          <p className="font-semibold">Không tải được bài.</p>
+          <p className="mt-1 text-sm">{load.message}</p>
+          <button className="mt-2 min-h-11 rounded-lg border border-bad px-4 font-semibold" onClick={() => setNonce((n) => n + 1)}>
+            Thử lại
+          </button>
+        </div>
+      )}
+      {load.kind === "ready" && (
+        <div className="mt-3 grid gap-3 text-sm">
+          <div>
+            <h2 className="text-lg font-semibold">{prettyName(load.view.draft.video_file_name)}</h2>
+            <p className="text-mute">{load.view.at ? `Giờ đăng ${shortTime(load.view.at)}` : ""}</p>
+          </div>
+          <p className="rounded-lg bg-info-soft p-2">Bài đã đăng nên chỉ xem được, không sửa trong phần mềm. Muốn sửa thì sửa trực tiếp trên từng nền tảng.</p>
+          {load.view.draft.youtube_title && load.view.draft.platforms.includes("youtube") && (
+            <div>
+              <p className="font-semibold">Tiêu đề YouTube</p>
+              <p className="mt-1">{load.view.draft.youtube_title}</p>
+            </div>
+          )}
+          <div>
+            <p className="font-semibold">Caption</p>
+            <p className="mt-1 whitespace-pre-wrap rounded-lg border border-line p-3">{load.view.draft.caption || "(không có caption)"}</p>
+          </div>
+          <div>
+            <p className="font-semibold">Nền tảng</p>
+            <ul className="mt-1 grid gap-1">
+              {load.view.targets.map((t) => (
+                <li key={t.target_id} className="flex flex-wrap items-center gap-2">
+                  <span className="w-24 font-semibold">{PLATFORM_NAME[t.platform]}</span>
+                  <span className={t.status === "published" ? "text-ok" : "text-warn"}>{t.status === "published" ? "Đã đăng" : "Chưa đăng xong"}</span>
+                  {t.external_url && (
+                    <PostLink className="font-semibold text-brand underline" url={t.external_url}>
+                      Xem bài
+                    </PostLink>
+                  )}
+                  {t.error_message && <span className="text-mute">{t.error_message}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
