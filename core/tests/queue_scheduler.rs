@@ -521,3 +521,63 @@ fn switching_account_moves_only_unrequested_scheduled_posts() {
         accounts::Replaced::default()
     );
 }
+
+/// 0.0.32: mỗi nền tảng một luồng. Luồng của nền tảng nào chỉ nhận target của nền tảng đó,
+/// chạy song song thì mỗi target vẫn đăng đúng một lần.
+#[test]
+fn per_platform_workers_publish_each_target_once() {
+    let mut conn = common::mem();
+    let post = draft(&conn, &[Platform::Facebook, Platform::Youtube]);
+    connect(&conn, Platform::Facebook);
+    connect(&conn, Platform::Youtube);
+    queue::schedule(
+        &mut conn,
+        &post,
+        Some("2026-12-07T01:00:00Z"),
+        Some("public"),
+        NOW,
+    )
+    .unwrap();
+    let db = Mutex::new(conn);
+    let fake = Arc::new(FakePublisher::ok());
+    let pick = with(fake.clone());
+
+    let out = scheduler::run_once_on(&db, NOW, Some("threads"), &pick, &|_| {}).unwrap();
+    assert!(out.is_none(), "không có bài Threads");
+    let out = scheduler::run_once_on(&db, NOW, Some("facebook"), &pick, &|_| {})
+        .unwrap()
+        .unwrap();
+    assert_eq!(out.status, Status::Published);
+    assert_eq!(
+        statuses(&db.lock().unwrap()),
+        vec!["published".to_string(), "scheduled".to_string()],
+        "chỉ Facebook được đăng"
+    );
+
+    let db = Arc::new(db);
+    let workers: Vec<_> = ["facebook", "instagram", "threads", "youtube"]
+        .into_iter()
+        .map(|p| {
+            let db = db.clone();
+            let fake = fake.clone();
+            std::thread::spawn(move || {
+                let pick = with(fake);
+                while scheduler::run_once_on(&db, NOW, Some(p), &pick, &|_| {})
+                    .unwrap()
+                    .is_some()
+                {}
+            })
+        })
+        .collect();
+    for w in workers {
+        w.join().unwrap();
+    }
+    assert_eq!(
+        statuses(&db.lock().unwrap()),
+        vec!["published", "published"]
+    );
+    assert_eq!(
+        fake.publish_calls.load(std::sync::atomic::Ordering::SeqCst),
+        2
+    );
+}
