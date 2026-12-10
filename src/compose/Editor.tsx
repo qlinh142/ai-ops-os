@@ -247,6 +247,16 @@ export function Editor(props: {
             );
           })}
         </div>
+        {(() => {
+          // 0.0.32: video không hợp Reels (dài hơn 90 giây, hoặc không dọc 9:16) thì báo rõ trước khi lên lịch.
+          const fb = video?.compat.find((c) => c.platform === "facebook");
+          if (!input.platforms.includes("facebook") || !fb || fb.format !== "video" || fb.reasons.length === 0) return null;
+          return (
+            <p role="note" className="mt-2 rounded-lg bg-info-soft p-2 text-sm">
+              Facebook: {fb.reasons[0]} Không phải Reels.
+            </p>
+          );
+        })()}
       </fieldset>
 
       {input.platforms.includes("youtube") && (
