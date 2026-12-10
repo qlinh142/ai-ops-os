@@ -265,7 +265,7 @@ fn header(grid: &Grid) -> Option<Header> {
 }
 
 const NO_HEADER: &str =
-    "không thấy dòng tiêu đề có cột \"Caption\" và cột \"Tên video\" hoặc \"Link video\" (xem file mẫu)";
+    "không thấy dòng tiêu đề có cột \"Caption\" và cột \"Tên video\" hoặc \"Link video\" (xem Nguồn nội dung → Cài đặt, bước 2)";
 
 fn row_values(h: &Header, r: &[GridCell]) -> (String, String, Option<String>) {
     let get = |c: Option<usize>| c.and_then(|c| r.get(c));

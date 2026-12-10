@@ -74,16 +74,27 @@ pub fn recover_interrupted(conn: &mut Connection) -> Result<usize> {
 
 /// Target đến giờ sớm nhất, chưa trễ quá 15 phút. Tạm dừng thì không có.
 pub fn next_due(conn: &Connection, now: OffsetDateTime) -> Result<Option<String>> {
+    next_due_on(conn, now, None)
+}
+
+/// Như `next_due`, chỉ lấy target của một nền tảng (`None` = mọi nền tảng). 0.0.32: mỗi nền tảng một luồng đăng.
+pub fn next_due_on(
+    conn: &Connection,
+    now: OffsetDateTime,
+    platform: Option<&str>,
+) -> Result<Option<String>> {
     if queue::paused(conn)? {
         return Ok(None);
     }
     let mut st = conn.prepare(
         "SELECT id FROM post_targets WHERE status = 'scheduled' AND scheduled_at <= ?1 AND scheduled_at >= ?2
+         AND (?3 IS NULL OR platform = ?3)
          ORDER BY scheduled_at LIMIT 1",
     )?;
-    let mut rows = st.query_map([to_iso(now), to_iso(now - LATE_LIMIT)], |r| {
-        r.get::<_, String>(0)
-    })?;
+    let mut rows = st.query_map(
+        rusqlite::params![to_iso(now), to_iso(now - LATE_LIMIT), platform],
+        |r| r.get::<_, String>(0),
+    )?;
     Ok(rows.next().transpose()?)
 }
 
@@ -168,10 +179,23 @@ pub fn run_once(
     publisher_for: &dyn Fn(&str) -> Option<Arc<dyn Publisher>>,
     backoff: &dyn Fn(u32),
 ) -> Result<Option<Outcome>> {
+    run_once_on(db, now, None, publisher_for, backoff)
+}
+
+/// Một lượt cho một nền tảng (`None` = mọi nền tảng). Các luồng khác nền tảng chạy song song an toàn:
+/// mỗi target chỉ được nhận một lần (scheduled → publishing trong cùng khóa DB), mốc đăng và luật
+/// không đăng lại vẫn giữ nguyên cho từng target.
+pub fn run_once_on(
+    db: &Mutex<Connection>,
+    now: OffsetDateTime,
+    platform: Option<&str>,
+    publisher_for: &dyn Fn(&str) -> Option<Arc<dyn Publisher>>,
+    backoff: &dyn Fn(u32),
+) -> Result<Option<Outcome>> {
     // 1. Nhận việc: scheduled → publishing trong giao dịch, rồi nhả khóa.
     let (job, usable, attempt_id) = {
         let mut conn = guard(db)?;
-        let Some(id) = next_due(&conn, now)? else {
+        let Some(id) = next_due_on(&conn, now, platform)? else {
             return Ok(None);
         };
         let (job, usable) = load_job(&conn, &id)?;

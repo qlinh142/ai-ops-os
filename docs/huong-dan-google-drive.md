@@ -53,14 +53,13 @@ Khóa này cho phép phần mềm đọc file **đã để công khai**. Nó kh�
 
 ### A4. Nhập vào phần mềm
 
-Mở phần mềm, vào **Nội dung** (tab Bài nháp), tìm khung **Caption và video từ Google Drive**.
+Mở phần mềm, vào **Nội dung** (tab Bài nháp), tìm khung **Nguồn nội dung** (từ 0.0.32 gộp hai khung Excel và Google Drive cũ làm một). Lần đầu khung tự mở phần **Cài đặt** gồm 4 bước; đã cài rồi thì bấm **Cài đặt** để mở.
 
 ![Khung Google Drive lúc chưa thiết lập](hinh/drive/4-phan-mem-chua-cai.png)
 
-1. Dán khóa API vào ô **Khóa API Google**, bấm **Lưu khóa**. Khóa được cất trong Windows Credential Manager và không hiện lại.
-2. Mở file caption trên Drive, chép địa chỉ trên thanh trình duyệt, dán vào **Link file caption**. Sang file caption mới (ví dụ tháng sau) thì dán link mới vào ô này.
-3. Để trống **Link thư mục video**.
-4. Bấm **Lưu link**.
+1. Bước 1: dán khóa API vào ô **Khóa API Google**, bấm **Lưu khóa**. Khóa được cất trong Windows Credential Manager và không hiện lại.
+2. Bước 2: mở file caption trên Drive, chép địa chỉ trên thanh trình duyệt, dán vào ô **link Google Sheet**. Sang file caption mới (ví dụ tháng sau) thì dán link mới vào ô này.
+3. Bấm **Lưu link**, rồi **Đồng bộ ngay**. Lần đầu phần mềm hỏi lưu video ở đâu (bước 3).
 
 ![Khung Google Drive đã điền](hinh/drive/5-phan-mem-da-dien.png)
 
@@ -89,9 +88,8 @@ Mở phần mềm, vào **Nội dung** (tab Bài nháp), tìm khung **Caption v�
 
 Nếu file caption nằm trên máy bạn, chỉ video ở Drive (đã để "Bất kỳ ai có đường liên kết"):
 
-1. Làm A3 (khóa API) và dán khóa như A4. Để trống ô **Link file caption**.
-2. Ở mục **Caption từ Excel** (ngay trên khung Google Drive), bấm chọn file Excel trên máy.
-3. Bấm **Đồng bộ ngay** ở khung Google Drive. Phần mềm đọc file trên máy, tải video theo cột **Link video** rồi tạo bài nháp.
+1. Làm A3 (khóa API) và dán khóa ở bước 1 như A4.
+2. Ở bước 2 của **Nguồn nội dung**, bấm **Chọn file Excel trên máy…** (hoặc **Đổi file Excel…**). Phần mềm đọc file, tải luôn video theo cột **Link video** rồi tạo bài nháp. Đang dùng link Google Sheet thì chọn file trên máy sẽ bỏ link Sheet.
 
 Sửa file Excel (thêm dòng mới) thì bấm **Đồng bộ ngay** lại để tải video mới.
 
@@ -99,9 +97,9 @@ Sửa file Excel (thêm dòng mới) thì bấm **Đồng bộ ngay** lại đ�
 
 ## C. Tùy chọn: dòng không có link video
 
-Nếu có dòng chỉ ghi **Tên video** mà không có link, dán thêm link thư mục chung vào ô **Link thư mục video** (dán một lần). Phần mềm sẽ tìm video cùng tên trong thư mục đó và các thư mục con; nếu có thư mục con tên **Edit**, phần mềm chỉ lấy video trong "Edit".
+Nếu có dòng chỉ ghi **Tên video** mà không có link, mở **Nâng cao: link thư mục video trên Drive** ở bước 2, dán link thư mục chung (một lần) rồi bấm **Lưu link**. Phần mềm sẽ tìm video cùng tên trong thư mục đó và các thư mục con; nếu có thư mục con tên **Edit**, phần mềm chỉ lấy video trong "Edit".
 
-Để trống ô **Link file caption** mà có link thư mục thì phần mềm tự dùng file caption sửa gần nhất trong thư mục.
+Không có link Sheet và file Excel mà có link thư mục thì phần mềm tự dùng file caption sửa gần nhất trong thư mục.
 
 ---
 

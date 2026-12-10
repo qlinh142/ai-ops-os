@@ -20,7 +20,7 @@ Màn **Lịch đăng bài** có hai tab. **Lịch tuần** hiện bài theo tu�
 1. Trong **Tự xếp lịch**, bấm **Tải file mẫu lịch đăng**. File `Mau-caption-Content-Publisher.xlsx` lưu vào thư mục Tải về.
 2. Điền trang **Caption**: Tên video, Link video, Caption, Hashtag, Tiêu đề YouTube, Nền tảng, **Giờ đăng** (giờ Việt Nam, dạng `08/12/2026 19:00`).
    - Nhờ Claude: mở trang **Nhờ Claude lên lịch** trong file, chép đoạn nhờ vào Claude cùng danh sách video, rồi dán bảng Claude trả về vào trang Caption.
-3. Chọn file ở **Nội dung → Caption từ Excel** (hoặc bấm **Đồng bộ ngay** ở khung Google Drive để tải video theo link).
+3. Chọn file ở **Nội dung → Nguồn nội dung → Cài đặt, bước 2** (có khóa API Google thì phần mềm tải luôn video theo link).
 4. Vào **Lịch đăng bài → Tự xếp lịch → Xem trước → Đặt lịch N bài**. Bài có Giờ đăng được đặt đúng giờ trong file.
 
 ## Sửa lịch

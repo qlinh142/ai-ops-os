@@ -10,7 +10,7 @@
 //! (Reels), lệnh tải video Page, `media_publish` (Instagram), `threads_publish` (Threads).
 
 use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -309,70 +309,140 @@ impl Facebook {
         })
     }
 
-    /// Video Page (không đủ điều kiện Reels): một yêu cầu multipart tới graph-video, tạo và đăng luôn.
+    /// Video Page (không đủ điều kiện Reels): tải theo từng phần (upload_phase start/transfer/finish) tới
+    /// graph-video. 0.0.32: trước đây gửi cả file trong một yêu cầu, video lớn bị Meta trả HTTP 413.
+    /// Mốc đăng ghi ngay trước `finish`, nên lỗi khi tải phần vẫn được thử lại an toàn.
     fn video(
         &self,
         job: &Job,
         token: &str,
         p: &mut dyn Progress,
     ) -> Result<Published, PublishError> {
-        let file = open_file(job)?;
-        let mut b = [0u8; 12];
-        OsRng.fill_bytes(&mut b);
-        let boundary = format!(
-            "cp{}",
-            b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+        let mut file = open_file(job)?;
+        let a = agent(None);
+        let url = format!(
+            "{GRAPH_VIDEO}/{GRAPH_VERSION}/{}/videos",
+            job.account_external_id
         );
-        let mut head = String::new();
-        for (k, v) in [
-            ("access_token", token),
-            ("description", job.caption.as_str()),
-            ("published", "true"),
-        ] {
-            head.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+        let size = job.video_size.to_string();
+        let start = post_form(
+            &a,
+            &url,
+            &[
+                ("upload_phase", "start"),
+                ("file_size", &size),
+                ("access_token", token),
+            ],
+        )
+        .map_err(before)?;
+        let session = s(&start, "upload_session_id");
+        let video_id = s(&start, "video_id");
+        if session.is_empty() || video_id.is_empty() {
+            return Err(PublishError::transient(
+                "no_upload_session",
+                "Facebook không mở phiên tải lên.",
             ));
         }
-        head.push_str(&format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"source\"; filename=\"video.mp4\"\r\nContent-Type: video/mp4\r\n\r\n"
-        ));
-        let tail = format!("\r\n--{boundary}--\r\n");
-        let len = head.len() as u64 + job.video_size + tail.len() as u64;
-        let body = Cursor::new(head.into_bytes())
-            .chain(file)
-            .chain(Cursor::new(tail.into_bytes()));
+        p.step(Step::Started, Some(&video_id), None)
+            .map_err(local)?;
+        let (mut from, mut to) = offsets(&start)?;
+        let up = upload_agent(CHUNK_MAX);
+        while from < to {
+            let len = (to - from).min(CHUNK_MAX);
+            let mut chunk = Vec::with_capacity(len as usize);
+            file.seek(SeekFrom::Start(from))
+                .and_then(|_| (&mut file).take(len).read_to_end(&mut chunk))
+                .map_err(|_| {
+                    PublishError::rejected("file_read", "Không đọc được file video trên máy.")
+                })?;
+            let next = transfer_chunk(&up, &url, token, &session, from, chunk).map_err(before)?;
+            (from, to) = offsets(&next)?;
+        }
+        p.step(Step::Uploaded, None, None).map_err(local)?;
         p.mark_publish_requested().map_err(local)?;
-        let resp = upload_agent(job.video_size)
-            .post(&format!(
-                "{GRAPH_VIDEO}/{GRAPH_VERSION}/{}/videos",
-                job.account_external_id
-            ))
+        let v = post_form(
+            &a,
+            &url,
+            &[
+                ("upload_phase", "finish"),
+                ("upload_session_id", &session),
+                ("description", &job.caption),
+                ("published", "true"),
+                ("access_token", token),
+            ],
+        )
+        .map_err(after)?;
+        if v["success"].as_bool() == Some(false) {
+            return Err(PublishError::unknown(
+                "finish_not_success",
+                "Facebook nhận video nhưng không xác nhận đăng.",
+            ));
+        }
+        Ok(Published {
+            external_url: Some(format!("https://www.facebook.com/{video_id}")),
+            external_post_id: video_id,
+            note: None,
+        })
+    }
+}
+
+/// Phần lớn nhất gửi mỗi lần (Meta tự chọn khoảng `start_offset..end_offset`; ta không gửi quá mức này).
+const CHUNK_MAX: u64 = 50 * 1024 * 1024;
+
+/// Đọc `start_offset`, `end_offset` Meta trả (chuỗi số).
+fn offsets(v: &serde_json::Value) -> Result<(u64, u64), PublishError> {
+    let n = |k: &str| s(v, k).parse::<u64>().ok();
+    match (n("start_offset"), n("end_offset")) {
+        (Some(a), Some(b)) if a <= b => Ok((a, b)),
+        _ => Err(PublishError::transient(
+            "bad_offsets",
+            "Facebook trả vị trí tải lên không hợp lệ.",
+        )),
+    }
+}
+
+/// Gửi một phần video (multipart, trường `video_file_chunk`).
+fn transfer_chunk(
+    a: &Agent,
+    url: &str,
+    token: &str,
+    session: &str,
+    from: u64,
+    chunk: Vec<u8>,
+) -> Result<serde_json::Value, GraphError> {
+    let mut b = [0u8; 12];
+    OsRng.fill_bytes(&mut b);
+    let boundary = format!(
+        "cp{}",
+        b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+    );
+    let from = from.to_string();
+    let mut body = Vec::with_capacity(chunk.len() + 1024);
+    for (k, v) in [
+        ("access_token", token),
+        ("upload_phase", "transfer"),
+        ("upload_session_id", session),
+        ("start_offset", from.as_str()),
+    ] {
+        body.extend_from_slice(
+            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n")
+                .as_bytes(),
+        );
+    }
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"video_file_chunk\"; filename=\"chunk\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes(),
+    );
+    body.extend_from_slice(&chunk);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    read(
+        a.post(url)
             .header(
                 "Content-Type",
                 &format!("multipart/form-data; boundary={boundary}"),
             )
-            .header("Content-Length", &len.to_string())
-            .send(ureq::SendBody::from_owned_reader(body))
-            .map_err(|e| {
-                PublishError::unknown(
-                    "network_during_upload",
-                    &format!("Mất kết nối khi đang tải video lên: {e}"),
-                )
-            })?;
-        let v = read(resp).map_err(after)?;
-        let id = s(&v, "id");
-        if id.is_empty() {
-            return Err(PublishError::unknown(
-                "no_post_id",
-                "Facebook nhận video nhưng không trả mã bài.",
-            ));
-        }
-        Ok(Published {
-            external_url: Some(format!("https://www.facebook.com/{id}")),
-            external_post_id: id,
-            note: None,
-        })
-    }
+            .send(&body[..])
+            .map_err(net)?,
+    )
 }
 
 impl Publisher for Facebook {
@@ -1027,6 +1097,16 @@ mod tests {
         assert_eq!(before(e).code, "auth_expired");
         assert!(graph_error(502, "rác").transient);
         assert!(graph_error(400, r#"{"error":{"code":9007,"is_transient":true}}"#).transient);
+    }
+
+    #[test]
+    fn chunk_offsets() {
+        let v = serde_json::json!({"start_offset": "0", "end_offset": "1048576"});
+        assert_eq!(offsets(&v).unwrap(), (0, 1_048_576));
+        let done = serde_json::json!({"start_offset": "500", "end_offset": "500"});
+        assert_eq!(offsets(&done).unwrap(), (500, 500));
+        assert!(offsets(&serde_json::json!({"start_offset": "9", "end_offset": "3"})).is_err());
+        assert!(offsets(&serde_json::json!({})).unwrap_err().transient);
     }
 
     #[test]

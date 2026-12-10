@@ -265,8 +265,6 @@ function seed() {
   excelPath = "D:\\Video\\caption-thang-12.xlsx";
   excelReport = { file_name: "caption-thang-12.xlsx", imported_at: iso(now - HOUR), rows: 13, created: 4, updated: 1, unchanged: 6, already_posted: 3, rescheduled: 1, conflicts: 1, missing_videos: ["Video chưa quay.mp4"], notes: [{ row: 12, message: "Caption giống hệt dòng 4. Nên viết caption khác cho mỗi video." }] };
   driveKey = true;
-  driveSheet = "1DemoSheetIdAbCdEf";
-  driveFolder = "1DemoFolderIdAbCdEf";
 }
 seed();
 
@@ -278,7 +276,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.31: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.32: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();

@@ -96,18 +96,35 @@ pub fn spawn_scheduler(db: Arc<Mutex<Connection>>, store: Arc<dyn SecretStore>) 
             "threads" => th.clone(),
             _ => None,
         };
-        loop {
-            let now = time::OffsetDateTime::now_utc();
-            match scheduler::run_once(&db, now, &pick, &|n| {
-                std::thread::sleep(Duration::from_secs(5 * n as u64))
-            }) {
-                Ok(Some(o)) => eprintln!("đăng xong lượt: {} → {:?}", o.target_id, o.status),
-                Ok(None) => std::thread::sleep(Duration::from_secs(20)),
-                Err(e) => {
-                    eprintln!("lượt đăng lỗi: {e}");
-                    std::thread::sleep(Duration::from_secs(20));
-                }
-            }
+        // 0.0.32: mỗi nền tảng một luồng, đăng song song (trước đây lần lượt, 4 nền tảng mất 5–10 phút).
+        let pick = Arc::new(pick);
+        let workers: Vec<_> = ["facebook", "instagram", "threads", "youtube"]
+            .into_iter()
+            .map(|platform| {
+                let db = db.clone();
+                let pick = pick.clone();
+                std::thread::spawn(move || loop {
+                    let now = time::OffsetDateTime::now_utc();
+                    match scheduler::run_once_on(&db, now, Some(platform), &*pick, &|n| {
+                        std::thread::sleep(Duration::from_secs(5 * n as u64))
+                    }) {
+                        Ok(Some(o)) => {
+                            eprintln!(
+                                "đăng xong lượt {platform}: {} → {:?}",
+                                o.target_id, o.status
+                            )
+                        }
+                        Ok(None) => std::thread::sleep(Duration::from_secs(20)),
+                        Err(e) => {
+                            eprintln!("lượt đăng {platform} lỗi: {e}");
+                            std::thread::sleep(Duration::from_secs(20));
+                        }
+                    }
+                })
+            })
+            .collect();
+        for w in workers {
+            let _ = w.join();
         }
     });
 }
