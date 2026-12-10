@@ -292,6 +292,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   const out = ((): unknown => {
     switch (cmd) {
       case "app_info": return { version: "0.0.25 (demo)", limits_verified_on: "2026-12-06" };
+      case "open_post_url": window.open(String(args.url ?? ""), "_blank", "noopener"); return null;
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;
       case "unlock_pin":

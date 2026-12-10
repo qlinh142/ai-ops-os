@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { PLATFORM_NAME, api, errorText, isoToLocalInput, localInputToIso, prettyName, shortTime, type QueueItem } from "../lib/api";
 import { STATUS_BADGE } from "../lib/status";
+import { PostLink } from "../lib/PostLink";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; items: QueueItem[]; paused: boolean };
 
@@ -281,9 +282,9 @@ export function Row({ item: i, act, onEdit, compact = false }: { item: QueueItem
         {i.external_url && (
           <>
             {" · "}
-            <a className="font-semibold text-brand underline" href={i.external_url} target="_blank" rel="noreferrer">
+            <PostLink className="font-semibold text-brand underline" url={i.external_url}>
               Xem bài
-            </a>
+            </PostLink>
           </>
         )}
       </p>

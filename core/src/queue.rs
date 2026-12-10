@@ -306,6 +306,22 @@ pub fn check_post_url(platform: &str, url: &str) -> Result<String> {
     Ok(url.to_string())
 }
 
+/// Địa chỉ bài được phép mở trong trình duyệt: https, đúng tên miền của một trong bốn nền tảng, không có khoảng trắng.
+pub fn check_open_url(url: &str) -> Result<String> {
+    if url
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '"')
+    {
+        return Err(CoreError::Invalid("địa chỉ không hợp lệ".into()));
+    }
+    ["youtube", "facebook", "instagram", "threads"]
+        .iter()
+        .find_map(|p| check_post_url(p, url).ok())
+        .ok_or_else(|| {
+            CoreError::Invalid("chỉ mở được bài trên Facebook, Instagram, Threads, YouTube".into())
+        })
+}
+
 /// Bài cần xem lại: người dùng đã kiểm trên nền tảng và thấy bài ĐÃ lên → dán địa chỉ bài.
 pub fn review_published(conn: &mut Connection, target_id: &str, url: &str) -> Result<()> {
     let platform: String = conn
@@ -419,6 +435,12 @@ mod tests {
         assert!(check_post_url("youtube", "https://youtube.com.evil.vn/abc").is_err());
         assert!(check_post_url("youtube", "https://youtube.com/").is_err());
         assert!(check_post_url("threads", "https://www.threads.com/@a/post/x").is_ok());
+        assert!(check_open_url("https://youtu.be/abc").is_ok());
+        assert!(check_open_url("https://www.facebook.com/reel/1").is_ok());
+        assert!(check_open_url("https://evil.com/x").is_err());
+        assert!(check_open_url("file:///C:/x").is_err());
+        assert!(check_open_url("https://youtu.be/a b").is_err());
+        assert!(check_open_url("https://youtube.com.evil.com/x").is_err());
         assert!(check_post_url("instagram", "https://facebook.com/x").is_err());
     }
 }

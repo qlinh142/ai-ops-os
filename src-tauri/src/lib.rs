@@ -192,6 +192,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::open_post_url,
             commands::lock_status,
             commands::lock_setup,
             commands::unlock_pin,
