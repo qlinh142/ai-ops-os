@@ -55,7 +55,7 @@ Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phi
 
 ## 5. Bộ đăng (chạy trên máy)
 
-- Kiểm mỗi 20 giây, đăng tuần tự từng lượt (mỗi bài mỗi nền tảng một lượt). Máy tắt thì không đăng; trễ quá 15 phút thì không tự đăng, bài thành "Lỡ giờ".
+- Kiểm mỗi 20 giây. **0.0.32: mỗi nền tảng một luồng, bốn nền tảng đăng song song** (trước đây lần lượt); trong một nền tảng vẫn từng bài một. Máy tắt thì không đăng; trễ quá 15 phút thì không tự đăng, bài thành "Lỡ giờ".
 - Mỗi lượt ghi bước (tải lên, tạo container, sẵn sàng) và **mốc đăng** `publish_requested_at` ngay trước lệnh đăng cuối. Lỗi tạm thời **trước** mốc thì thử lại tối đa 3 lần; **sau** mốc thì không bao giờ thử lại: biết chắc chưa đăng thì `failed`, không rõ thì `needs_review`.
 - Cách đăng từng nền tảng:
 
