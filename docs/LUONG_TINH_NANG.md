@@ -12,7 +12,7 @@ Nguyên tắc chung (PRODUCT_SPEC mục 1d): phần mềm bán tự động, t�
 2. **Đặt mã PIN** 6–12 số, rồi lưu **mã khôi phục** (hiện một lần). Sai PIN 5 lần phải chờ, thời gian chờ tăng dần, tối đa 1 giờ. Có thể mở bằng Windows Hello.
 3. **Tài khoản**: kết nối Facebook Page, Instagram, Threads, YouTube (hướng dẫn: `huong-dan-nguoi-dung-ket-noi.md`).
 4. **Lịch đăng → Cài đặt lịch**: khung giờ đăng mỗi ngày (mặc định 09:00, 12:00, 19:00; số khung = số bài tối đa/ngày), chế độ YouTube mặc định.
-5. **Nội dung**: dán link file caption (Google Sheet hoặc Excel trên Drive) và link thư mục video Drive, hoặc chọn file Excel và thư mục video trên máy.
+5. **Nội dung → Nguồn nội dung** (0.0.32: một khung duy nhất, 4 bước): (1) khóa API Google, (2) file caption: chọn file Excel trên máy hoặc dán link Google Sheet, (3) thư mục video tải về, (4) tự tải tiếp khi Google chặn tạm. Có khóa API thì chọn file xong phần mềm đọc caption và tải video luôn.
 
 Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phiên (mở lần hai thì đưa cửa sổ cũ lên).
 
@@ -22,7 +22,7 @@ Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phi
 - Excel trên máy hoặc Google Sheet/Excel trên Drive. Cột bắt buộc: **Tên video** (hoặc Link video) và **Caption**. Tùy chọn: Hashtag (nối vào cuối caption), Title (tiêu đề YouTube), Nền tảng, Giờ đăng.
 - Mỗi video một bài nháp. Nhập lại không tạo trùng; bài đã đăng thì bỏ qua.
 - **Đồng bộ an toàn**: so ba bên (file lần trước, file bây giờ, phần mềm). Chỉ một bên đổi thì lấy bên đó; cả hai cùng đổi thì hỏi người dùng chọn bản ("Giữ bản phần mềm" / "Dùng bản file").
-- Tự kiểm file đổi mỗi 10 phút; nút **Đồng bộ ngay**.
+- Tự kiểm file Excel trên máy đổi mỗi 10 phút (chỉ đọc caption); nút **Đồng bộ ngay** đọc caption và tải video còn thiếu. Bỏ nút "Tải file mẫu" và "Nhập lại" (0.0.32): cột cần có ghi ngay ở bước 2.
 
 **Nguồn video** (P-010, P-015):
 - Video Drive tải về `Videos\Content Publisher - Drive` (hoặc thư mục đã chọn), tên file có mã Drive trong ngoặc vuông. Không tải lại video đã có. Google chặn vì tải nhiều thì tự thử lại sau.
