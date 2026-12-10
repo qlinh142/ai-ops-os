@@ -399,6 +399,13 @@ impl Publisher for Instagram {
             return self.publish_ig_login(job, p);
         }
         let token = stored.token;
+        // Unified login và Instagram gắn Page: gửi địa chỉ công khai (như Threads). Tải thẳng lên
+        // rupload.facebook.com bị Meta trả "Request processing failed" với token người dùng hệ thống.
+        if let Some(exchange) = self.exchange_url.as_deref() {
+            let a = agent(None);
+            let copy = public_copy(&a, exchange, "instagram_fb", &token, job)?;
+            return publish_by_url(&a, GRAPH, &token, copy, job, p);
+        }
         let a = agent(None);
         let ig = &job.account_external_id;
         let c = post_form(
@@ -494,79 +501,99 @@ impl Instagram {
             "Quyền Instagram đã hết hạn. Vào Tài khoản và kết nối lại Instagram.",
         )?;
         let copy = public_copy(&a, exchange, "instagram", &token, job)?;
-        let video_url = copy.video_url.clone();
-        p.step(Step::Uploaded, None, None).map_err(local)?;
-        let ig = &job.account_external_id;
-        let c = post_form(
-            &a,
-            &format!("{IG_GRAPH}/{GRAPH_VERSION}/{ig}/media"),
-            &[
-                ("media_type", "REELS"),
-                ("video_url", &video_url),
-                ("caption", &job.caption),
-                ("share_to_feed", "true"),
-                ("access_token", &token),
-            ],
+        publish_by_url(&a, IG_GRAPH, &token, copy, job, p)
+    }
+}
+
+/// Instagram Reels từ địa chỉ công khai trong kho tạm: tạo container `video_url`, chờ xử lý, xóa bản tạm, đăng.
+/// `base`: graph.instagram.com (Instagram Login) hoặc graph.facebook.com (Unified login, gắn Page).
+fn publish_by_url(
+    a: &Agent,
+    base: &str,
+    token: &str,
+    copy: TempCopy,
+    job: &Job,
+    p: &mut dyn Progress,
+) -> Result<Published, PublishError> {
+    let video_url = copy.video_url.clone();
+    p.step(Step::Uploaded, None, None).map_err(local)?;
+    let ig = &job.account_external_id;
+    let c = post_form(
+        a,
+        &format!("{base}/{GRAPH_VERSION}/{ig}/media"),
+        &[
+            ("media_type", "REELS"),
+            ("video_url", &video_url),
+            ("caption", &job.caption),
+            ("share_to_feed", "true"),
+            ("access_token", token),
+        ],
+    );
+    let c = match c {
+        Ok(c) => c,
+        Err(e) => {
+            drop_copy(a, &copy);
+            return Err(before(e));
+        }
+    };
+    let container = s(&c, "id");
+    if container.is_empty() {
+        drop_copy(a, &copy);
+        return Err(PublishError::transient(
+            "no_container",
+            "Instagram không trả mã container",
+        ));
+    }
+    p.step(Step::Started, None, Some(&container))
+        .map_err(local)?;
+    let ready = wait_ready(|| {
+        let v = get(
+            a,
+            &format!("{base}/{GRAPH_VERSION}/{container}?fields=status_code,status"),
+            token,
         )
         .map_err(before)?;
-        let container = s(&c, "id");
-        if container.is_empty() {
-            return Err(PublishError::transient(
-                "no_container",
-                "Instagram không trả mã container",
-            ));
+        match v["status_code"].as_str().unwrap_or("") {
+            "FINISHED" => Ok(true),
+            "ERROR" | "EXPIRED" => Err(PublishError::rejected(
+                "ig_processing",
+                &format!(
+                    "Instagram không xử lý được video: {}",
+                    v["status"].as_str().unwrap_or("không rõ lý do")
+                ),
+            )),
+            _ => Ok(false),
         }
-        p.step(Step::Started, None, Some(&container))
-            .map_err(local)?;
-        let ready = wait_ready(|| {
-            let v = get(
-                &a,
-                &format!("{IG_GRAPH}/{GRAPH_VERSION}/{container}?fields=status_code,status"),
-                &token,
-            )
-            .map_err(before)?;
-            match v["status_code"].as_str().unwrap_or("") {
-                "FINISHED" => Ok(true),
-                "ERROR" | "EXPIRED" => Err(PublishError::rejected(
-                    "ig_processing",
-                    &format!(
-                        "Instagram không xử lý được video: {}",
-                        v["status"].as_str().unwrap_or("không rõ lý do")
-                    ),
-                )),
-                _ => Ok(false),
-            }
-        });
-        // Nền tảng đã lấy xong video (hoặc đã báo lỗi): xóa bản tạm ngay.
-        drop_copy(&a, &copy);
-        ready?;
-        p.step(Step::Ready, None, None).map_err(local)?;
-        p.mark_publish_requested().map_err(local)?;
-        let v = post_form(
-            &a,
-            &format!("{IG_GRAPH}/{GRAPH_VERSION}/{ig}/media_publish"),
-            &[("creation_id", &container), ("access_token", &token)],
-        )
-        .map_err(after)?;
-        let id = s(&v, "id");
-        if id.is_empty() {
-            return Err(PublishError::unknown(
-                "no_post_id",
-                "Instagram không trả mã bài.",
-            ));
-        }
-        let url = get(
-            &a,
-            &format!("{IG_GRAPH}/{GRAPH_VERSION}/{id}?fields=permalink"),
-            &token,
-        )
-        .ok()
-        .and_then(|v| v["permalink"].as_str().map(String::from));
-        Ok(Published {
-            external_post_id: id,
-            external_url: url,
-        })
+    });
+    // Nền tảng đã lấy xong video (hoặc đã báo lỗi): xóa bản tạm ngay.
+    drop_copy(a, &copy);
+    ready?;
+    p.step(Step::Ready, None, None).map_err(local)?;
+    p.mark_publish_requested().map_err(local)?;
+    let v = post_form(
+        a,
+        &format!("{base}/{GRAPH_VERSION}/{ig}/media_publish"),
+        &[("creation_id", &container), ("access_token", token)],
+    )
+    .map_err(after)?;
+    let id = s(&v, "id");
+    if id.is_empty() {
+        return Err(PublishError::unknown(
+            "no_post_id",
+            "Instagram không trả mã bài.",
+        ));
     }
+    let url = get(
+        a,
+        &format!("{base}/{GRAPH_VERSION}/{id}?fields=permalink"),
+        token,
+    )
+    .ok()
+    .and_then(|v| v["permalink"].as_str().map(String::from));
+    Ok(Published {
+        external_post_id: id,
+        external_url: url,
+    })
 }
 
 // ---------- Threads (video) ----------
@@ -652,7 +679,11 @@ fn public_copy(
     let status = resp.status().as_u16();
     let body = resp.body_mut().read_to_string().unwrap_or_default();
     if status != 200 {
-        let msg = format!("Hàm cloud từ chối cấp chỗ tải video (HTTP {status}).");
+        let msg = if status == 400 {
+            "Hàm cloud chưa nhận kiểu tải này. Chạy lại cloud/trien-khai.sh để cập nhật hàm rồi đăng lại.".to_string()
+        } else {
+            format!("Hàm cloud từ chối cấp chỗ tải video (HTTP {status}).")
+        };
         return Err(if status >= 500 {
             PublishError::transient("cloud", &msg)
         } else {

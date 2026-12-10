@@ -5,7 +5,7 @@
  *  GET  /instagram       Instagram Login (không cần Page) trả mã về đây → token Instagram dài hạn (60 ngày).
  *  GET  /threads         Threads Login trả mã về đây → token Threads dài hạn (60 ngày).
  *  POST /threads-upload  Cấp địa chỉ ký tạm để tải video lên kho cloud, vì Threads và Instagram Login chỉ nhận
- *                        video có địa chỉ công khai. Thân {size, platform: "threads" | "instagram"}.
+ *                        video có địa chỉ công khai. Thân {size, platform: "threads" | "instagram" | "instagram_fb"}.
  * Nền tảng nào chưa điền mã app (để trống) thì đường của nó báo chưa thiết lập; các đường khác vẫn chạy.
  * Không lưu token, không có cơ sở dữ liệu. App Secret nằm trong Secret Manager (defineSecret).
  */
