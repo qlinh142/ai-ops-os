@@ -387,7 +387,22 @@ export function CalendarScreen({
                         return (
                           <div key={t}>
                             {real.map((p) => (
-                              <Card key={p.post_id} post={p} now={now} active={selected === p.post_id} onClick={() => setSelected(p.post_id)} />
+                              <Card
+                                key={p.post_id}
+                                post={p}
+                                now={now}
+                                active={selected === p.post_id}
+                                onClick={() => setSelected(p.post_id)}
+                                onCancel={async () => {
+                                  try {
+                                    await api.cancelPost(p.post_id);
+                                    setMessage({ ok: true, text: `Đã hủy lịch ${prettyName(p.video_file_name)}, bài về Nội dung → Bài nháp.` });
+                                    await reload();
+                                  } catch (e) {
+                                    setMessage({ ok: false, text: errorText(e) });
+                                  }
+                                }}
+                              />
                             ))}
                             {ghost.map((g) => (
                               <Ghost key={g.post_id} item={g} off={skip.has(g.post_id)} onToggle={() => toggle(g.post_id)} />
@@ -468,7 +483,11 @@ function Ghost({ item, off, onToggle }: { item: PlanItem & { at: string }; off: 
     </button>
   );
 }
-function Card({ post: p, now, active, onClick }: { post: CalPost; now: number; active: boolean; onClick: () => void }) {
+function Card({ post: p, now, active, onClick, onCancel }: { post: CalPost; now: number; active: boolean; onClick: () => void; onCancel: () => Promise<void> }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Chỉ hủy được nền tảng còn chờ đăng (giống nút Hủy lịch trong trang bài); bài đã đăng không xóa được ở đây.
+  const canCancel = !p.draft && p.targets.some((t) => t.status === "scheduled");
   const st = overall(p);
   // Lỡ giờ: chờ đăng mà đã quá giờ hơn 15 phút (chỉ là cách hiển thị, trạng thái vẫn là chờ đăng).
   const missed = st === "scheduled" && Date.parse(p.at) < now - 15 * 60_000;
@@ -506,6 +525,40 @@ function Card({ post: p, now, active, onClick }: { post: CalPost; now: number; a
     >
       ✎
     </button>
+    {canCancel && !confirm && (
+      <button
+        className="absolute right-1 top-9 flex h-8 w-8 items-center justify-center rounded-md text-mute hover:bg-bad-soft hover:text-bad"
+        aria-label={`Hủy lịch ${prettyName(p.video_file_name)}`}
+        title="Hủy lịch: bài về Nội dung → Bài nháp, không xóa nội dung"
+        onClick={() => setConfirm(true)}
+      >
+        🗑
+      </button>
+    )}
+    {confirm && (
+      <div role="alertdialog" aria-label="Xác nhận hủy lịch" className="mt-1 rounded-lg border border-bad bg-bad-soft p-2 text-xs text-bad">
+        <p className="font-semibold">Hủy lịch bài này?</p>
+        <p className="mt-0.5">Bài về Bài nháp, nội dung giữ nguyên.{p.targets.some((t) => t.status === "published") ? " Nền tảng đã đăng không bị gỡ." : ""}</p>
+        <div className="mt-1 flex gap-1">
+          <button
+            className="min-h-9 rounded-md bg-bad px-2 font-semibold text-white disabled:opacity-50"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void onCancel().finally(() => {
+                setBusy(false);
+                setConfirm(false);
+              });
+            }}
+          >
+            {busy ? "Đang hủy…" : "Hủy lịch"}
+          </button>
+          <button className="min-h-9 rounded-md px-2 font-semibold" disabled={busy} onClick={() => setConfirm(false)}>
+            Thôi
+          </button>
+        </div>
+      </div>
+    )}
     </div>
   );
 }
