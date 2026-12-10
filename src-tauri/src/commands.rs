@@ -225,6 +225,16 @@ pub fn library_add_folder(state: State<'_, AppState>, path: String) -> CmdResult
     Ok(library::add_folder(&*lock(&state)?, &path)?)
 }
 
+/// Bỏ thư mục khỏi danh sách theo dõi; không xóa file. Trả số video rời danh sách.
+#[tauri::command]
+pub fn library_remove_folder(state: State<'_, AppState>, folder_id: String) -> CmdResult<usize> {
+    require_unlocked(&state)?;
+    if !uuid_like(&folder_id) {
+        return Err(CommandError("Mã thư mục không hợp lệ.".into()));
+    }
+    Ok(library::remove_folder(&mut *lock(&state)?, &folder_id)?)
+}
+
 #[tauri::command]
 pub async fn library_scan(state: State<'_, AppState>, folder_id: String) -> CmdResult<ScanReport> {
     require_unlocked(&state)?;

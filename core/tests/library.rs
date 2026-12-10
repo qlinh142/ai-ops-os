@@ -173,3 +173,79 @@ fn post_state_from_targets() {
     assert_eq!(post_state(&["published", "failed"]), "problem");
     assert_eq!(post_state(&["needs_review", "scheduled"]), "problem");
 }
+
+#[test]
+fn same_video_in_two_folders_shows_once() {
+    use ai_ops_core::library::remove_folder;
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    fs::write(old.path().join("Clip A [1abc].mp4"), b"same-bytes").unwrap();
+    fs::write(new.path().join("clip a.mp4"), b"same-bytes").unwrap();
+    fs::write(new.path().join("khac.mp4"), b"other").unwrap();
+    let mut conn = mem();
+    let fo = add_folder(&conn, old.path().to_str().unwrap()).unwrap();
+    let fnew = add_folder(&conn, new.path().to_str().unwrap()).unwrap();
+    scan(&mut conn, &fo.id).unwrap();
+    scan(&mut conn, &fnew.id).unwrap();
+    let vs = list_videos(&conn, None).unwrap();
+    assert_eq!(vs.len(), 2, "hai bản cùng tên và dung lượng chỉ hiện một");
+    let a = vs.iter().find(|v| v.copies == 2).expect("báo có 2 bản");
+    assert_eq!(a.code, 1, "giữ bản có mã nhỏ nhất");
+
+    // Bỏ thư mục cũ: không còn bản trùng, file trên máy còn nguyên.
+    assert_eq!(remove_folder(&mut conn, &fo.id).unwrap(), 1);
+    assert!(old.path().join("Clip A [1abc].mp4").exists());
+    assert_eq!(list_folders(&conn).unwrap().len(), 1);
+    let vs = list_videos(&conn, None).unwrap();
+    assert_eq!(vs.len(), 2);
+    assert!(vs.iter().all(|v| v.copies == 1));
+}
+
+#[test]
+fn folder_with_posts_cannot_be_removed() {
+    use ai_ops_core::compose::{self, DraftInput};
+    use ai_ops_core::library::remove_folder;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("a.mp4"), b"aaaa").unwrap();
+    let mut conn = mem();
+    let f = add_folder(&conn, dir.path().to_str().unwrap()).unwrap();
+    scan(&mut conn, &f.id).unwrap();
+    let v = list_videos(&conn, None).unwrap().remove(0);
+    compose::create(
+        &conn,
+        &DraftInput {
+            video_id: v.id,
+            caption: "x".into(),
+            youtube_title: None,
+            platforms: vec![Platform::Facebook],
+            planned_at: None,
+        },
+        "manual",
+    )
+    .unwrap();
+    let err = remove_folder(&mut conn, &f.id).unwrap_err().to_string();
+    assert!(err.contains("1 bài"), "{err}");
+    assert_eq!(list_folders(&conn).unwrap().len(), 1, "không đổi gì");
+}
+
+#[test]
+fn nested_tracked_folder_is_not_counted_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("Drive");
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join("a.mp4"), b"aaaa").unwrap();
+    fs::write(dir.path().join("b.mp4"), b"bbbb").unwrap();
+    let mut conn = mem();
+    let child = add_folder(&conn, sub.to_str().unwrap()).unwrap();
+    let parent = add_folder(&conn, dir.path().to_str().unwrap()).unwrap();
+    let rc = scan(&mut conn, &child.id).unwrap();
+    let rp = scan(&mut conn, &parent.id).unwrap();
+    assert_eq!(rc.found + rp.found, 2, "mỗi file đếm một lần");
+    assert_eq!(
+        rp.missing, 0,
+        "cha không đánh dấu thiếu video của thư mục con"
+    );
+    let again = scan(&mut conn, &child.id).unwrap();
+    assert_eq!((again.found, again.missing), (1, 0));
+    assert_eq!(list_videos(&conn, None).unwrap().len(), 2);
+}

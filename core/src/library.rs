@@ -56,6 +56,8 @@ pub struct Video {
     pub code: i64,
     /// Bài mới nhất làm từ video này (nếu có), để bấm video mở thẳng bài.
     pub post: Option<VideoPost>,
+    /// Số bản của cùng video trong các thư mục đang theo dõi (danh sách chỉ hiện một bản).
+    pub copies: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -85,6 +87,47 @@ pub fn post_state(statuses: &[&str]) -> &'static str {
 /// Mã hiển thị của video: V-0012.
 pub fn video_code_label(code: i64) -> String {
     format!("V-{code:04}")
+}
+
+/// Bỏ một thư mục khỏi danh sách theo dõi (không xóa file trên máy). Video của thư mục rời danh sách.
+/// Thư mục còn video đang gắn với bài thì từ chối: dùng "Chọn lại thư mục video" chuyển bài sang thư mục
+/// khác trước. Trả số video rời danh sách.
+pub fn remove_folder(conn: &mut Connection, folder_id: &str) -> Result<usize> {
+    let tx = conn.transaction()?;
+    let path: String = tx
+        .query_row(
+            "SELECT path FROM library_folders WHERE id = ?1",
+            [folder_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound("thư mục".into()))?;
+    let used: i64 = tx.query_row(
+        "SELECT COUNT(DISTINCT p.id) FROM posts p JOIN videos v ON v.id = p.video_id WHERE v.folder_id = ?1",
+        [folder_id],
+        |r| r.get(0),
+    )?;
+    if used > 0 {
+        return Err(CoreError::Invalid(format!(
+            "Còn {used} bài dùng video trong thư mục này. Bấm \"Chọn lại thư mục video…\" ở Bài nháp để chuyển các bài sang thư mục khác trước, rồi bỏ thư mục."
+        )));
+    }
+    let videos = tx.execute("DELETE FROM videos WHERE folder_id = ?1", [folder_id])?;
+    tx.execute("DELETE FROM library_folders WHERE id = ?1", [folder_id])?;
+    audit::write(
+        &tx,
+        AuditEntry {
+            actor: Actor::User,
+            action: "library.remove_folder",
+            entity_type: "library_folder",
+            entity_id: Some(folder_id),
+            before: Some(serde_json::json!({ "path": path, "videos": videos })),
+            after: None,
+            reason: None,
+        },
+    )?;
+    tx.commit()?;
+    Ok(videos)
 }
 
 pub fn is_mp4_name(name: &str) -> bool {
@@ -195,6 +238,18 @@ pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
         .optional()?
         .ok_or_else(|| CoreError::NotFound(format!("thư mục {folder_id}")))?;
 
+    // Thư mục con cũng đang được theo dõi riêng (ví dụ thư mục Drive nằm trong thư mục cha): để thư mục
+    // con tự quét, không đếm hai lần, không đánh dấu thiếu thay nó.
+    let nested: Vec<std::path::PathBuf> = {
+        let mut stmt = conn.prepare("SELECT path FROM library_folders WHERE id <> ?1")?;
+        let rows = stmt.query_map([folder_id], |r| r.get::<_, String>(0))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.starts_with(&root) && p.as_path() != Path::new(&root))
+            .collect()
+    };
+
     let mut report = ScanReport::default();
     let mut seen: HashSet<String> = HashSet::new();
     let now = now_iso();
@@ -206,7 +261,9 @@ pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
         .into_iter()
         .filter_entry(|e| {
             e.depth() == 0
-                || !(e.file_type().is_dir() && is_skipped_dir(&e.file_name().to_string_lossy()))
+                || !(e.file_type().is_dir()
+                    && (is_skipped_dir(&e.file_name().to_string_lossy())
+                        || nested.iter().any(|n| n.as_path() == e.path())))
         });
 
     for entry in walker {
@@ -262,9 +319,10 @@ pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
         };
         let id = match existing {
             Some(id) => {
+                // Thư mục đang quét nhận video này (thư mục cha không quét vào thư mục con được theo dõi).
                 tx.execute(
-                    "UPDATE videos SET last_seen_at = ?2, status = CASE WHEN status = 'missing' THEN 'ready' ELSE status END WHERE id = ?1",
-                    (&id, &now),
+                    "UPDATE videos SET last_seen_at = ?2, folder_id = ?3, status = CASE WHEN status = 'missing' THEN 'ready' ELSE status END WHERE id = ?1",
+                    (&id, &now, folder_id),
                 )?;
                 id
             }
@@ -303,6 +361,14 @@ pub fn scan(conn: &mut Connection, folder_id: &str) -> Result<ScanReport> {
             rows.collect::<std::result::Result<_, _>>()?
         };
         for id in ids.into_iter().filter(|id| !seen.contains(id)) {
+            let path: String =
+                tx.query_row("SELECT source_path FROM videos WHERE id = ?1", [&id], |r| {
+                    r.get(0)
+                })?;
+            if nested.iter().any(|n| Path::new(&path).starts_with(n)) {
+                // Video nằm trong thư mục con được theo dõi riêng: giao cho thư mục đó.
+                continue;
+            }
             tx.execute("UPDATE videos SET status = 'missing' WHERE id = ?1", [&id])?;
             report.missing += 1;
         }
@@ -370,6 +436,7 @@ fn video_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Video> {
         status: r.get(7)?,
         compat: compat::all(&facts),
         code: r.get(8)?,
+        copies: 1,
         post: r.get::<_, Option<String>>(9)?.map(|post_id| {
             let joined: Option<String> = r.get(10).unwrap_or(None);
             let statuses: Vec<&str> = joined
@@ -411,7 +478,50 @@ pub fn list_videos(conn: &Connection, query: Option<&str>) -> Result<Vec<Video>>
         digits.parse().ok()
     });
     let rows = stmt.query_map(rusqlite::params![pattern, code], video_from_row)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    Ok(merge_copies(rows.collect::<rusqlite::Result<Vec<_>>>()?))
+}
+
+/// Cùng một video nằm ở nhiều thư mục (ví dụ thư mục Drive cũ và mới): chỉ hiện một bản.
+/// Cùng bản = cùng tên (bỏ mã Drive, không phân biệt hoa thường) và đúng dung lượng.
+/// Giữ mọi bản đang gắn với bài (để bài nào cũng thấy video của nó); không bản nào có bài thì giữ bản
+/// có mã nhỏ nhất. `copies` ghi số bản để giao diện báo.
+fn merge_copies(videos: Vec<Video>) -> Vec<Video> {
+    use std::collections::HashMap;
+    let key = |v: &Video| (display_stem(&v.file_name).to_lowercase(), v.size_bytes);
+    let mut groups: HashMap<(String, u64), Vec<usize>> = HashMap::new();
+    for (i, v) in videos.iter().enumerate() {
+        groups.entry(key(v)).or_default().push(i);
+    }
+    let mut keep = vec![false; videos.len()];
+    let mut copies = vec![1u32; videos.len()];
+    for idx in groups.values() {
+        let with_post: Vec<usize> = idx
+            .iter()
+            .copied()
+            .filter(|&i| videos[i].post.is_some())
+            .collect();
+        let chosen = if with_post.is_empty() {
+            vec![*idx
+                .iter()
+                .min_by_key(|&&i| videos[i].code)
+                .expect("nhóm không rỗng")]
+        } else {
+            with_post
+        };
+        for i in chosen {
+            keep[i] = true;
+            copies[i] = idx.len() as u32;
+        }
+    }
+    videos
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| keep[*i])
+        .map(|(i, mut v)| {
+            v.copies = copies[i];
+            v
+        })
+        .collect()
 }
 
 pub fn get_video(conn: &Connection, id: &str) -> Result<Video> {

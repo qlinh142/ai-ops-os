@@ -13,6 +13,21 @@ export function LibraryScreen({ onOpenVideo }: { onOpenVideo?: (v: Video) => voi
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+
+  async function removeFolder(id: string) {
+    setBusy(true);
+    try {
+      const n = await api.removeFolder(id);
+      setNotice(`Đã bỏ thư mục khỏi danh sách (${n} video). File trên máy vẫn còn nguyên.`);
+      await reload(query);
+    } catch (e) {
+      setNotice(errorText(e));
+    } finally {
+      setConfirmRemove(null);
+      setBusy(false);
+    }
+  }
 
   const reload = useCallback(async (q: string) => {
     try {
@@ -114,7 +129,32 @@ export function LibraryScreen({ onOpenVideo }: { onOpenVideo?: (v: Video) => voi
           Thêm thư mục
         </button>
       </div>
-      <p className="mt-2 text-sm text-mute">{folders.map((f) => displayPath(f.path)).join(" · ")}</p>
+      <ul className="mt-2 flex flex-wrap gap-2 text-sm" aria-label="Thư mục đang theo dõi">
+        {folders.map((f) => (
+          <li key={f.id} className="flex items-center gap-1 rounded-full border border-line bg-surface py-0.5 pl-3 pr-1 text-mute">
+            <span>{displayPath(f.path)}</span>
+            {confirmRemove === f.id ? (
+              <>
+                <button className="min-h-8 rounded-full px-2 font-semibold text-bad" disabled={busy} onClick={() => void removeFolder(f.id)}>
+                  Bỏ khỏi danh sách
+                </button>
+                <button className="min-h-8 rounded-full px-2" onClick={() => setConfirmRemove(null)}>
+                  Thôi
+                </button>
+              </>
+            ) : (
+              <button
+                className="min-h-8 min-w-8 rounded-full px-2 hover:bg-bad-soft hover:text-bad"
+                aria-label={`Bỏ thư mục ${displayPath(f.path)}`}
+                title="Bỏ thư mục khỏi danh sách (không xóa file trên máy)"
+                onClick={() => setConfirmRemove(f.id)}
+              >
+                ✕
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
       {notice && <p className="mt-2 text-sm">{notice}</p>}
 
       {videos.length === 0 ? (
@@ -137,6 +177,7 @@ export function LibraryScreen({ onOpenVideo }: { onOpenVideo?: (v: Video) => voi
                   <PostChip post={v.post} />
                 </div>
                 <p className="mt-2 truncate font-semibold">{v.file_name}</p>
+                {v.copies > 1 && <p className="text-xs text-warn">Có {v.copies} bản ở các thư mục, chỉ hiện một.</p>}
                 <p className="mt-1 text-sm text-mute">
                   {formatDuration(v.duration_ms)} · {formatShape(v.width, v.height)} · {formatBytes(v.size_bytes)}
                 </p>
