@@ -173,8 +173,11 @@ export function Editor(props: {
     <div className="rounded-card border border-line bg-surface p-5">
       {/* Thanh quay lại dính đầu màn: cuộn xuống cuối bài vẫn bấm được. */}
       <div className="sticky top-0 z-10 -mx-5 -mt-5 flex items-center gap-2 rounded-t-card border-b border-line bg-surface px-5 py-2">
-        <button className="min-h-11 px-2 font-semibold text-brand" onClick={props.onClose}>
-          ← Quay lại
+        <button
+          className="flex min-h-11 items-center gap-2 rounded-lg border-2 border-brand bg-surface px-4 text-base font-bold text-brand hover:bg-brand hover:text-white"
+          onClick={props.onClose}
+        >
+          <span aria-hidden className="text-xl leading-none">←</span> Quay lại danh sách
         </button>
         <h2 className="mr-auto text-lg font-semibold">{sched ? "Sửa bài đã lên lịch" : props.id ? "Sửa bài nháp" : "Bài mới"}</h2>
       </div>

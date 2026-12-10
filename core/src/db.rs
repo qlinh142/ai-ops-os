@@ -39,6 +39,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0009_drive_retry",
         include_str!("../migrations/0009_drive_retry.sql"),
     ),
+    (
+        "0010_video_code",
+        include_str!("../migrations/0010_video_code.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

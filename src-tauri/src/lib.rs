@@ -203,6 +203,7 @@ pub fn run() {
             commands::recovery_regenerate,
             commands::library_folders,
             commands::library_add_folder,
+            commands::library_remove_folder,
             commands::library_scan,
             commands::library_videos,
             commands::backup_list,

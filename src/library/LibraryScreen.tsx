@@ -1,18 +1,33 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 
-import { api, displayPath, errorText, type Folder, type ScanReport, type Video } from "../lib/api";
+import { api, displayPath, errorText, videoCode, type Folder, type ScanReport, type Video } from "../lib/api";
 import { formatBytes, formatDuration, formatShape } from "../lib/format";
 import { CompatBadges } from "./CompatBadges";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; folders: Folder[]; videos: Video[] };
 
 /** P-010: kho video trong thư mục trên máy. Đủ 4 trạng thái: đang tải, trống, lỗi, có dữ liệu (style.md). */
-export function LibraryScreen() {
+export function LibraryScreen({ onOpenVideo }: { onOpenVideo?: (v: Video) => void }) {
   const [state, setState] = useState<Load>({ kind: "loading" });
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+
+  async function removeFolder(id: string) {
+    setBusy(true);
+    try {
+      const n = await api.removeFolder(id);
+      setNotice(`Đã bỏ thư mục khỏi danh sách (${n} video). File trên máy vẫn còn nguyên.`);
+      await reload(query);
+    } catch (e) {
+      setNotice(errorText(e));
+    } finally {
+      setConfirmRemove(null);
+      setBusy(false);
+    }
+  }
 
   const reload = useCallback(async (q: string) => {
     try {
@@ -99,8 +114,8 @@ export function LibraryScreen() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm theo tên file"
-          aria-label="Tìm video theo tên"
+          placeholder="Tìm theo tên file hoặc mã V-0012"
+          aria-label="Tìm video theo tên hoặc mã"
           className="min-h-11 w-64 rounded-lg border border-line bg-surface px-3"
         />
         <button
@@ -114,7 +129,32 @@ export function LibraryScreen() {
           Thêm thư mục
         </button>
       </div>
-      <p className="mt-2 text-sm text-mute">{folders.map((f) => displayPath(f.path)).join(" · ")}</p>
+      <ul className="mt-2 flex flex-wrap gap-2 text-sm" aria-label="Thư mục đang theo dõi">
+        {folders.map((f) => (
+          <li key={f.id} className="flex items-center gap-1 rounded-full border border-line bg-surface py-0.5 pl-3 pr-1 text-mute">
+            <span>{displayPath(f.path)}</span>
+            {confirmRemove === f.id ? (
+              <>
+                <button className="min-h-8 rounded-full px-2 font-semibold text-bad" disabled={busy} onClick={() => void removeFolder(f.id)}>
+                  Bỏ khỏi danh sách
+                </button>
+                <button className="min-h-8 rounded-full px-2" onClick={() => setConfirmRemove(null)}>
+                  Thôi
+                </button>
+              </>
+            ) : (
+              <button
+                className="min-h-8 min-w-8 rounded-full px-2 hover:bg-bad-soft hover:text-bad"
+                aria-label={`Bỏ thư mục ${displayPath(f.path)}`}
+                title="Bỏ thư mục khỏi danh sách (không xóa file trên máy)"
+                onClick={() => setConfirmRemove(f.id)}
+              >
+                ✕
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
       {notice && <p className="mt-2 text-sm">{notice}</p>}
 
       {videos.length === 0 ? (
@@ -124,20 +164,45 @@ export function LibraryScreen() {
       ) : (
         <ul className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {videos.map((v) => (
-            <li key={v.id} className="rounded-card border border-line bg-surface p-4">
-              <p className="truncate font-semibold" title={displayPath(v.source_path)}>
-                {v.file_name}
-              </p>
-              <p className="mt-1 text-sm text-mute">
-                {formatDuration(v.duration_ms)} · {formatShape(v.width, v.height)} · {formatBytes(v.size_bytes)}
-              </p>
-              <CompatBadges compat={v.compat} />
+            <li key={v.id}>
+              <button
+                type="button"
+                className="block h-full w-full rounded-card border border-line bg-surface p-4 text-left hover:border-brand focus-visible:border-brand"
+                onClick={() => onOpenVideo?.(v)}
+                title={`${displayPath(v.source_path)}\nBấm để ${v.post ? "mở bài của video này" : "tạo bài mới từ video này"}`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="flex-none rounded bg-line px-1.5 py-0.5 font-mono text-xs font-semibold text-ink">{videoCode(v.code)}</span>
+                  <span className="mr-auto" />
+                  <PostChip post={v.post} />
+                </div>
+                <p className="mt-2 truncate font-semibold">{v.file_name}</p>
+                {v.copies > 1 && <p className="text-xs text-warn">Có {v.copies} bản ở các thư mục, chỉ hiện một.</p>}
+                <p className="mt-1 text-sm text-mute">
+                  {formatDuration(v.duration_ms)} · {formatShape(v.width, v.height)} · {formatBytes(v.size_bytes)}
+                </p>
+                <CompatBadges compat={v.compat} />
+              </button>
             </li>
           ))}
         </ul>
       )}
     </section>
   );
+}
+
+/** Trạng thái bài của video, màu theo style.md (xám nháp, info chờ, xanh đã đăng, vàng cần xử lý). */
+function PostChip({ post }: { post: Video["post"] }) {
+  const [cls, text] = !post
+    ? ["border border-dashed border-line text-mute", "Chưa có bài · Tạo bài"]
+    : post.state === "draft"
+      ? ["bg-line text-mute", "Bài nháp"]
+      : post.state === "scheduled"
+        ? ["bg-info-soft text-info", `Đã lên lịch · ${post.published}/${post.total} đã đăng`]
+        : post.state === "published"
+          ? ["bg-ok-soft text-ok", `Đã đăng ${post.published}/${post.total}`]
+          : ["bg-warn-soft text-warn", "Cần xử lý"];
+  return <span className={`flex-none rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{text}</span>;
 }
 
 function sumReports(rs: ScanReport[]): ScanReport {

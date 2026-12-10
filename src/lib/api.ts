@@ -20,7 +20,14 @@ export type Video = {
   height: number | null;
   status: string;
   compat: Compat[];
+  /** Mã số ngắn, hiện là V-0012 (videoCode). */
+  code: number;
+  /** Bài mới nhất làm từ video này. */
+  post: { post_id: string; state: "draft" | "scheduled" | "published" | "problem"; published: number; total: number } | null;
+  /** Số bản của cùng video ở các thư mục (danh sách chỉ hiện một). */
+  copies: number;
 };
+export const videoCode = (code: number) => `V-${String(code).padStart(4, "0")}`;
 export type Issue = { platform: Platform | null; level: "error" | "warning"; message: string };
 export type Counts = { chars: number; hashtags: number; links: number };
 export type DraftInput = { video_id: string; caption: string; youtube_title: string | null; platforms: Platform[]; planned_at: string | null };
@@ -193,6 +200,7 @@ export const api = {
   setAutostart: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
   folders: () => invoke<Folder[]>("library_folders"),
   addFolder: (path: string) => invoke<Folder>("library_add_folder", { path }),
+  removeFolder: (folderId: string) => invoke<number>("library_remove_folder", { folderId }),
   scan: (folderId: string) => invoke<ScanReport>("library_scan", { folderId }),
   videos: (query: string) => invoke<Video[]>("library_videos", { query: query.trim() || null }),
 };
