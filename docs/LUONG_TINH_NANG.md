@@ -51,6 +51,7 @@ Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phi
 - **Tự xếp lịch N bài**: chọn bài ở Bài nháp, phần mềm đề xuất giờ vào khung trống, hiện "Dự kiến" viền nét đứt trên lịch; bỏ bài nào thì bấm vào; **Đặt lịch N bài** mới tạo lịch thật.
 - Bấm khung trống để thêm bài; kéo thẻ sang ngày khác để đổi ngày (giữ giờ); ✎ để sửa nội dung và giờ.
 - **🗑 trên thẻ** (0.0.31): hủy lịch bài đang chờ, hỏi lại một lần, bài về Bài nháp. Bài đã đăng không có nút này.
+- **Đưa về nháp…** (0.0.35, Lịch đăng): chọn nhiều bài đã lên lịch trong khoảng đang xem (1/2/4 tuần), đưa cùng lúc về Bài nháp để đổi nền tảng hàng loạt rồi Tự xếp lịch lại. Bài đã bắt đầu đăng trên một nền tảng thì không đưa về được.
 - **🗑 trên Bài nháp** (0.0.33): xóa bài nháp ngay trong danh sách, hỏi lại một lần; video trên máy giữ nguyên.
 - **Nhập file nhận bản tải lại** (0.0.33): video tải lại thành file mới (cùng dung lượng, cùng thời lượng) được coi là cùng video với bài nháp hoặc bài đã lên lịch cũ, không tạo nháp thứ hai; hai dòng trong file trỏ tới cùng một video thì giữ dòng đầu và báo dòng sau.
 - Chống trùng (P-016): một video đã chờ đăng, đang đăng, đã đăng hoặc cần kiểm tra trên một nền tảng thì không đặt lịch lại được trên nền tảng đó.
