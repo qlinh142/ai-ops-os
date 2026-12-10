@@ -28,6 +28,35 @@ fn daily_backup_keeps_seven_newest() {
     assert!(files[6].ends_with("data-20261204-080000.db"));
 }
 
+/// 0.0.33: sao lưu lúc 23:50 giờ Việt Nam (16:50 UTC); máy tắt qua đêm thì lưu ngay lần mở sau.
+#[test]
+fn backup_is_due_at_end_of_day_vietnam_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = db::open(&dir.path().join("data.db")).unwrap();
+    let bdir = dir.path().join("backups");
+    // Sáng 10/12 (giờ VN) có một bản.
+    backup::backup_now(&conn, &bdir, datetime!(2026-12-10 01:00:00 UTC)).unwrap();
+    assert!(
+        !backup::needs_daily(&bdir, datetime!(2026-12-10 16:49:00 UTC)).unwrap(),
+        "23:49 VN chưa tới giờ"
+    );
+    assert!(
+        backup::needs_daily(&bdir, datetime!(2026-12-10 16:50:00 UTC)).unwrap(),
+        "23:50 VN tới giờ"
+    );
+    backup::backup_now(&conn, &bdir, datetime!(2026-12-10 16:55:00 UTC)).unwrap();
+    assert!(
+        !backup::needs_daily(&bdir, datetime!(2026-12-11 08:00:00 UTC)).unwrap(),
+        "đã có bản cuối ngày 10/12"
+    );
+    // Máy tắt tối 11/12, mở sáng 12/12: lưu ngay.
+    assert!(backup::needs_daily(&bdir, datetime!(2026-12-12 01:00:00 UTC)).unwrap());
+    assert_eq!(
+        backup::last_due(datetime!(2026-12-12 01:00:00 UTC)),
+        datetime!(2026-12-11 16:50:00 UTC)
+    );
+}
+
 #[test]
 fn restore_brings_back_old_state_and_keeps_previous_file() {
     let dir = tempfile::tempdir().unwrap();

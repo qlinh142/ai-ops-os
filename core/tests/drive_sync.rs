@@ -130,7 +130,7 @@ impl DriveApi for FakeGoogle {
             return Err(CoreError::Invalid(format!("{RATE_LIMITED} (mã 403)")));
         }
         self.downloads.borrow_mut().push(f.id.clone());
-        std::fs::copy(if f.name.ends_with(".xlsx") { XLSX } else { MP4 }, dest)?;
+        copy_fixture(f, dest)?;
         let n = f.size_bytes().unwrap();
         on_progress(n, n);
         Ok(())
@@ -138,6 +138,21 @@ impl DriveApi for FakeGoogle {
     fn pause(&self, secs: u64, _: &drive_sync::Stop) {
         self.pauses.borrow_mut().push(secs);
     }
+}
+
+/// Chép file mẫu; video thêm một hộp `free` dài theo mã Drive để mỗi video có dung lượng riêng
+/// (0.0.33: nhập file coi hai video cùng dung lượng là một video).
+fn copy_fixture(f: &DriveFile, dest: &Path) -> std::io::Result<()> {
+    if f.name.ends_with(".xlsx") {
+        std::fs::copy(XLSX, dest)?;
+        return Ok(());
+    }
+    let mut bytes = std::fs::read(MP4)?;
+    let pad = 8 + f.id.bytes().map(u32::from).sum::<u32>() % 997;
+    bytes.extend_from_slice(&pad.to_be_bytes());
+    bytes.extend_from_slice(b"free");
+    bytes.extend(std::iter::repeat_n(0u8, pad as usize - 8));
+    std::fs::write(dest, bytes)
 }
 
 #[test]
@@ -268,7 +283,7 @@ impl DriveApi for FolderOnly {
     }
     fn download(&self, f: &DriveFile, dest: &Path, _: &mut dyn FnMut(u64, u64)) -> Result<()> {
         self.downloads.borrow_mut().push(f.id.clone());
-        std::fs::copy(if f.name.ends_with(".xlsx") { XLSX } else { MP4 }, dest)?;
+        copy_fixture(f, dest)?;
         Ok(())
     }
 }
@@ -344,7 +359,7 @@ fn caption_link_to_xlsx_on_drive() {
             )])
         }
         fn download(&self, f: &DriveFile, dest: &Path, _: &mut dyn FnMut(u64, u64)) -> Result<()> {
-            std::fs::copy(if f.name.ends_with(".xlsx") { XLSX } else { MP4 }, dest)?;
+            copy_fixture(f, dest)?;
             Ok(())
         }
     }

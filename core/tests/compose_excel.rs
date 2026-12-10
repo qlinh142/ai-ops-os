@@ -560,3 +560,26 @@ fn excel_keeps_platforms_chosen_in_app_when_column_is_empty() {
         vec![Platform::Threads]
     );
 }
+
+/// 0.0.33: video tải lại thành file mới (cùng tên, cùng dung lượng, cùng thời lượng) thì nhập lại không
+/// tạo nháp thứ hai; nháp cũ vẫn được nhận là bài của dòng đó.
+#[test]
+fn excel_reimport_treats_redownloaded_copy_as_same_video() {
+    let mut conn = common::mem();
+    let son = video(&conn, "Review son.mp4", 30_000);
+    video(&conn, "unbox.mp4", 30_000);
+    video(&conn, "review son 2.mp4", 30_000);
+    let r = excel::import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!(r.created, 3);
+
+    // Bản tải lại: video mới cùng tên, cùng dung lượng và thời lượng với "Review son.mp4".
+    let copy = video(&conn, "Review son.mp4", 30_000);
+    conn.execute(
+        "UPDATE videos SET size_bytes = (SELECT size_bytes FROM videos WHERE id = ?1), source_path = '/v2/Review son.mp4', source_modified_at = '2099-01-01T00:00:00Z' WHERE id = ?2",
+        (&son, &copy),
+    )
+    .unwrap();
+    let r2 = excel::import(&mut conn, Path::new(FX)).unwrap();
+    assert_eq!(r2.created, 0, "{r2:?}");
+    assert_eq!(compose::list(&conn).unwrap().len(), 3);
+}
