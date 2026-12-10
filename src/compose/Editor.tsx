@@ -171,7 +171,8 @@ export function Editor(props: {
 
   return (
     <div className="rounded-card border border-line bg-surface p-5">
-      <div className="flex items-center gap-2">
+      {/* Thanh quay lại dính đầu màn: cuộn xuống cuối bài vẫn bấm được. */}
+      <div className="sticky top-0 z-10 -mx-5 -mt-5 flex items-center gap-2 rounded-t-card border-b border-line bg-surface px-5 py-2">
         <button className="min-h-11 px-2 font-semibold text-brand" onClick={props.onClose}>
           ← Quay lại
         </button>
