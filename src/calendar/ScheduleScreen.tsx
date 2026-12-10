@@ -68,7 +68,7 @@ export function ScheduleScreen({
             <>
               <OperatorPanel key={opKey} onOpenAccounts={onOpenAccounts} onChanged={() => setNonce((n) => n + 1)} onEdit={edit} />
               <div className="mt-4">
-                <CalendarScreen key={nonce} onOpenCompose={onOpenContent} planIds={planIds} onPlanConsumed={onPlanConsumed} />
+                <CalendarScreen key={nonce} onOpenCompose={onOpenContent} onOpenHistory={onOpenHistory} planIds={planIds} onPlanConsumed={onPlanConsumed} />
               </div>
             </>
           ) : (

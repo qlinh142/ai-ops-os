@@ -1,4 +1,4 @@
-//! Sao lưu và khôi phục DB (D-104, ARCHITECTURE mục 8): mỗi ngày một bản, giữ 7 bản.
+//! Sao lưu và khôi phục DB (D-104, ARCHITECTURE mục 8): mỗi ngày một bản lúc cuối ngày (23:50 giờ Việt Nam), giữ 7 bản.
 //! Sao lưu bằng `VACUUM INTO` (bản chụp nhất quán khi DB đang mở). Khôi phục làm qua hai bước để
 //! không đè file khi kết nối đang mở: `stage_restore` kiểm bản sao lưu rồi đặt sẵn, lần khởi động sau
 //! `apply_pending_restore` mới thay file (giữ lại bản trước khi khôi phục).
@@ -63,17 +63,36 @@ pub fn backup_now(conn: &Connection, dir: &Path, now: OffsetDateTime) -> Result<
     Ok(path)
 }
 
-/// Chưa có bản sao lưu nào trong ngày (UTC) của `now` thì cần sao lưu.
+/// Giờ sao lưu cuối ngày theo giờ Việt Nam (0.0.33, chủ dự án chốt: lưu lúc gần nửa đêm cho chắc).
+pub const END_OF_DAY_VN: (u8, u8) = (23, 50);
+
+/// Mốc sao lưu cuối ngày gần nhất không sau `now` (23:50 giờ Việt Nam = 16:50 UTC).
+pub fn last_due(now: OffsetDateTime) -> OffsetDateTime {
+    let now = now.to_offset(time::UtcOffset::UTC);
+    let (h, m) = END_OF_DAY_VN;
+    let utc_minutes = (h as i64 * 60 + m as i64 - 7 * 60).rem_euclid(24 * 60);
+    let today = now
+        .replace_time(time::Time::MIDNIGHT)
+        .saturating_add(time::Duration::minutes(utc_minutes));
+    if today <= now {
+        today
+    } else {
+        today - time::Duration::days(1)
+    }
+}
+
+/// Cần sao lưu khi bản mới nhất có trước mốc cuối ngày gần nhất. Máy mở lúc 23:50 thì lưu lúc đó;
+/// máy tắt qua đêm thì lưu ngay lần mở sau (vẫn là trạng thái cuối ngày hôm trước).
 pub fn needs_daily(dir: &Path, now: OffsetDateTime) -> Result<bool> {
-    let today = &stamp(now)[..8];
+    let due = stamp(last_due(now));
     Ok(list(dir)?
         .first()
         .and_then(|p| {
             p.file_name()?
                 .to_str()
-                .map(|n| n[PREFIX.len()..PREFIX.len() + 8].to_string())
+                .map(|n| n[PREFIX.len()..PREFIX.len() + 15].to_string())
         })
-        .is_none_or(|d| d.as_str() < today))
+        .is_none_or(|d| d < due))
 }
 
 fn pending_path(data: &Path) -> PathBuf {

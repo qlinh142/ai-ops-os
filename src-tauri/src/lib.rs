@@ -109,7 +109,7 @@ fn init_autostart(app: &AppHandle, db: &Arc<Mutex<Connection>>) {
     }
 }
 
-/// Sao lưu mỗi ngày (D-104): kiểm lúc mở và mỗi giờ.
+/// Sao lưu cuối ngày (D-104, 0.0.33: lúc 23:50 giờ Việt Nam; máy tắt qua đêm thì lưu khi mở lại): kiểm lúc mở và mỗi 5 phút.
 fn spawn_daily_backup(db: Arc<Mutex<Connection>>, dir: PathBuf) {
     std::thread::spawn(move || loop {
         let now = time::OffsetDateTime::now_utc();
@@ -120,7 +120,7 @@ fn spawn_daily_backup(db: Arc<Mutex<Connection>>, dir: PathBuf) {
                 }
             }
         }
-        std::thread::sleep(Duration::from_secs(3600));
+        std::thread::sleep(Duration::from_secs(300));
     });
 }
 

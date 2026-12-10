@@ -739,9 +739,15 @@ pub fn list(conn: &Connection) -> Result<Vec<Draft>> {
 pub fn find_excel_draft(conn: &Connection, video_id: &str) -> Result<Option<String>> {
     Ok(conn
         .query_row(
-            "SELECT id FROM posts p WHERE video_id = ?1 AND source = 'excel'
-             AND NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status <> 'draft')
-             ORDER BY updated_at DESC LIMIT 1",
+            // 0.0.33: tìm cả nháp của bản chép cùng nội dung (video tải lại từ Drive thành file mới),
+            // ưu tiên đúng video; để không tạo nháp thứ hai cho cùng một video.
+            &format!(
+                "SELECT p.id FROM posts p JOIN videos v ON v.id = p.video_id JOIN videos me ON me.id = ?1
+                 WHERE {} AND p.source = 'excel'
+                 AND NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status <> 'draft')
+                 ORDER BY (v.id = me.id) DESC, p.updated_at DESC LIMIT 1",
+                crate::queue::SAME_CONTENT
+            ),
             [video_id],
             |r| r.get(0),
         )

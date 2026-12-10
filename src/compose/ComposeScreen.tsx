@@ -229,6 +229,7 @@ function DraftList({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [onlyProblems, setOnlyProblems] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
 
   if (drafts.length === 0) {
     return (
@@ -403,6 +404,46 @@ function DraftList({
             <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => onOpen(d)}>
               Sửa
             </button>
+            <button
+              className="min-h-11 rounded-lg border border-line px-3 text-bad disabled:opacity-50"
+              aria-label={`Xóa bài nháp ${prettyName(d.video_file_name)}`}
+              title="Xóa bài nháp"
+              disabled={busy}
+              onClick={() => setConfirmDel(confirmDel === d.id ? null : d.id)}
+            >
+              🗑
+            </button>
+            {confirmDel === d.id && (
+              <div role="alertdialog" aria-label="Xác nhận xóa" className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-bad-soft p-2 text-sm">
+                <span className="mr-auto text-bad">
+                  Xóa bài nháp này? Video trên máy giữ nguyên. {d.source === "excel" && "Dòng trong file vẫn còn: lần đồng bộ sau sẽ tạo lại nếu video chưa có bài khác."}
+                </span>
+                <button className="min-h-11 rounded-lg px-3 font-semibold" onClick={() => setConfirmDel(null)}>
+                  Không
+                </button>
+                <button
+                  className="min-h-11 rounded-lg bg-bad px-3 font-semibold text-white disabled:opacity-50"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    setError(null);
+                    api.deleteDraft(d.id).then(
+                      () => {
+                        setConfirmDel(null);
+                        setBusy(false);
+                        onChanged(`Đã xóa bài nháp ${prettyName(d.video_file_name)}.`);
+                      },
+                      (e: unknown) => {
+                        setBusy(false);
+                        setError(errorText(e));
+                      },
+                    );
+                  }}
+                >
+                  Xóa
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>

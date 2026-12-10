@@ -408,6 +408,9 @@ pub fn import_grids(
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     // Mỗi video chỉ một nháp từ Excel: dòng sau trùng video thì báo và bỏ qua, không ghi đè dòng trước.
     let mut first_row: HashMap<String, String> = HashMap::new();
+    // 0.0.33: cùng nội dung (bản tải lại, bản chép: cùng dung lượng) → dòng đầu tiên. Hai dòng khác link
+    // nhưng là một video thì chỉ một bài, tránh nháp trùng bị chặn khi lên lịch.
+    let mut first_content: HashMap<u64, (String, String)> = HashMap::new();
     // Caption (bỏ khoảng trắng thừa, không phân biệt hoa thường) → dòng đầu tiên dùng caption đó.
     let mut first_caption: HashMap<String, String> = HashMap::new();
     for (grid, h) in &tabs {
@@ -459,6 +462,18 @@ pub fn import_grids(
                 }
                 continue;
             };
+            if let Some((first, first_id)) = first_content.get(&video.size_bytes) {
+                if *first_id != video.id && same_content(&tx, first_id, &video.id)? {
+                    row_note(
+                        &mut report,
+                        format!(
+                            "Video \"{}\" giống hệt video ở {first} (cùng dung lượng, có thể là bản tải lại), bỏ qua dòng này (mỗi video một bài).",
+                            video.file_name
+                        ),
+                    );
+                    continue;
+                }
+            }
             if let Some(first) = first_row.get(&video.id) {
                 row_note(
                     &mut report,
@@ -481,6 +496,9 @@ pub fn import_grids(
                 }
             }
             first_row.insert(video.id.clone(), place.clone());
+            first_content
+                .entry(video.size_bytes)
+                .or_insert_with(|| (place.clone(), video.id.clone()));
             if caption.is_empty() {
                 row_note(&mut report, "Chưa có caption.".into());
             }
@@ -759,15 +777,31 @@ struct Resched {
 fn find_excel_scheduled(conn: &Connection, video_id: &str) -> Result<Option<String>> {
     Ok(conn
         .query_row(
-            "SELECT id FROM posts p WHERE video_id = ?1 AND source = 'excel'
-             AND EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status = 'scheduled')
-             AND NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id
-                             AND t.status IN ('publishing', 'published', 'needs_review'))
-             ORDER BY updated_at DESC LIMIT 1",
+            &format!(
+                "SELECT p.id FROM posts p JOIN videos v ON v.id = p.video_id JOIN videos me ON me.id = ?1
+                 WHERE {} AND p.source = 'excel'
+                 AND EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status = 'scheduled')
+                 AND NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id
+                                 AND t.status IN ('publishing', 'published', 'needs_review'))
+                 ORDER BY (v.id = me.id) DESC, p.updated_at DESC LIMIT 1",
+                crate::queue::SAME_CONTENT
+            ),
             [video_id],
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Hai video cùng nội dung (cùng luật `queue::SAME_CONTENT`: cùng dung lượng, thời lượng khớp nếu biết).
+fn same_content(conn: &Connection, a: &str, b: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM videos v JOIN videos me ON me.id = ?1 WHERE v.id = ?2 AND {})",
+            crate::queue::SAME_CONTENT
+        ),
+        [a, b],
+        |r| r.get(0),
+    )?)
 }
 
 fn caption_key(c: &str) -> String {

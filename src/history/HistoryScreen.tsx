@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type HistoryEntry, type HistoryPage, type Platform } from "../lib/api";
+import { DAY, VN, WEEKDAY, dm, hhmm, monday, vnDay } from "../calendar/week";
+import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type CalPost, type HistoryEntry, type HistoryPage, type Platform } from "../lib/api";
 import { PostLink } from "../lib/PostLink";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; page: HistoryPage };
@@ -15,6 +16,8 @@ export function HistoryScreen() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [more, setMore] = useState(false);
   const [nonce, setNonce] = useState(0); // bấm Thử lại thì tải lại
+  // 0.0.33: mặc định xem dạng lịch tuần (chủ dự án chốt), vẫn chuyển được sang danh sách.
+  const [view, setView] = useState<"calendar" | "list">("calendar");
 
   useEffect(() => {
     let alive = true;
@@ -75,10 +78,29 @@ export function HistoryScreen() {
             </button>
           ))}
         </span>
+        <span className="flex gap-1" role="group" aria-label="Cách xem">
+          {(
+            [
+              ["calendar", "Lịch"],
+              ["list", "Danh sách"],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${view === v ? "bg-brand-soft text-brand" : "border border-line"}`}
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+            >
+              {label}
+            </button>
+          ))}
+        </span>
       </div>
 
-      {load.kind === "loading" && <p className="mt-4 text-mute">Đang tải lịch sử…</p>}
-      {load.kind === "error" && (
+      {view === "calendar" && <HistoryWeek query={query} platform={platform} />}
+
+      {view === "list" && load.kind === "loading" && <p className="mt-4 text-mute">Đang tải lịch sử…</p>}
+      {view === "list" && load.kind === "error" && (
         <div role="alert" className="mt-4 rounded-card bg-bad-soft p-4 text-bad">
           <p className="font-semibold">Không tải được lịch sử.</p>
           <p className="mt-1 text-sm">{load.message}</p>
@@ -87,12 +109,12 @@ export function HistoryScreen() {
           </button>
         </div>
       )}
-      {load.kind === "ready" && load.page.total === 0 && (
+      {view === "list" && load.kind === "ready" && load.page.total === 0 && (
         <p className="mt-4 rounded-lg bg-brand-soft p-3 text-sm">
           {query || platform ? "Không có bài nào khớp bộ lọc." : "Chưa có bài nào đã đăng. Bài đăng xong sẽ hiện ở đây kèm link."}
         </p>
       )}
-      {load.kind === "ready" && load.page.total > 0 && (
+      {view === "list" && load.kind === "ready" && load.page.total > 0 && (
         <>
           <p className="mt-3 text-sm text-mute">
             {load.page.total} bài{query || platform ? " khớp bộ lọc" : ""}, mới nhất trước. Video đã có ở đây sẽ không được đặt lịch lại trên cùng nền tảng.
@@ -133,5 +155,142 @@ function Row({ e }: { e: HistoryEntry }) {
         </PostLink>
       )}
     </li>
+  );
+}
+
+type WeekLoad = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; posts: CalPost[]; now: number };
+
+const fold = (t: string) =>
+  t
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .toLowerCase();
+
+/**
+ * 0.0.33 Lịch sử dạng lịch tuần: mỗi ngày một cột, mỗi bài một thẻ với các nền tảng đã đăng (bấm để mở bài).
+ * Bài đã đăng xong mọi nền tảng không còn hiện ở Lịch đăng, xem ở đây. Chỉ xem, không sửa.
+ */
+function HistoryWeek({ query, platform }: { query: string; platform: Platform | null }) {
+  const [start, setStart] = useState(() => monday(vnDay(Date.now())));
+  const [weeks, setWeeks] = useState(1);
+  const [load, setLoad] = useState<WeekLoad>({ kind: "loading" });
+  const end = start + weeks * 7 * DAY;
+
+  const reload = useCallback(
+    () =>
+      api.calendarRange(new Date(start - VN).toISOString(), new Date(end - VN).toISOString()).then(
+        (posts) => setLoad({ kind: "ready", posts, now: Date.now() }),
+        (e: unknown) => setLoad({ kind: "error", message: errorText(e) }),
+      ),
+    [start, end],
+  );
+  useEffect(() => {
+    void reload();
+    const t = setInterval(() => void reload(), 60_000);
+    return () => clearInterval(t);
+  }, [reload]);
+
+  if (load.kind === "loading") return <p className="mt-4 text-mute">Đang tải lịch sử…</p>;
+  if (load.kind === "error") {
+    return (
+      <div role="alert" className="mt-4 rounded-card bg-bad-soft p-4 text-bad">
+        <p className="font-semibold">Không tải được lịch sử.</p>
+        <p className="mt-1 text-sm">{load.message}</p>
+        <button className="mt-3 min-h-11 rounded-lg border border-bad px-4 font-semibold" onClick={() => void reload()}>
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+
+  const q = fold(query.trim());
+  const posts = load.posts
+    .map((p) => ({ ...p, targets: p.targets.filter((t) => t.status === "published" && (platform === null || t.platform === platform)) }))
+    .filter((p) => p.targets.length > 0)
+    .filter((p) => !q || fold(`${p.video_file_name} ${p.caption} ${p.targets.map((t) => t.external_url ?? "").join(" ")}`).includes(q));
+  const thisWeek = monday(vnDay(load.now));
+
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" aria-label="Tuần trước" onClick={() => setStart(start - 7 * DAY)}>
+          ‹
+        </button>
+        <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" aria-label="Tuần sau" onClick={() => setStart(start + 7 * DAY)}>
+          ›
+        </button>
+        <span className="text-lg font-semibold">
+          {dm(start)} – {dm(end - DAY)}
+        </span>
+        {start !== thisWeek && (
+          <button className="min-h-11 px-3 text-sm font-semibold underline" onClick={() => setStart(thisWeek)}>
+            Tuần này
+          </button>
+        )}
+        <span className="flex gap-1" role="group" aria-label="Số tuần">
+          {[1, 2, 4].map((w) => (
+            <button
+              key={w}
+              className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${weeks === w ? "bg-brand-soft text-brand" : "border border-line"}`}
+              onClick={() => setWeeks(w)}
+            >
+              {w} tuần
+            </button>
+          ))}
+        </span>
+        <span className="ml-auto text-sm text-mute">
+          {posts.length} bài đã đăng{query || platform ? " khớp bộ lọc" : ""}
+        </span>
+      </div>
+      {posts.length === 0 && (
+        <p className="mt-3 rounded-lg bg-brand-soft p-3 text-sm">
+          {query || platform ? "Không có bài nào khớp bộ lọc trong khoảng này." : `Chưa có bài nào đã đăng từ ${dm(start)} tới ${dm(end - DAY)}. Bấm ‹ để xem tuần trước.`}
+        </p>
+      )}
+      {Array.from({ length: weeks }, (_, w) => start + w * 7 * DAY).map((ws) => (
+        <div key={ws} className="mt-3 overflow-x-auto rounded-card border border-line bg-surface">
+          <div className="grid min-w-[840px] grid-cols-7 text-sm">
+            {Array.from({ length: 7 }, (_, i) => ws + i * DAY).map((d) => {
+              const today = d === vnDay(load.now);
+              const here = posts.filter((p) => vnDay(Date.parse(p.at)) === d).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+              return (
+                <div key={d} className={`flex min-h-40 flex-col border-l border-line p-1 first:border-l-0 ${today ? "bg-brand-soft/40" : ""}`}>
+                  <div className="mb-1 px-1 py-1">
+                    <p className={`font-semibold ${today ? "text-brand" : ""}`}>
+                      {WEEKDAY[new Date(d).getUTCDay()]} {dm(d)}
+                      {today && " · Hôm nay"}
+                    </p>
+                    <p className="text-xs text-mute">{here.length} bài</p>
+                  </div>
+                  {here.map((p) => (
+                    <div key={p.post_id} className="mb-1 rounded-lg border border-line bg-ok-soft/40 p-2">
+                      <p className="text-xs font-semibold text-ok">{hhmm(p.at)}</p>
+                      <p className="line-clamp-2 font-semibold" title={p.video_file_name}>
+                        {prettyName(p.video_file_name)}
+                      </p>
+                      <p className="mt-1 flex flex-wrap gap-1">
+                        {p.targets.map((t) =>
+                          t.external_url ? (
+                            <PostLink key={t.target_id} className="rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-brand underline" url={t.external_url}>
+                              {PLATFORM_NAME[t.platform]}
+                            </PostLink>
+                          ) : (
+                            <span key={t.target_id} className="rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-semibold">
+                              {PLATFORM_NAME[t.platform]}
+                            </span>
+                          ),
+                        )}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <p className="mt-2 text-xs text-mute">Bấm tên nền tảng để mở bài. Giờ là giờ hẹn đăng (giờ Việt Nam). Video đã có ở đây sẽ không được đặt lịch lại trên cùng nền tảng.</p>
+    </div>
   );
 }

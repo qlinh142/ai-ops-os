@@ -51,6 +51,8 @@ Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phi
 - **Tự xếp lịch N bài**: chọn bài ở Bài nháp, phần mềm đề xuất giờ vào khung trống, hiện "Dự kiến" viền nét đứt trên lịch; bỏ bài nào thì bấm vào; **Đặt lịch N bài** mới tạo lịch thật.
 - Bấm khung trống để thêm bài; kéo thẻ sang ngày khác để đổi ngày (giữ giờ); ✎ để sửa nội dung và giờ.
 - **🗑 trên thẻ** (0.0.31): hủy lịch bài đang chờ, hỏi lại một lần, bài về Bài nháp. Bài đã đăng không có nút này.
+- **🗑 trên Bài nháp** (0.0.33): xóa bài nháp ngay trong danh sách, hỏi lại một lần; video trên máy giữ nguyên.
+- **Nhập file nhận bản tải lại** (0.0.33): video tải lại thành file mới (cùng dung lượng, cùng thời lượng) được coi là cùng video với bài nháp hoặc bài đã lên lịch cũ, không tạo nháp thứ hai; hai dòng trong file trỏ tới cùng một video thì giữ dòng đầu và báo dòng sau.
 - Chống trùng (P-016): một video đã chờ đăng, đang đăng, đã đăng hoặc cần kiểm tra trên một nền tảng thì không đặt lịch lại được trên nền tảng đó.
 
 ## 5. Bộ đăng (chạy trên máy)
@@ -74,12 +76,12 @@ Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phi
 - **Hàng đợi**: Cần xử lý / Đang đăng / Chờ đăng; lỗi tiếng Việt ngay trên thẻ; tự tải lại.
 - **Cần xử lý**: `failed` (Đăng lại ngay / vào giờ khác), `needs_review` (mở nền tảng kiểm tra rồi bấm "Bài đã lên" kèm link hoặc "Chưa lên, đăng lại"), lỡ giờ, tài khoản hết hạn, xung đột đồng bộ. Mọi thao tác ghi audit.
 - **Tạm dừng / Tiếp tục đăng**: dừng toàn bộ bộ đăng; lượt đang gửi dở được làm nốt.
-- **Lịch sử**: bài đã đăng, lọc theo nền tảng, nút **Xem bài** mở trình duyệt (0.0.25).
+- **Lịch sử**: bài đã đăng, lọc theo nền tảng, nút **Xem bài** mở trình duyệt (0.0.25). 0.0.33: mặc định xem **dạng lịch tuần** (1/2/4 tuần, mỗi thẻ là một bài, bấm tên nền tảng mở bài), vẫn chuyển được sang Danh sách. Bài đã đăng xong mọi nền tảng không còn hiện ở Lịch đăng (vẫn tính vào sức chứa ngày).
 
 ## 7. Vận hành
 
 - **Cập nhật**: tải `Content-Publisher_<bản>_cap-nhat.zip` vào thư mục Tải về, phần mềm tự thấy, chỉ cài gói có chữ ký đúng và mới hơn; không cài khi có bài sắp đăng trong 15 phút.
-- **Sao lưu**: tự sao lưu hằng ngày, giữ 7 bản; khôi phục trong Cài đặt.
+- **Sao lưu**: tự sao lưu lúc **23:50 mỗi ngày** (0.0.33; máy tắt lúc đó thì lưu ngay khi mở lại), giữ 7 bản; khôi phục trong Cài đặt.
 - Token, khóa API ở **Windows Credential Manager**; DB không giữ token.
 
 ## 8. Chưa có trong 0.0.31

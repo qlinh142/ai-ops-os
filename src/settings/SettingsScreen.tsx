@@ -87,7 +87,7 @@ export function SettingsScreen({ version }: { version: string | null }) {
             Sao lưu ngay
           </button>
         </div>
-        <p className="mt-1 text-sm text-mute">Phần mềm tự sao lưu mỗi ngày và giữ 7 bản gần nhất trên máy này.</p>
+        <p className="mt-1 text-sm text-mute">Phần mềm tự sao lưu lúc 23:50 mỗi ngày (máy tắt lúc đó thì lưu ngay khi mở lại) và giữ 7 bản gần nhất trên máy này.</p>
         {state.backups.length === 0 ? (
           <p className="mt-4 text-mute">Chưa có bản sao lưu nào.</p>
         ) : (

@@ -23,36 +23,13 @@ import {
 } from "../lib/api";
 import { STATUS_BADGE } from "../lib/status";
 import { PostLink } from "../lib/PostLink";
+import { DAY, VN, WEEKDAY, dayTime, dm, hhmm, monday, slotIso, vnDay } from "./week";
 
-const DAY = 86_400_000;
-const VN = 7 * 3_600_000;
-const WEEKDAY = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const SHORT: Record<Platform, string> = { facebook: "FB", instagram: "IG", threads: "TH", youtube: "YT" };
 
-/** Ngày (giờ Việt Nam) dưới dạng số ms của 00:00 UTC cùng ngày, để cộng trừ ngày cho dễ. */
-function vnDay(ms: number): number {
-  return Math.floor((ms + VN) / DAY) * DAY;
-}
-/** Thứ Hai của tuần chứa ngày `day`. */
-function monday(day: number): number {
-  const wd = new Date(day).getUTCDay();
-  return day - ((wd + 6) % 7) * DAY;
-}
-/** Ngày + "HH:MM" giờ Việt Nam → ISO UTC. */
-function slotIso(day: number, hhmm: string): string {
-  const [h, m] = hhmm.split(":").map(Number);
-  return new Date(day + ((h ?? 0) * 60 + (m ?? 0)) * 60_000 - VN).toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-function hhmm(iso: string): string {
-  const d = new Date(Date.parse(iso) + VN);
-  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
-}
-function dm(day: number): string {
-  const d = new Date(day);
-  return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-function dayTime(iso: string): string {
-  return `${WEEKDAY[new Date(vnDay(Date.parse(iso))).getUTCDay()]} ${dm(vnDay(Date.parse(iso)))} ${hhmm(iso)}`;
+/** Bài đã đăng xong trên mọi nền tảng: 0.0.33 không hiện ở Lịch đăng nữa, xem ở Lịch sử. */
+export function doneAll(p: CalPost): boolean {
+  return !p.draft && p.targets.length > 0 && p.targets.every((t) => t.status === "published");
 }
 
 /** Trạng thái chung của cả bài: lấy trạng thái cần chú ý nhất. */
@@ -73,10 +50,13 @@ type Msg = { ok: boolean; text: string } | null;
  */
 export function CalendarScreen({
   onOpenCompose,
+  onOpenHistory,
   planIds = null,
   onPlanConsumed = () => undefined,
 }: {
   onOpenCompose: () => void;
+  /** Mở màn Lịch sử (bài đã đăng xong không còn hiện ở đây). */
+  onOpenHistory?: () => void;
   /** Bài vừa chọn ở Nội dung (bàn giao): xem trước ngay trên lịch cho đúng các bài này. */
   planIds?: string[] | null;
   onPlanConsumed?: () => void;
@@ -297,7 +277,7 @@ export function CalendarScreen({
         </p>
       )}
 
-      {posts.length === 0 && plan === null && (
+      {posts.filter((p) => !doneAll(p)).length === 0 && plan === null && (
         <div className="mt-3 rounded-card border border-line bg-surface p-4">
           <p className="font-semibold">Chưa có bài nào được lên lịch {weeks === 1 && start === thisWeek ? "tuần này" : `từ ${dm(start)} tới ${dm(end - DAY)}`}.</p>
           <p className="mt-1 text-sm text-mute">
@@ -322,7 +302,9 @@ export function CalendarScreen({
 
       {Array.from({ length: weeks }, (_, w) => start + w * 7 * DAY).map((ws) => {
         const days = Array.from({ length: 7 }, (_, i) => ws + i * DAY);
-        const inWeek = posts.filter((p) => vnDay(Date.parse(p.at)) >= ws && vnDay(Date.parse(p.at)) < ws + 7 * DAY).length;
+        const weekPosts = posts.filter((p) => vnDay(Date.parse(p.at)) >= ws && vnDay(Date.parse(p.at)) < ws + 7 * DAY);
+        const inWeek = weekPosts.length;
+        const doneInWeek = weekPosts.filter(doneAll).length;
         return (
           <div key={ws} className="mt-4">
             <p className="mb-1 text-sm text-mute">
@@ -331,16 +313,32 @@ export function CalendarScreen({
                 {inWeek}/{cap * 7}
               </b>{" "}
               khung đã dùng ({cap} khung mỗi ngày). Bấm bài để sửa, kéo sang ngày khác để đổi ngày (giữ giờ), bấm khung trống để thêm bài.
+              {doneInWeek > 0 && (
+                <>
+                  {" "}
+                  {doneInWeek} bài đã đăng xong không hiện ở đây,{" "}
+                  {onOpenHistory ? (
+                    <button className="font-semibold text-brand underline" onClick={onOpenHistory}>
+                      xem ở Lịch sử
+                    </button>
+                  ) : (
+                    "xem ở Lịch sử"
+                  )}
+                  .
+                </>
+              )}
             </p>
             <div className="overflow-x-auto rounded-card border border-line bg-surface">
               <div className="grid min-w-[840px] grid-cols-7 text-sm">
                 {days.map((d) => {
                   const today = d === vnDay(now);
                   const here = posts.filter((p) => vnDay(Date.parse(p.at)) === d).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+                  // Bài đã đăng xong mọi nền tảng vẫn tính vào sức chứa ngày nhưng không vẽ thẻ (xem ở Lịch sử).
+                  const visible = here.filter((p) => !doneAll(p));
                   const ghosts = placed.filter((p) => vnDay(Date.parse(p.at)) === d);
                   const future = d + DAY - VN > now;
                   // Khung mặc định + giờ thật của bài (giờ lẻ hiện đúng giờ, không ép về khung).
-                  const times = [...new Set([...settings.slots, ...here.map((p) => hhmm(p.at)), ...ghosts.map((p) => hhmm(p.at))])].sort();
+                  const times = [...new Set([...settings.slots, ...visible.map((p) => hhmm(p.at)), ...ghosts.map((p) => hhmm(p.at))])].sort();
                   const plannedHere = ghosts.filter((g) => !skip.has(g.post_id)).length;
                   // Chỗ còn trống: khung giờ chưa qua và chưa có bài (bài giờ lẻ chiếm một chỗ nếu ngày đã đủ bài).
                   const free = Math.max(0, Math.min(cap - here.length, settings.slots.filter((t) => Date.parse(slotIso(d, t)) > now && !here.some((p) => hhmm(p.at) === t)).length));
@@ -369,7 +367,7 @@ export function CalendarScreen({
                         </p>
                       </div>
                       {times.map((t) => {
-                        const real = here.filter((p) => hhmm(p.at) === t);
+                        const real = visible.filter((p) => hhmm(p.at) === t);
                         const ghost = ghosts.filter((p) => hhmm(p.at) === t);
                         if (real.length === 0 && ghost.length === 0) {
                           if (!future || Date.parse(slotIso(d, t)) <= now) return null;
