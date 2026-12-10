@@ -104,11 +104,22 @@ pub fn enc(s: &str) -> String {
 }
 
 pub fn auth_url(app: &ClientApp, redirect_uri: &str, challenge: &str, state: &str) -> String {
+    auth_url_scoped(app, redirect_uri, challenge, state, SCOPES)
+}
+
+/// Như `auth_url` nhưng xin quyền khác (Nguồn nội dung xin quyền chỉ đọc Drive).
+pub fn auth_url_scoped(
+    app: &ClientApp,
+    redirect_uri: &str,
+    challenge: &str,
+    state: &str,
+    scopes: &str,
+) -> String {
     format!(
         "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=select_account%20consent",
         enc(&app.id),
         enc(redirect_uri),
-        enc(SCOPES),
+        enc(scopes),
         enc(challenge),
         enc(state)
     )
@@ -217,7 +228,7 @@ pub fn exchange_code(
     })
 }
 
-fn refresh(agent: &Agent, app: &ClientApp, t: &Tokens) -> Result<Tokens, PublishError> {
+pub fn refresh(agent: &Agent, app: &ClientApp, t: &Tokens) -> Result<Tokens, PublishError> {
     let r = token_request(
         agent,
         &[

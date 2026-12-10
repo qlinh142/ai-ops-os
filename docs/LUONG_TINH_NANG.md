@@ -12,7 +12,7 @@ Nguyên tắc chung (PRODUCT_SPEC mục 1d): phần mềm bán tự động, t�
 2. **Đặt mã PIN** 6–12 số, rồi lưu **mã khôi phục** (hiện một lần). Sai PIN 5 lần phải chờ, thời gian chờ tăng dần, tối đa 1 giờ. Có thể mở bằng Windows Hello.
 3. **Tài khoản**: kết nối Facebook Page, Instagram, Threads, YouTube (hướng dẫn: `huong-dan-nguoi-dung-ket-noi.md`).
 4. **Lịch đăng → Cài đặt lịch**: khung giờ đăng mỗi ngày (mặc định 09:00, 12:00, 19:00; số khung = số bài tối đa/ngày), chế độ YouTube mặc định.
-5. **Nội dung → Nguồn nội dung** (0.0.32: một khung duy nhất, 4 bước): (1) khóa API Google, (2) file caption: chọn file Excel trên máy hoặc dán link Google Sheet, (3) thư mục video tải về, (4) tự tải tiếp khi Google chặn tạm. Có khóa API thì chọn file xong phần mềm đọc caption và tải video luôn.
+5. **Nội dung → Nguồn nội dung** (0.0.32: một khung duy nhất, 4 bước): (1) đăng nhập Google (0.0.36; trước đó là khóa API, vẫn dùng được), (2) file caption: chọn file Excel trên máy hoặc dán link Google Sheet, (3) thư mục video tải về, (4) tự tải tiếp khi Google chặn tạm. Có khóa API thì chọn file xong phần mềm đọc caption và tải video luôn.
 
 Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phiên (mở lần hai thì đưa cửa sổ cũ lên).
 

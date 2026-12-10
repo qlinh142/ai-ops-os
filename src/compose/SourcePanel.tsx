@@ -99,12 +99,14 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
   const { excel, drive } = load;
   const hasFile = drive.sheet_id !== null || excel.path !== null || drive.folder_id !== null;
   const file = drive.sheet_id ? "Google Sheet" : excel.path ? fileName(excel.path) : drive.folder_id ? "file caption mới nhất trong thư mục Drive" : null;
-  const viaDrive = drive.has_api_key && hasFile;
+  // Đọc được Google: đã đăng nhập Google, hoặc còn khóa API kiểu cũ.
+  const canRead = drive.google_email !== null || drive.has_api_key;
+  const viaDrive = canRead && hasFile;
   const last = latest(excel, drive);
   const r = last?.report;
   const checks = r ? r.missing_videos.length + r.notes.length : 0;
   const blocked = drive.last_report?.retry_later ?? 0;
-  const setup = !drive.has_api_key || !hasFile;
+  const setup = !canRead || !hasFile;
   const showDetails = details || setup;
   const linksChanged = sheet !== sheetLink(drive.sheet_id) || folder !== folderLink(drive.folder_id);
   const working = busy || running;
@@ -185,8 +187,8 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
       return;
     }
     setBusy(false);
-    // Có khóa API: đọc lại và tải video còn thiếu ngay, không bắt bấm thêm.
-    if (drive.has_api_key) {
+    // Đọc được Google: đọc lại và tải video còn thiếu ngay, không bắt bấm thêm.
+    if (canRead) {
       const fresh = await api.driveGet().catch(() => drive);
       setLoad({ kind: "ready", excel, drive: fresh });
       await syncAfterChoose(fresh);
@@ -243,7 +245,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
             <span className="text-mute">File: </span>
             <b className="break-all">{file}</b>
             <span className="text-mute"> · Tải video từ Drive: </span>
-            {drive.has_api_key ? <span className="font-semibold text-ok">✓ Bật</span> : <span className="text-warn">chưa có khóa API (bước 1)</span>}
+            {canRead ? <span className="font-semibold text-ok">✓ Bật</span> : <span className="text-warn">chưa đăng nhập Google (bước 1)</span>}
             {last && (
               <>
                 <span className="text-mute"> · Đồng bộ gần nhất: </span>
@@ -286,13 +288,13 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
               className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white"
               onClick={() => {
                 void chooseDir().then((ok) => {
-                  if (ok) void sync(true, drive.has_api_key);
+                  if (ok) void sync(true, canRead);
                 });
               }}
             >
               Chọn thư mục…
             </button>
-            <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => void sync(true, drive.has_api_key)}>
+            <button className="min-h-11 rounded-lg border border-line px-3 font-semibold" onClick={() => void sync(true, canRead)}>
               Dùng thư mục mặc định
             </button>
             <button className="min-h-11 rounded-lg px-3 underline" onClick={() => setAskDir(false)}>
@@ -347,40 +349,79 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
 
           <div className={step}>
             <p className="font-semibold">
-              {num(1, drive.has_api_key)}Khóa API Google <span className="font-normal text-mute">(để tải video và đọc Google Sheet)</span>
+              {num(1, canRead)}Đăng nhập Google <span className="font-normal text-mute">(để đọc Google Sheet và tải video Drive)</span>
             </p>
-            {drive.has_api_key && !editKey ? (
+            {drive.google_email ? (
               <p>
-                <span className="text-ok">Đã có khóa, cất trong Windows Credential Manager.</span>{" "}
-                <button className="underline" onClick={() => setEditKey(true)}>
-                  Đổi khóa
+                <span className="text-ok">✓ Đã đăng nhập: </span>
+                <b className="break-all">{drive.google_email}</b>{" "}
+                <button className="underline" disabled={working} onClick={() => void act(() => api.driveGoogleLogout(), "Đã đăng xuất Google khỏi Nguồn nội dung.")}>
+                  Đăng xuất
                 </button>
               </p>
             ) : (
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  autoComplete="off"
-                  aria-label="Khóa API Google"
-                  className="min-h-11 flex-1 rounded-lg border border-line px-3"
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                  placeholder="AIza…"
-                />
-                <button
-                  className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
-                  disabled={key.trim() === ""}
-                  onClick={() =>
-                    void act(async () => {
-                      await api.driveSetApiKey(key);
-                      setKey("");
-                      setEditKey(false);
-                    }, "Đã lưu khóa API vào Windows Credential Manager.")
-                  }
-                >
-                  Lưu khóa
-                </button>
-              </div>
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white disabled:opacity-50"
+                    disabled={working}
+                    onClick={() =>
+                      void (async () => {
+                        setBusy(true);
+                        await act(async () => {
+                          setMsg({ ok: true, text: "Đang mở trình duyệt. Đăng nhập Google rồi bấm Cho phép, sau đó quay lại đây." });
+                          await api.driveGoogleLogin();
+                        }, "Đã đăng nhập Google.");
+                        setBusy(false);
+                      })()
+                    }
+                  >
+                    Đăng nhập Google
+                  </button>
+                  <span className="text-mute">Phần mềm chỉ xin quyền xem Drive, không sửa hay xóa file.</span>
+                </div>
+                {drive.has_api_key && !editKey && (
+                  <p className="text-mute">
+                    Đang dùng khóa API (chỉ đọc được file công khai).{" "}
+                    <button className="underline" onClick={() => setEditKey(true)}>
+                      Đổi khóa
+                    </button>
+                  </p>
+                )}
+                {!drive.has_api_key && !editKey && (
+                  <p>
+                    <button className="text-mute underline" onClick={() => setEditKey(true)}>
+                      Dùng khóa API thay cho đăng nhập
+                    </button>
+                  </p>
+                )}
+                {editKey && (
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      aria-label="Khóa API Google"
+                      className="min-h-11 flex-1 rounded-lg border border-line px-3"
+                      value={key}
+                      onChange={(e) => setKey(e.target.value)}
+                      placeholder="AIza…"
+                    />
+                    <button
+                      className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+                      disabled={key.trim() === ""}
+                      onClick={() =>
+                        void act(async () => {
+                          await api.driveSetApiKey(key);
+                          setKey("");
+                          setEditKey(false);
+                        }, "Đã lưu khóa API vào Windows Credential Manager.")
+                      }
+                    >
+                      Lưu khóa
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -414,7 +455,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
               )}
             </div>
             <p className="text-mute">
-              Cột cần có: <b>Caption</b> và <b>Link video</b> (link Google Drive, để “Bất kỳ ai có đường liên kết”). Cột thêm nếu muốn: Tên video, Hashtag, Tiêu đề YouTube,
+              Cột cần có: <b>Caption</b> và <b>Link video</b> (link Google Drive mà tài khoản Google đã đăng nhập xem được; nếu dùng khóa API thì file phải để “Bất kỳ ai có đường liên kết”). Cột thêm nếu muốn: Tên video, Hashtag, Tiêu đề YouTube,
               Nền tảng, Giờ đăng (dạng 07/12/2026 08:30). Dòng tiêu đề là dòng đầu có chữ “Caption”.
             </p>
             <details>

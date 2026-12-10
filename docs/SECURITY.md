@@ -9,6 +9,7 @@ Sơ đồ luồng đăng nhập: [`so-do/4-dang-nhap-meta-ham-doi-ma.png`](so-do
 | Thành phần | Vai trò | Nằm ở đâu | Nếu lộ | Cách xử lý |
 | --- | --- | --- | --- | --- |
 | App ID (Meta), Client ID (Google) | Định danh app của công ty | Trong phần mềm, công khai | Gần như không sao | Không cần |
+| Token đăng nhập Google cho Nguồn nội dung (0.0.36) | Đọc Sheet và tải video Drive mà tài khoản đó xem được (quyền `drive.readonly`, không sửa xóa) | Windows Credential Manager (`google-drive-login`), cùng email | Trung bình: lộ token thì người khác đọc được Drive của tài khoản đó tới khi thu hồi | Đăng xuất trong Nguồn nội dung, thu hồi ở myaccount.google.com/permissions |
 | Khóa API Google (0.0.7) | Đọc Sheet và tải video công khai | Windows Credential Manager | Thấp: chỉ đọc file đã công khai, tốn hạn mức miễn phí của project | Xóa khóa, tạo khóa mới trong Google Cloud |
 | Mã tạm | Bằng chứng người dùng vừa bấm "Cho phép" | Đi qua phần mềm và hàm đổi mã vài giây | Rủi ro rất thấp: dùng 1 lần, hết hạn sau vài phút, cần khóa bí mật mới đổi được | Không cần |
 | App Secret (khóa bí mật Meta) | Chứng minh đúng là app công ty khi đổi mã lấy token | Chỉ trong kho bí mật của hàm cloud | Nghiêm trọng: mạo danh app để lừa người khác cấp quyền, Meta có thể khóa app | Đổi khóa mới trên Meta (vài phút) |
