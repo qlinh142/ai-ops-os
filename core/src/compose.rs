@@ -159,6 +159,8 @@ pub fn caption_for(caption: &str, platform: Platform) -> String {
 pub const THREADS_MORE: &str = "(tiếp ở bình luận 👇)";
 /// Phần nội dung tối thiểu còn lại ở bài chính Threads sau khi chừa chỗ cho hashtag.
 const THREADS_MIN_HEAD: usize = 80;
+/// Chân bài sau hashtag cuối dài tối đa chừng này thì giữ ở bài chính Threads.
+const THREADS_FOOTER_MAX: usize = 200;
 
 /// Cắt `text` thành đoạn đầu dài tối đa `max` ký tự, ưu tiên cắt ở cuối câu, rồi ở khoảng trắng,
 /// cuối cùng mới cắt cứng. Trả (đầu, phần còn lại), cả hai đã bỏ khoảng trắng hai đầu.
@@ -189,7 +191,8 @@ fn cut_at_sentence(text: &str, max: usize) -> (String, String) {
 
 /// Chia caption cho Threads (giới hạn `text_max_chars` mỗi bài).
 /// Vừa giới hạn: một phần, giữ nguyên. Dài hơn: bài chính gồm phần đầu nội dung (cắt ở cuối câu),
-/// dòng "(tiếp ở bình luận 👇)" và toàn bộ hashtag; phần nội dung còn lại vào các bình luận nối tiếp.
+/// dòng "(tiếp ở bình luận 👇)", toàn bộ hashtag và chân bài ngắn sau hashtag (giữ nguyên);
+/// phần nội dung còn lại vào các bình luận nối tiếp.
 /// Trả None khi hashtag quá dài, không còn chỗ cho nội dung ở bài chính.
 pub fn threads_parts(caption: &str) -> Option<Vec<String>> {
     let max = limits::get().threads.text_max_chars as usize;
@@ -197,7 +200,20 @@ pub fn threads_parts(caption: &str) -> Option<Vec<String>> {
     if caption.chars().count() <= max {
         return Some(vec![caption.to_string()]);
     }
-    let chars: Vec<char> = caption.chars().collect();
+    let all: Vec<char> = caption.chars().collect();
+    // Chân bài: các dòng sau dòng chứa hashtag cuối (ví dụ "Nội dung hợp tác…", cảnh báo rượu bia).
+    // Giữ ở bài chính cùng hashtag nếu ngắn, vì thường là câu bắt buộc phải hiện cùng bài.
+    let footer_start = hashtag_spans(&all).last().and_then(|&(s, l)| {
+        let nl = all[s + l..].iter().position(|c| *c == '\n')? + s + l + 1;
+        let f: String = all[nl..].iter().collect();
+        let f = f.trim();
+        let ok = !f.is_empty() && f.chars().count() <= THREADS_FOOTER_MAX && !f.contains('#');
+        ok.then_some(nl)
+    });
+    let footer: String = footer_start
+        .map(|n| all[n..].iter().collect::<String>().trim().to_string())
+        .unwrap_or_default();
+    let chars: Vec<char> = all[..footer_start.unwrap_or(all.len())].to_vec();
     let spans = hashtag_spans(&chars);
     let tags: Vec<String> = spans
         .iter()
@@ -229,11 +245,15 @@ pub fn threads_parts(caption: &str) -> Option<Vec<String>> {
         });
     }
     let body = body_lines.join("\n").trim().to_string();
-    let tail = if tags.is_empty() {
-        format!("\n\n{THREADS_MORE}")
-    } else {
-        format!("\n\n{THREADS_MORE}\n\n{}", tags.join(" "))
-    };
+    let mut tail = format!("\n\n{THREADS_MORE}");
+    if !tags.is_empty() {
+        tail.push_str("\n\n");
+        tail.push_str(&tags.join(" "));
+    }
+    if !footer.is_empty() {
+        tail.push('\n');
+        tail.push_str(&footer);
+    }
     let budget = max.checked_sub(tail.chars().count())?;
     if budget < THREADS_MIN_HEAD {
         return None;
@@ -815,6 +835,26 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         assert_eq!(joined, body.trim());
+    }
+
+    #[test]
+    fn threads_footer_after_hashtags_stays_in_main_post() {
+        let max = limits::get().threads.text_max_chars as usize;
+        let body = "Một câu nội dung khá dài để vượt giới hạn. ".repeat(14);
+        let footer =
+            "Nội dung hợp tác cùng Bia Saigon.\nNGƯỜI DƯỚI 18 TUỔI KHÔNG ĐƯỢC UỐNG RƯỢU BIA.";
+        let cap = format!("{body}\n\n#BiaSaigon #MuonSacVietNam\n{footer}");
+        let parts = threads_parts(&cap).unwrap();
+        assert!(parts.len() >= 2);
+        assert!(parts[0].chars().count() <= max);
+        assert!(
+            parts[0].ends_with(&format!(
+                "{THREADS_MORE}\n\n#BiaSaigon #MuonSacVietNam\n{footer}"
+            )),
+            "{}",
+            parts[0]
+        );
+        assert!(parts[1..].iter().all(|p| !p.contains("18 TUỔI")));
     }
 
     #[test]
