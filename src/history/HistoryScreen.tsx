@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type HistoryEntry, type HistoryPage, type Platform } from "../lib/api";
+import { PostLink } from "../lib/PostLink";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; page: HistoryPage };
 
@@ -127,9 +128,9 @@ function Row({ e }: { e: HistoryEntry }) {
       {e.title && e.platform === "youtube" && <p className="mt-1 font-semibold">{e.title}</p>}
       <p className="mt-1 line-clamp-2 whitespace-pre-line text-mute">{e.caption || "(không có caption)"}</p>
       {e.external_url && (
-        <a className="mt-1 inline-block font-semibold text-brand underline" href={e.external_url} target="_blank" rel="noreferrer">
+        <PostLink className="mt-1 inline-block font-semibold text-brand underline" url={e.external_url}>
           Xem bài trên {PLATFORM_NAME[e.platform]}
-        </a>
+        </PostLink>
       )}
     </li>
   );

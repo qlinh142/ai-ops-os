@@ -62,20 +62,48 @@ pub fn graph_error(status: u16, body: &str) -> GraphError {
     let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     let e = &v["error"];
     let code = e["code"].as_i64().unwrap_or(0);
+    // rupload.facebook.com báo lỗi dạng {"debug_info":{"message","type","retriable"}}.
+    let d = &v["debug_info"];
     let message = e["error_user_msg"]
         .as_str()
         .or_else(|| e["message"].as_str())
-        .unwrap_or("Meta báo lỗi")
-        .to_string();
+        .or_else(|| d["message"].as_str())
+        .filter(|m| !m.trim().is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| unknown_body(status, body));
     // 1, 2: lỗi tạm; 4, 17, 32, 613: vượt giới hạn gọi; 5xx: máy chủ.
     let transient = status >= 500
         || e["is_transient"].as_bool() == Some(true)
+        || d["retriable"].as_bool() == Some(true)
         || matches!(code, 1 | 2 | 4 | 17 | 32 | 613);
     GraphError {
         status,
         code,
         message,
         transient,
+    }
+}
+
+/// Lỗi không có thông báo rõ: ghi mã HTTP và đoạn đầu nội dung trả về (đã che phần giống token) để biết lý do.
+fn unknown_body(status: u16, body: &str) -> String {
+    let short: String = body
+        .split_whitespace()
+        .map(|w| {
+            if w.len() > 40 && w.chars().all(|c| c.is_ascii_alphanumeric()) {
+                "***"
+            } else {
+                w
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(200)
+        .collect();
+    if short.is_empty() {
+        format!("Meta báo lỗi (HTTP {status}, không kèm nội dung)")
+    } else {
+        format!("Meta báo lỗi (HTTP {status}): {short}")
     }
 }
 
@@ -168,6 +196,7 @@ fn rupload(url: &str, token: &str, job: &Job) -> Result<(), PublishError> {
         .header("Authorization", &format!("OAuth {token}"))
         .header("offset", "0")
         .header("file_size", &job.video_size.to_string())
+        .header("Content-Length", &job.video_size.to_string())
         .header("Content-Type", "application/octet-stream")
         .send(ureq::SendBody::from_owned_reader(file))
         .map_err(|e| before(net(e)))?;
@@ -877,6 +906,24 @@ mod tests {
         assert_eq!(before(e).code, "auth_expired");
         assert!(graph_error(502, "rác").transient);
         assert!(graph_error(400, r#"{"error":{"code":9007,"is_transient":true}}"#).transient);
+    }
+
+    #[test]
+    fn rupload_errors_have_reason() {
+        let e = graph_error(
+            400,
+            r#"{"debug_info":{"retriable":false,"type":"OAuthException","message":"Request has invalid authorization header"}}"#,
+        );
+        assert_eq!(e.message, "Request has invalid authorization header");
+        assert!(!e.transient);
+        assert!(graph_error(500, r#"{"debug_info":{"retriable":true,"message":"x"}}"#).transient);
+        let e = graph_error(413, "<html>Too large</html>");
+        assert!(e.message.contains("HTTP 413") && e.message.contains("Too large"));
+        let tok = "EAAB".to_string() + &"x".repeat(60);
+        assert!(!graph_error(400, &format!("bad {tok}"))
+            .message
+            .contains(&tok));
+        assert!(graph_error(400, "").message.contains("HTTP 400"));
     }
 
     #[test]

@@ -67,6 +67,13 @@ pub struct AppInfo {
     limits_verified_on: String,
 }
 
+/// Mở bài đã đăng trong trình duyệt mặc định. Chỉ nhận địa chỉ bài trên bốn nền tảng (kiểm ở lõi).
+#[tauri::command]
+pub fn open_post_url(url: String) -> CmdResult<()> {
+    let url = ai_ops_core::queue::check_open_url(&url)?;
+    open::that_detached(url).map_err(|_| CommandError("Không mở được trình duyệt.".into()))
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     AppInfo {

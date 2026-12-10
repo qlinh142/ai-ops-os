@@ -121,6 +121,7 @@ export type Attempt<T> =
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
+  openPostUrl: (url: string) => invoke<null>("open_post_url", { url }),
   lockStatus: () => invoke<LockStatus>("lock_status"),
   lockSetup: (pin: string) => invoke<string>("lock_setup", { pin }),
   unlockPin: (pin: string) => invoke<Attempt<null>>("unlock_pin", { pin }),

@@ -22,6 +22,7 @@ import {
   type TargetStatus,
 } from "../lib/api";
 import { STATUS_BADGE } from "../lib/status";
+import { PostLink } from "../lib/PostLink";
 
 const DAY = 86_400_000;
 const VN = 7 * 3_600_000;
@@ -692,9 +693,9 @@ function Detail(props: {
                 <span className="w-24 font-semibold">{PLATFORM_NAME[t.platform]}</span>
                 <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS[t.status][0]}`}>{STATUS[t.status][1]}</span>
                 {t.external_url && (
-                  <a className="underline" href={t.external_url} target="_blank" rel="noreferrer">
+                  <PostLink className="underline" url={t.external_url}>
                     Xem bài
-                  </a>
+                  </PostLink>
                 )}
                 {t.status === "failed" && (
                   <button
