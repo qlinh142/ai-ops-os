@@ -1,123 +1,104 @@
-# Hướng dẫn: kết nối Instagram, Threads và Facebook (bản 0.0.23)
+# Hướng dẫn thiết lập kết nối mạng xã hội — cho chủ phần mềm (bản 0.0.31)
 
-Bạn làm việc này một lần, mất khoảng 45 phút. Cả ba mạng dùng chung **một Meta App**. Instagram và Threads **không cần fanpage**, và mỗi mạng có thể dùng một tài khoản (email) khác nhau.
+Làm **một lần** cho cả công ty, khoảng 1 giờ. Sau đó mỗi người dùng chỉ cần được thêm quyền và tự bấm Kết nối trong phần mềm (`huong-dan-nguoi-dung-ket-noi.md`). Sự cố đã gặp và cách xử lý: `SU_CO_KET_NOI_MXH.md`.
 
-Phần mềm **không bao giờ** hỏi mật khẩu. Các App Secret chỉ được dán vào **Cloud Shell của Google** (bước D), không dán vào chat, GitHub hay phần mềm.
+Phần mềm **không bao giờ** hỏi mật khẩu. App Secret chỉ được dán vào **Cloud Shell của Google** (bước E), không dán vào chat, GitHub hay phần mềm.
+
+## Cấu hình hiện tại (10/12/2026)
+
+| Thành phần | Giá trị |
+| --- | --- |
+| Meta App | ID `1741274727441161`, chế độ phát triển (development), thuộc Business Portfolio "Content Publisher" |
+| Threads App ID | `1171155752089533` |
+| Instagram (Unified login) | Configuration ID `1469508461379558` (system-user token, không hết hạn, tài sản Instagram accounts) |
+| Facebook Login for Business | Configuration "Post Fanpage", ID `990547207148320` (user token) |
+| Dự án Google Cloud / Firebase | `content-publisher-4a54f`, vùng `asia-southeast1` |
+| Hàm đổi mã | `https://asia-southeast1-content-publisher-4a54f.cloudfunctions.net/doima` |
+
+Các mã trên không phải bí mật. App Secret, khóa ký cập nhật thì có, và chỉ nằm ở Firebase Secret Manager / GitHub secrets.
 
 ## Mỗi bước dùng tài khoản nào
 
 | Việc | Tài khoản |
 | --- | --- |
-| Tạo Meta App (B, C, E) | Facebook cá nhân. Nên là Facebook có quyền trên Page (quyền **Nội dung** là đủ). |
-| Firebase, Cloud Shell (D) | Tài khoản Google đã tạo dự án Google Cloud cho YouTube |
-| GitHub (F) | Tài khoản sở hữu repo `qlinh142/ai-ops-os` |
-| Kết nối trong phần mềm (G) | Instagram, Threads, Facebook dùng tài khoản thật sẽ đăng bài |
+| Business Portfolio, vai trò app (B, D) | Tài khoản Facebook có **toàn quyền** portfolio (tài khoản B) |
+| Meta App: use case, configuration, quyền (C) | Tài khoản sở hữu app (tài khoản B) |
+| Google Cloud, Firebase, Cloud Shell (E, F) | Tài khoản Google đã tạo dự án `content-publisher-4a54f` |
+| GitHub secrets (G) | Tài khoản sở hữu repo `qlinh142/ai-ops-os` |
+| Kết nối trong phần mềm | Tài khoản thật sẽ đăng bài (xem hướng dẫn người dùng) |
 
-Bạn có thể làm Instagram và Threads trước, rồi thêm Facebook sau: ở bước D, khi được hỏi mã của Facebook thì bấm Enter để bỏ trống.
+Trước mỗi bước, **đăng xuất tài khoản khác trên trình duyệt** hoặc dùng cửa sổ ẩn danh. Phần lớn lỗi Meta là do đăng nhập nhầm tài khoản.
 
-## A. Chuẩn bị
+## A. Chuẩn bị tài khoản mạng xã hội
 
-1. **Instagram** phải là **tài khoản chuyên nghiệp** (Business hoặc Creator). Trên app Instagram: **Cài đặt → Loại tài khoản và công cụ → Chuyển sang tài khoản chuyên nghiệp**. Không cần gắn với Page.
-2. **Threads**: tài khoản Threads sẽ đăng bài.
-3. **Facebook** (làm sau cũng được): Facebook cá nhân có quyền **Nội dung** trên Page.
+1. **Instagram** là tài khoản chuyên nghiệp (Business hoặc Creator): app Instagram → Cài đặt → Loại tài khoản và công cụ → Chuyển sang tài khoản chuyên nghiệp.
+2. **Facebook Page**: người đăng chỉ cần quyền **Nội dung** trên Page, không cần toàn quyền.
+3. **Threads**: tài khoản Threads gắn với Instagram sẽ đăng.
+4. **YouTube**: kênh thuộc tài khoản Google sẽ đăng.
 
-## B. Tạo Meta App
+## B. Business Portfolio (một lần)
 
-1. Vào [developers.facebook.com](https://developers.facebook.com) bằng Facebook cá nhân, chọn **My Apps → Create App**.
-2. Đặt tên `Content Publisher`, email liên hệ là Gmail team.
-3. Ở bước chọn **use case**, tick:
-   - **Manage messaging & content on Instagram**
-   - **Access the Threads API**
-   - **Manage everything on your Page** (cho Facebook)
-4. Bước Business Portfolio: chọn Portfolio của công ty nếu bạn có quyền. Không có quyền thì bỏ qua, app vẫn dùng được ở chế độ thử.
-5. Bấm **Create app**.
+1. Vào [business.facebook.com](https://business.facebook.com/overview) bằng tài khoản B, tạo portfolio "Content Publisher". Không cần xác minh doanh nghiệp, không cần tài khoản quảng cáo. Không nhập thông tin giả.
+2. **Cài đặt → Tài khoản → Tài khoản Instagram → Thêm**: thêm Instagram sẽ đăng.
+3. **Cài đặt → Người**: mời các tài khoản Facebook khác (ví dụ người có quyền Nội dung trên Page) làm quản trị viên hoặc nhân viên.
 
-## C. Lấy mã và mời tài khoản thử
+## C. Meta App
 
-Ghi các mã vào một ghi chú trên máy. **App Secret thì không ghi lại**: để nguyên trên trang, đến bước D mới mở ra chép.
-
-**Instagram, app Meta tạo từ cuối 10/2026 (Unified login)**
-
-App mới không còn mục "API setup with Instagram login". Instagram dùng **API setup with Unified login**: cần Business Portfolio, **không** cần gắn Instagram với Page.
-- U1. Tạo Business Portfolio ở [business.facebook.com](https://business.facebook.com/overview) (điện thoại được: bật "Trang web cho máy tính"). Không cần xác minh doanh nghiệp.
-- U2. Trong app: **Trường hợp sử dụng → Quản lý nhắn tin và nội dung trên Instagram → Tùy chỉnh → API setup with Unified login**, bấm **+ Trang quản lý tài sản doanh nghiệp**, chọn portfolio ở U1.
-- U3. Tạo configuration cho Instagram: Access token **System-user access token**, hết hạn **Never**; tài sản **Instagram accounts**; quyền `instagram_basic`, `instagram_content_publish`. Ghi lại **Configuration ID** (dùng ở bước F, tên `INSTAGRAM_CONFIG_ID`).
-- U4. Ghi **App ID** ở **App settings → Basic** (cũng là `META_APP_ID`); App Secret dùng ở bước D (ô `META_APP_SECRET`). Ở bước D bấm Enter bỏ trống INSTAGRAM_APP_ID.
-- U5. Đường chuyển về dùng chung với Facebook: `<địa chỉ hàm>/meta` (bước E.3).
-
-Bỏ qua mục 1 đến 3 dưới đây nếu làm theo Unified login.
-
-**Instagram, app Meta cũ (Instagram login)**
-1. Menu trái: **Instagram → API setup with Instagram login**.
-2. Mục **1. Generate access tokens → Add account**: đăng nhập tài khoản Instagram sẽ đăng bài. Bước này mời tài khoản đó làm **Instagram Tester**. Mở Instagram trên web: **Cài đặt → Ứng dụng và trang web → Lời mời tester**, rồi bấm **Chấp nhận**.
-3. Mục **3. Set up Instagram business login → Business login settings**: ghi lại **Instagram App ID**. Ô **Instagram app secret** dùng ở bước D.
-
-**Threads**
-4. Menu trái: **Threads → Settings**. Ghi lại **Threads App ID**. Ô **Threads App Secret** dùng ở bước D.
-5. **App roles → Roles → Add People → Threads Tester**: nhập tên tài khoản Threads. Trên app Threads: **Cài đặt → Tài khoản → Quyền truy cập website → Lời mời**, bấm **Chấp nhận**.
-
-**Facebook** (bỏ qua nếu làm sau)
-6. **App settings → Basic**: ghi lại **App ID**. Ô **App Secret** dùng ở bước D.
-7. **Facebook Login for Business → Configurations → Create configuration**:
+1. [developers.facebook.com](https://developers.facebook.com) → **My Apps → Create App**, tên `Content Publisher`. Use case: **Manage messaging & content on Instagram**, **Access the Threads API**, **Manage everything on your Page**. Gắn với portfolio ở B.
+2. **Instagram (Unified login)**: Use cases → Instagram → Customize → **API setup with Unified login** → gắn portfolio. Tạo configuration:
+   - Access token **System-user access token**, hết hạn **Never**.
+   - Tài sản **chỉ Instagram accounts** (không tick tài khoản quảng cáo).
+   - Quyền `instagram_basic`, `instagram_content_publish`.
+   - Ghi **Configuration ID** → secret `INSTAGRAM_CONFIG_ID`.
+3. **Facebook**: Facebook Login for Business → Configurations → Create:
    - Login variation **General**, Access token **User access token**.
-   - Quyền: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `business_management`.
-   - Lưu lại, rồi ghi **Configuration ID**.
-8. Nếu Facebook dùng để kết nối Page **khác** Facebook đã tạo app: **App roles → Roles → Add People**, thêm Facebook đó làm **Tester**. Người đó vào [developers.facebook.com/requests](https://developers.facebook.com/requests) để chấp nhận.
+   - Quyền `business_management`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`.
+   - Ghi **Configuration ID** → secret `META_LOGIN_CONFIG_ID`.
+4. **Threads**: Use cases → Access the Threads API → Customize → Permissions: `threads_basic`, `threads_content_publish`, **`threads_manage_replies`** (để đăng phần caption dư thành bình luận, 0.0.27). Settings: ghi **Threads App ID** → secret `THREADS_APP_ID`.
+5. **App settings → Basic**: ghi **App ID** → secret `META_APP_ID`. App Secret và Threads App Secret để nguyên trên trang, đến bước E mới mở ra chép.
+6. Giữ app ở chế độ **development**: chỉ tài khoản có vai trò trong app đăng được, không cần App Review (bản cho người ngoài v1.0 mới cần).
 
-## D. Triển khai hàm đổi mã trên Firebase
+## D. Thêm vai trò cho người dùng
 
-Hàm này giữ các App Secret trên máy chủ Google, để App Secret không bao giờ nằm trong bộ cài.
+App thuộc portfolio nên vai trò app gán trong **Business Suite**, không gán ở trang app:
 
-1. Vào [console.firebase.google.com](https://console.firebase.google.com), chọn **Add project**, rồi chọn đúng dự án Google Cloud đang dùng cho YouTube.
-2. Chuyển sang gói **Blaze** (dùng tài khoản thanh toán có credit). Đặt **Budget alert** khoảng 100.000 đ.
-3. **Storage → Get started**, chọn vùng `asia-southeast1`. Đây là kho tạm cho video Instagram và Threads, tự xóa sau 1 ngày.
-4. Mở [Cloud Shell](https://shell.cloud.google.com). Bấm **⋮ → Upload** và tải lên file `cloud.zip` **mới** (Claude gửi kèm hướng dẫn này). Sau đó chạy:
+1. Người được thêm phải **đăng ký tài khoản nhà phát triển** trước: vào developers.facebook.com bằng Facebook của họ, bấm Get started.
+2. **Business Suite → Cài đặt → Ứng dụng → Content Publisher → Thử nghiệm ứng dụng (Tester) → Thêm người**.
+3. Người đó chấp nhận ở [developers.facebook.com/requests](https://developers.facebook.com/requests).
+4. **Threads**: App roles → Roles → Add People → **Threads Tester** (tên Threads). Người đó chấp nhận trong app Threads: Cài đặt → Tài khoản → Quyền truy cập website → Lời mời.
+
+## E. Hàm đổi mã trên Firebase
+
+Hàm giữ App Secret trên máy chủ Google (Secret Manager), đổi mã đăng nhập lấy token và mã hóa token về thẳng phần mềm; nó cũng cấp link ký tạm cho kho video tạm (Instagram, Threads).
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → Add project → chọn dự án Google Cloud `content-publisher-4a54f`. Gói **Blaze**, đặt Budget alert.
+2. **Storage → Get started** (kho tạm, tự xóa sau 1 ngày).
+3. [Cloud Shell](https://shell.cloud.google.com): `rm -rf cloud cloud.zip`, rồi **⋮ → Upload** file `cloud.zip` mới nhất (trong `/mnt/project-files/ai-ops-os/` hoặc Claude gửi), rồi:
    ```bash
-   unzip -o cloud.zip && bash cloud/trien-khai.sh <PROJECT_ID>
+   unzip -o cloud.zip && bash cloud/trien-khai.sh content-publisher-4a54f
    ```
-   Lệnh sẽ hỏi lần lượt:
-   - **INSTAGRAM_APP_ID**, **THREADS_APP_ID**, **META_APP_ID**. Facebook làm sau thì bấm Enter ở META_APP_ID.
-   - App Secret của từng mạng đã điền mã: **INSTAGRAM_APP_SECRET**, **THREADS_APP_SECRET**, **META_APP_SECRET**. Mở ô secret trên trang Meta (bước C), chép và dán vào đây. Màn hình không hiện ký tự, đó là bình thường.
+   Trả lời: INSTAGRAM_APP_ID **Enter** (bỏ trống, app mới dùng Unified login), THREADS_APP_ID `1171155752089533`, META_APP_ID `1741274727441161`. Các App Secret: lần đầu dán từ trang Meta (màn hình không hiện ký tự); những lần sau bấm **Enter** để giữ khóa đã lưu.
+4. Chờ 3–5 phút đến khi in ra địa chỉ hàm.
 
-   Cuối cùng lệnh in ra **địa chỉ hàm**, dạng `https://asia-southeast1-<project>.cloudfunctions.net/doima`, kèm các địa chỉ cần khai báo ở bước E.
+## F. Địa chỉ chuyển về trong Meta App
 
-## E. Khai báo địa chỉ hàm trong Meta App
+Khớp **từng ký tự**, không có `/` cuối:
+- Facebook Login for Business → Settings → Valid OAuth Redirect URIs: `<địa chỉ hàm>/meta` (dùng chung cho Facebook và Instagram Unified login).
+- Threads → Settings → Redirect Callback URLs (và hai ô Uninstall, Delete): `<địa chỉ hàm>/threads`.
 
-Mỗi địa chỉ phải khớp **từng ký tự** với địa chỉ lệnh in ra. Không có dấu `/` ở cuối. Meta đôi khi tự thêm dấu `/`, nên lưu xong hãy kiểm lại.
+## G. YouTube (Google Cloud)
 
-1. **Instagram → API setup with Instagram login → Business login settings → OAuth redirect URIs**: điền `<địa chỉ hàm>/instagram`.
-2. **Threads → Settings → Redirect Callback URLs**: điền `<địa chỉ hàm>/threads`. Hai ô Uninstall và Delete callback điền cùng địa chỉ đó.
-3. Facebook: **Facebook Login for Business → Settings → Valid OAuth Redirect URIs**: điền `<địa chỉ hàm>/meta`.
+1. Google Cloud Console → APIs & Services → bật **YouTube Data API v3** (và **Google Drive API** nếu dùng nguồn Drive).
+2. **OAuth consent screen**: loại External, trạng thái **Testing**; thêm Gmail của từng người dùng vào **Test users** (tối đa 100).
+3. **Credentials → Create OAuth client ID → Desktop app**. Client ID và Client secret → secret `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+4. (Tùy chọn, nguồn Drive) **Credentials → API key**, giới hạn cho Drive API; người dùng dán khóa này trong phần mềm (cất ở Credential Manager).
 
-## F. Thêm mã vào GitHub
+## H. GitHub secrets và phát hành
 
-Vào [Actions secrets](https://github.com/qlinh142/ai-ops-os/settings/secrets/actions), bấm **New repository secret**, rồi thêm lần lượt:
+[Actions secrets](https://github.com/qlinh142/ai-ops-os/settings/secrets/actions) cần có: `EXCHANGE_URL`, `META_APP_ID`, `META_LOGIN_CONFIG_ID`, `INSTAGRAM_CONFIG_ID`, `THREADS_APP_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `TAURI_UPDATER_PUBKEY`, `SECRETS_TOKEN`. Thêm hoặc đổi secret xong phải **phát hành bản mới** thì bộ cài mới có mã. Merge vào `main` tự chạy workflow **Phát hành** (khoảng 15 phút).
 
-| Tên | Giá trị | Khi nào |
-| --- | --- | --- |
-| `EXCHANGE_URL` | Địa chỉ hàm (D.4), không có `/` ở cuối | Bắt buộc |
-| `INSTAGRAM_APP_ID` | Instagram App ID (C.3) | Instagram, app cũ |
-| `INSTAGRAM_CONFIG_ID` | Configuration ID của Unified login (C.U3), cần cả `META_APP_ID` | Instagram, app mới |
-| `THREADS_APP_ID` | Threads App ID (C.4) | Threads |
-| `META_APP_ID` | App ID (C.6) | Facebook |
-| `META_LOGIN_CONFIG_ID` | Configuration ID (C.7) | Facebook |
+## I. Kiểm tra sau thiết lập
 
-Các giá trị này không phải bí mật. App Secret thì có, nhưng nó đã nằm trên Firebase. Thêm xong, **báo Claude** để phát hành bản mới có các mã này.
-
-## G. Kết nối trong phần mềm
-
-1. Cập nhật lên bản mới: tải file `_cap-nhat.zip` vào thư mục Tải về, rồi vào **Cài đặt → Cập nhật**.
-2. **Tài khoản → Kết nối Instagram**: đăng nhập Instagram chuyên nghiệp, bấm **Cho phép**. Với Unified login, trang đăng nhập là của Facebook/Meta: chọn portfolio, tích tài khoản Instagram, rồi bấm **Lưu/Tiếp tục**.
-3. **Tài khoản → Kết nối Threads**: đăng nhập Threads, bấm **Cho phép**.
-4. **Tài khoản → Kết nối Facebook**: đăng nhập Facebook, rồi chọn Page.
-5. Đăng thử mỗi mạng một bài.
-
-Nếu trình duyệt đang đăng nhập sẵn một tài khoản khác, hãy đăng xuất trên trình duyệt trước rồi bấm Kết nối.
-
-## Sự cố thường gặp
-
-- **"Invalid redirect_uri" / "URL bị chặn"**: địa chỉ ở bước E chưa khớp từng ký tự (thường do thừa dấu `/` ở cuối).
-- **Instagram báo không có quyền, hoặc không thấy tài khoản**: chưa chấp nhận lời mời Instagram Tester (C.2), hoặc Instagram chưa là tài khoản chuyên nghiệp (A.1).
-- **Threads báo không có quyền**: chưa chấp nhận lời mời Threads Tester (C.5).
-- **"Hàm chưa thiết lập Instagram/Threads/Facebook"**: ở bước D bạn đã bỏ trống mã của mạng đó. Chạy lại lệnh ở D.4 và điền đủ.
-- **Facebook: danh sách Page trống**: Facebook đang đăng nhập không có quyền trên Page, hoặc chưa tick Page ở màn cho phép quyền.
+1. Cài bản mới, kết nối đủ 4 nền tảng (hướng dẫn người dùng).
+2. Đăng ngay một bài thử có caption dài hơn 500 ký tự lên cả 4 nền tảng.
+3. Kiểm: Facebook có Reels; Instagram có Reels, tối đa 5 hashtag; Threads có bài chính kèm hashtag và bình luận phần tiếp; YouTube đúng chế độ hiển thị. Bấm "Xem bài" mở đúng link.
