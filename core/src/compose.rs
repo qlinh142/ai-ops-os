@@ -155,6 +155,99 @@ pub fn caption_for(caption: &str, platform: Platform) -> String {
     lines.join("\n").trim_end().to_string()
 }
 
+/// Dòng nối bài chính Threads với phần bình luận bên dưới.
+pub const THREADS_MORE: &str = "(tiếp ở bình luận 👇)";
+/// Phần nội dung tối thiểu còn lại ở bài chính Threads sau khi chừa chỗ cho hashtag.
+const THREADS_MIN_HEAD: usize = 80;
+
+/// Cắt `text` thành đoạn đầu dài tối đa `max` ký tự, ưu tiên cắt ở cuối câu, rồi ở khoảng trắng,
+/// cuối cùng mới cắt cứng. Trả (đầu, phần còn lại), cả hai đã bỏ khoảng trắng hai đầu.
+fn cut_at_sentence(text: &str, max: usize) -> (String, String) {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max {
+        return (text.trim().to_string(), String::new());
+    }
+    let window = &chars[..max];
+    // Vị trí ngay sau dấu kết câu (theo sau là khoảng trắng) hoặc xuống dòng.
+    let sentence = (1..=max).rev().find(|&i| {
+        let c = window[i - 1];
+        let next_space = chars.get(i).is_none_or(|n| n.is_whitespace());
+        c == '\n' || (matches!(c, '.' | '!' | '?' | '…') && next_space)
+    });
+    let cut = match sentence {
+        Some(i) if i >= max / 3 => i,
+        _ => (1..=max)
+            .rev()
+            .find(|&i| chars[i].is_whitespace())
+            .filter(|&i| i >= max / 3)
+            .unwrap_or(max),
+    };
+    let head: String = chars[..cut].iter().collect();
+    let rest: String = chars[cut..].iter().collect();
+    (head.trim().to_string(), rest.trim().to_string())
+}
+
+/// Chia caption cho Threads (giới hạn `text_max_chars` mỗi bài).
+/// Vừa giới hạn: một phần, giữ nguyên. Dài hơn: bài chính gồm phần đầu nội dung (cắt ở cuối câu),
+/// dòng "(tiếp ở bình luận 👇)" và toàn bộ hashtag; phần nội dung còn lại vào các bình luận nối tiếp.
+/// Trả None khi hashtag quá dài, không còn chỗ cho nội dung ở bài chính.
+pub fn threads_parts(caption: &str) -> Option<Vec<String>> {
+    let max = limits::get().threads.text_max_chars as usize;
+    let caption = caption.trim();
+    if caption.chars().count() <= max {
+        return Some(vec![caption.to_string()]);
+    }
+    let chars: Vec<char> = caption.chars().collect();
+    let spans = hashtag_spans(&chars);
+    let tags: Vec<String> = spans
+        .iter()
+        .map(|&(s, l)| chars[s..s + l].iter().collect())
+        .collect();
+    let mut drop = vec![false; chars.len()];
+    for &(start, len) in &spans {
+        for d in drop.iter_mut().skip(start).take(len) {
+            *d = true;
+        }
+    }
+    let body: String = chars
+        .iter()
+        .zip(drop)
+        .filter(|(_, d)| !d)
+        .map(|(c, _)| *c)
+        .collect();
+    // Bỏ dòng chỉ còn khoảng trắng và khoảng trắng thừa cuối dòng sau khi rút hashtag.
+    let mut body_lines: Vec<String> = Vec::new();
+    for line in body.lines() {
+        let l = line.trim_end();
+        if l.trim().is_empty() && body_lines.last().is_none_or(|p| p.is_empty()) {
+            continue;
+        }
+        body_lines.push(if l.trim().is_empty() {
+            String::new()
+        } else {
+            l.to_string()
+        });
+    }
+    let body = body_lines.join("\n").trim().to_string();
+    let tail = if tags.is_empty() {
+        format!("\n\n{THREADS_MORE}")
+    } else {
+        format!("\n\n{THREADS_MORE}\n\n{}", tags.join(" "))
+    };
+    let budget = max.checked_sub(tail.chars().count())?;
+    if budget < THREADS_MIN_HEAD {
+        return None;
+    }
+    let (head, mut rest) = cut_at_sentence(&body, budget);
+    let mut parts = vec![format!("{head}{tail}")];
+    while !rest.is_empty() {
+        let (h, r) = cut_at_sentence(&rest, max);
+        parts.push(h);
+        rest = r;
+    }
+    Some(parts)
+}
+
 /// Hashtag bị bỏ khi đăng Instagram (để báo trước cho người dùng).
 pub fn instagram_dropped_hashtags(caption: &str) -> Vec<String> {
     let max = limits::get().instagram.max_hashtags as usize;
@@ -260,13 +353,24 @@ pub fn validate(
             Platform::Threads => {
                 let th = &l.threads;
                 if c.chars > th.text_max_chars as usize {
-                    out.push(err(
-                        some,
-                        format!(
-                            "Caption dài {} ký tự, Threads chỉ nhận tối đa {}.",
-                            c.chars, th.text_max_chars
-                        ),
-                    ));
+                    match threads_parts(caption) {
+                        Some(parts) => out.push(warn(
+                            some,
+                            format!(
+                                "Caption dài {} ký tự, Threads nhận tối đa {} mỗi bài: bài chính đăng phần đầu kèm toàn bộ hashtag, phần còn lại đăng thành {} bình luận ngay dưới bài.",
+                                c.chars,
+                                th.text_max_chars,
+                                parts.len() - 1
+                            ),
+                        )),
+                        None => out.push(err(
+                            some,
+                            format!(
+                                "Hashtag quá dài, bài chính Threads (tối đa {} ký tự) không còn chỗ cho nội dung. Bớt hashtag rồi thử lại.",
+                                th.text_max_chars
+                            ),
+                        )),
+                    }
                 }
                 if c.links > th.max_links as usize {
                     out.push(err(
@@ -648,6 +752,11 @@ mod tests {
         let issues = validate(&long, None, &[Platform::Threads, Platform::Facebook], None);
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].platform, Some(Platform::Threads));
+        assert_eq!(
+            issues[0].level,
+            Level::Warning,
+            "dài quá thì chia bình luận, không chặn"
+        );
         assert!(validate(
             &"a".repeat(l.threads.text_max_chars as usize),
             None,
@@ -668,6 +777,62 @@ mod tests {
             "không chặn, phần mềm tự bỏ khi đăng"
         );
         assert!(issues[0].message.contains("#t5"));
+    }
+
+    #[test]
+    fn threads_short_caption_is_one_part() {
+        assert_eq!(threads_parts("  Ngắn #a  ").unwrap(), vec!["Ngắn #a"]);
+    }
+
+    #[test]
+    fn threads_long_caption_keeps_hashtags_in_main_post() {
+        let max = limits::get().threads.text_max_chars as usize;
+        let sentence = "Hôm nay mình đi Uniqlo săn đồ giảm giá rất vui. ";
+        let body = sentence.repeat(14);
+        let cap = format!("{body}\n\n#UNIQLO #Kanshasai #NangThuVaThich");
+        let parts = threads_parts(&cap).unwrap();
+        assert!(parts.len() >= 2);
+        for p in &parts {
+            assert!(
+                p.chars().count() <= max,
+                "mỗi phần tối đa {max}: {}",
+                p.chars().count()
+            );
+        }
+        let main = &parts[0];
+        assert!(main.ends_with(&format!(
+            "{THREADS_MORE}\n\n#UNIQLO #Kanshasai #NangThuVaThich"
+        )));
+        assert!(main.starts_with("Hôm nay"));
+        assert!(main.contains("rất vui.\n\n"), "cắt ở cuối câu");
+        for p in &parts[1..] {
+            assert!(!p.contains('#'), "bình luận không có hashtag");
+            assert!(p.ends_with("vui."), "cắt ở cuối câu: {p}");
+        }
+        // Không mất chữ nào của nội dung.
+        let joined: String = std::iter::once(main.split(THREADS_MORE).next().unwrap().trim())
+            .chain(parts[1..].iter().map(|p| p.as_str()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(joined, body.trim());
+    }
+
+    #[test]
+    fn threads_hashtags_too_long_is_error() {
+        let tags = (0..60)
+            .map(|i| format!("#hashtag{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let cap = format!("{} {tags}", "a ".repeat(100));
+        assert!(threads_parts(&cap).is_none());
+        let issues = validate(&cap, None, &[Platform::Threads], None);
+        assert!(issues.iter().any(|i| i.level == Level::Error));
+    }
+
+    #[test]
+    fn cut_without_sentence_end_uses_space() {
+        let (h, r) = cut_at_sentence("một hai ba bốn năm", 9);
+        assert_eq!((h.as_str(), r.as_str()), ("một hai", "ba bốn năm"));
     }
 
     #[test]

@@ -441,6 +441,7 @@ impl Publisher for YouTube {
         Ok(Published {
             external_url: Some(format!("https://youtu.be/{id}")),
             external_post_id: id,
+            note: None,
         })
     }
 }

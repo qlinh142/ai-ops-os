@@ -72,10 +72,12 @@ fn create_update_list_delete_draft() {
         &input(&v, &"x".repeat(501), &[Platform::Threads]),
     )
     .unwrap();
-    assert!(d2
-        .issues
-        .iter()
-        .any(|i| i.platform == Some(Platform::Threads) && i.level == Level::Error));
+    assert!(
+        d2.issues
+            .iter()
+            .any(|i| i.platform == Some(Platform::Threads) && i.level == Level::Warning),
+        "dài quá 500: báo sẽ chia bình luận"
+    );
     assert_eq!(compose::list(&conn).unwrap().len(), 1);
 
     compose::delete(&mut conn, &d.id).unwrap();

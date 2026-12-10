@@ -131,7 +131,11 @@ fn draft_with_errors_cannot_be_scheduled() {
         &post,
         &DraftInput {
             video_id: compose::get(&conn, &post).unwrap().video_id,
-            caption: "x".repeat(501),
+            // 6 link: Threads chỉ nhận 5, là lỗi chặn đặt lịch.
+            caption: (0..6)
+                .map(|i| format!("https://a{i}.vn"))
+                .collect::<Vec<_>>()
+                .join(" "),
             youtube_title: None,
             platforms: vec![Platform::Threads],
             planned_at: None,
@@ -191,6 +195,39 @@ fn publishes_due_post_once() {
     assert_eq!(attempts, 1);
     let items = queue::list(&conn, NOW + Duration::minutes(11)).unwrap();
     assert_eq!(items[0].status, Status::Published);
+}
+
+#[test]
+fn published_with_note_keeps_published_and_shows_note() {
+    let mut conn = common::mem();
+    let post = draft(&conn, &[Platform::Threads]);
+    connect(&conn, Platform::Threads);
+    queue::schedule(&mut conn, &post, Some("2026-12-07T01:10:00Z"), None, NOW).unwrap();
+    let db = Mutex::new(conn);
+    let fake = Arc::new(FakePublisher::new(vec![Behavior::OkWithNote(
+        "Bài chính đã lên, bình luận chưa lên.".into(),
+    )]));
+    let out = scheduler::run_once(
+        &db,
+        NOW + Duration::minutes(10),
+        &with(fake.clone()),
+        &|_| {},
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        out.status,
+        Status::Published,
+        "bài chính đã lên thì vẫn là đã đăng"
+    );
+    assert_eq!(out.tries, 1, "không đăng lại");
+    let conn = db.lock().unwrap();
+    let items = queue::list(&conn, NOW + Duration::minutes(11)).unwrap();
+    assert_eq!(items[0].status, Status::Published);
+    assert_eq!(
+        items[0].error_message.as_deref(),
+        Some("Bài chính đã lên, bình luận chưa lên.")
+    );
 }
 
 #[test]

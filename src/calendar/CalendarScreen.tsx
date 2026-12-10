@@ -707,6 +707,7 @@ function Detail(props: {
                   </button>
                 )}
               </div>
+              {t.status === "published" && t.error_message && <p className="mt-1 rounded-lg bg-warn-soft p-2 text-warn">{t.error_message}</p>}
               {(t.status === "failed" || t.status === "needs_review") && (
                 <p className={`mt-1 rounded-lg p-2 ${t.status === "failed" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn"}`}>
                   {t.error_message ?? (t.status === "failed" ? "Đăng lỗi, chưa rõ lý do." : "Không chắc bài đã lên hay chưa.")}

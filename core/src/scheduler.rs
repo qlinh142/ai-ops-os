@@ -224,17 +224,21 @@ pub fn run_once(
     // 3. Ghi kết quả.
     let mut conn = guard(db)?;
     let (to, patch, outcome) = match &result {
-        Ok(p) => (
-            Status::Published,
-            vec![
+        Ok(p) => {
+            let mut patch = vec![
                 (Column::ExternalPostId, Some(p.external_post_id.clone())),
                 (Column::ExternalUrl, p.external_url.clone()),
                 (Column::PublishedAt, Some(now_iso())),
                 (Column::Step, Some("published".into())),
                 (Column::LockedAt, None),
-            ],
-            "published",
-        ),
+            ];
+            // Bài đã lên nhưng còn việc người dùng cần làm tay: ghi vào cột lỗi để giao diện hiện cảnh báo.
+            if let Some(n) = &p.note {
+                patch.push((Column::LastErrorCode, Some("published_with_note".into())));
+                patch.push((Column::LastErrorMessage, Some(short(n))));
+            }
+            (Status::Published, patch, "published")
+        }
         Err(e) => {
             let to = outcome_for_error(progress.requested, e.definitive);
             (
