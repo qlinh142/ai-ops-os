@@ -72,6 +72,8 @@ export function CalendarScreen({
   const [plan, setPlan] = useState<PlanItem[] | null>(null);
   const [skip, setSkip] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  // 0.0.35: đưa hàng loạt bài đã lên lịch trong khoảng đang xem về Bài nháp (chủ dự án chốt cách này để sửa hàng loạt).
+  const [bulkBack, setBulkBack] = useState(false);
 
   const end = start + weeks * 7 * DAY;
   const reload = useCallback(
@@ -233,7 +235,10 @@ export function CalendarScreen({
             </button>
           ))}
         </span>
-        <button className="ml-auto min-h-11 rounded-lg bg-brand px-4 font-semibold text-white" onClick={() => setDrawer(true)}>
+        <button className="ml-auto min-h-11 rounded-lg border border-line px-4 font-semibold" onClick={() => setBulkBack(true)} title="Hủy lịch nhiều bài cùng lúc để sửa nền tảng hoặc xếp lại giờ">
+          Đưa về nháp…
+        </button>
+        <button className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white" onClick={() => setDrawer(true)}>
           Tự xếp lịch
         </button>
       </div>
@@ -269,6 +274,21 @@ export function CalendarScreen({
             </>
           )}
         </div>
+      )}
+
+      {bulkBack && (
+        <BulkBack
+          posts={posts}
+          from={start}
+          to={end}
+          onClose={() => setBulkBack(false)}
+          onDone={async (text) => {
+            setBulkBack(false);
+            setMessage({ ok: true, text });
+            await reload();
+          }}
+          onOpenCompose={onOpenCompose}
+        />
       )}
 
       {message && (
@@ -459,6 +479,113 @@ export function CalendarScreen({
         />
       )}
     </section>
+  );
+}
+
+/** Bài đưa về nháp được: mọi nền tảng còn đang chờ (chưa nền tảng nào bắt đầu đăng, đăng xong, lỗi hay cần kiểm tra). */
+function backable(p: CalPost): boolean {
+  return !p.draft && p.targets.length > 0 && p.targets.every((t) => t.status === "scheduled");
+}
+
+/**
+ * 0.0.35 Đưa về nháp hàng loạt: bài đã lên lịch trong khoảng đang xem (1/2/4 tuần) về Bài nháp. Ở Bài nháp đã có
+ * đổi nền tảng hàng loạt và Tự xếp lịch. Mỗi bài gọi `queue_cancel` (cùng lệnh nút 🗑 trên thẻ), lần lượt từng bài.
+ */
+function BulkBack(props: { posts: CalPost[]; from: number; to: number; onClose: () => void; onDone: (text: string) => Promise<void>; onOpenCompose: () => void }) {
+  const inRange = props.posts.filter((p) => vnDay(Date.parse(p.at)) >= props.from && vnDay(Date.parse(p.at)) < props.to && !p.draft);
+  const ok = inRange.filter(backable).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const started = inRange.filter((p) => !backable(p) && p.targets.some((t) => t.status === "scheduled")).length;
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(ok.map((p) => p.post_id)));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function run() {
+    setBusy(true);
+    setErr(null);
+    let done = 0;
+    const fails: string[] = [];
+    for (const p of ok.filter((x) => picked.has(x.post_id))) {
+      try {
+        await api.cancelPost(p.post_id);
+        done += 1;
+      } catch (e) {
+        fails.push(`${prettyName(p.video_file_name)}: ${errorText(e)}`);
+      }
+    }
+    setBusy(false);
+    if (fails.length) {
+      setErr(`Đã đưa ${done} bài về nháp. ${fails.length} bài không đưa được: ${fails.slice(0, 3).join("; ")}`);
+      return;
+    }
+    await props.onDone(`Đã đưa ${done} bài về Bài nháp. Mở Nội dung → Bài nháp để đổi nền tảng hàng loạt rồi Tự xếp lịch lại.`);
+  }
+
+  return (
+    <div role="dialog" aria-label="Đưa về nháp" className="mt-3 rounded-card border-2 border-brand bg-surface p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-auto text-base font-semibold">
+          Đưa bài đã lên lịch về nháp ({dm(props.from)} – {dm(props.to - DAY)})
+        </h2>
+        <button className="min-h-11 px-3 font-semibold" onClick={props.onClose} disabled={busy}>
+          Đóng
+        </button>
+      </div>
+      <p className="mt-1 text-mute">
+        Dùng để sửa hàng loạt: bài về Bài nháp (giữ caption, nền tảng), sau đó đổi nền tảng hàng loạt và Tự xếp lịch lại. Muốn chọn cả tháng thì bấm 4 tuần trước khi mở.
+      </p>
+      {ok.length === 0 ? (
+        <p className="mt-3 rounded-lg bg-brand-soft p-3">Không có bài nào đang chờ đăng trong khoảng này.</p>
+      ) : (
+        <>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="flex min-h-11 items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                className="h-5 w-5"
+                checked={picked.size === ok.length}
+                onChange={(e) => setPicked(e.target.checked ? new Set(ok.map((p) => p.post_id)) : new Set())}
+              />
+              Chọn tất cả {ok.length} bài
+            </label>
+          </div>
+          <ul className="mt-1 max-h-72 overflow-y-auto rounded-lg border border-line" aria-label="Bài sẽ đưa về nháp">
+            {ok.map((p) => (
+              <li key={p.post_id} className="flex min-h-11 items-center gap-2 border-b border-line px-2 last:border-b-0">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5"
+                  aria-label={`Chọn ${prettyName(p.video_file_name)}`}
+                  checked={picked.has(p.post_id)}
+                  onChange={() => {
+                    const n = new Set(picked);
+                    if (n.has(p.post_id)) n.delete(p.post_id);
+                    else n.add(p.post_id);
+                    setPicked(n);
+                  }}
+                />
+                <span className="w-28 flex-none text-mute">{dayTime(p.at)}</span>
+                <span className="mr-auto truncate font-semibold">{prettyName(p.video_file_name)}</span>
+                <span className="text-xs text-mute">{p.targets.map((t) => SHORT[t.platform]).join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {started > 0 && <p className="mt-2 text-mute">{started} bài đã bắt đầu đăng trên ít nhất một nền tảng nên không đưa về nháp được (sửa từng bài).</p>}
+      {err && (
+        <p role="alert" className="mt-2 text-bad">
+          {err}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="min-h-11 rounded-lg bg-brand px-4 font-semibold text-white disabled:opacity-50" disabled={busy || picked.size === 0} onClick={() => void run()}>
+          {busy ? "Đang đưa về nháp…" : `Đưa ${picked.size} bài về nháp`}
+        </button>
+        <button className="min-h-11 rounded-lg border border-line px-4 font-semibold" onClick={props.onOpenCompose} disabled={busy}>
+          Mở Bài nháp
+        </button>
+      </div>
+    </div>
   );
 }
 
