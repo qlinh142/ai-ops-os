@@ -64,9 +64,12 @@ impl Stop {
 /// dừng tải các video còn lại (gọi tiếp chỉ làm Google chặn lâu hơn); lần đồng bộ sau tải tiếp.
 const RATE_LIMIT_WAITS: [u64; 3] = [20, 60, 120];
 
-/// Bản thật: khóa API lấy từ kho bí mật, không lưu ở đây lâu hơn một lần đồng bộ.
+/// Bản thật: cách xác thực (token đăng nhập hoặc khóa API) lấy từ kho bí mật, không lưu ở đây lâu hơn một
+/// lần đồng bộ.
 pub struct Google {
-    pub api_key: String,
+    /// Trả cách xác thực còn hạn cho mỗi lần gọi (token đăng nhập được làm mới khi gần hết hạn, nên lần đồng
+    /// bộ dài hơn một giờ vẫn chạy).
+    pub auth: Box<dyn Fn() -> Result<gdrive::Auth> + Send + Sync>,
     /// Nút Dừng hẳn bật `stop.cancel` thì cắt ngay lần tải đang chạy.
     pub stop: std::sync::Arc<Stop>,
 }
@@ -79,13 +82,13 @@ impl std::fmt::Debug for Google {
 
 impl DriveApi for Google {
     fn read_sheet(&self, sheet_id: &str) -> Result<Vec<Tab>> {
-        gdrive::read_sheet(&self.api_key, sheet_id)
+        gdrive::read_sheet(&(self.auth)()?, sheet_id)
     }
     fn file_info(&self, id: &str) -> Result<DriveFile> {
-        gdrive::file_info(&self.api_key, id)
+        gdrive::file_info(&(self.auth)()?, id)
     }
     fn list_files(&self, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
-        gdrive::list_files(&self.api_key, folder_id)
+        gdrive::list_files(&(self.auth)()?, folder_id)
     }
     fn download(
         &self,
@@ -93,7 +96,7 @@ impl DriveApi for Google {
         dest: &Path,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<()> {
-        gdrive::download(&self.api_key, file, dest, &self.stop.cancel, on_progress)
+        gdrive::download(&(self.auth)()?, file, dest, &self.stop.cancel, on_progress)
     }
 }
 

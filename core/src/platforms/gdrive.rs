@@ -1,5 +1,8 @@
-//! Google Drive và Google Sheets, chỉ đọc file đã chia sẻ công khai ("bất kỳ ai có liên kết"),
-//! bằng khóa API (không OAuth, không xin quyền đọc Drive của người dùng).
+//! Google Drive và Google Sheets, chỉ đọc. Hai cách xác thực:
+//! - Đăng nhập Google (0.0.36, mặc định): quyền `drive.readonly`, đọc file người dùng được xem, kể cả file
+//!   không công khai. Token nằm trong kho bí mật, tự làm mới.
+//! - Khóa API (cách cũ, vẫn giữ): chỉ đọc file chia sẻ "bất kỳ ai có liên kết".
+//!
 //! Nguồn (kiểm 07/12/2026):
 //! - https://developers.google.com/workspace/drive/api/reference/rest/v3/files/get (alt=media, key)
 //! - https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/get
@@ -22,6 +25,75 @@ use ureq::Agent;
 
 /// Tên mục trong kho bí mật của máy.
 pub const API_KEY_SECRET: &str = "google-api-key";
+/// Token đăng nhập Google dùng cho Nguồn nội dung (JSON `DriveLogin`).
+pub const LOGIN_SECRET: &str = "google-drive-login";
+/// Quyền xin khi đăng nhập: chỉ đọc Drive (Sheets API cũng nhận quyền này).
+/// Nguồn: https://developers.google.com/workspace/drive/api/guides/api-specific-auth
+/// và https://developers.google.com/workspace/sheets/api/scopes (kiểm 10/12/2026).
+pub const LOGIN_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
+const ABOUT: &str = "https://www.googleapis.com/drive/v3/about";
+
+/// Cách xác thực một lần gọi. Không in ra giá trị (Debug đã che).
+#[derive(Clone)]
+pub enum Auth {
+    /// Khóa API: chỉ file công khai.
+    Key(String),
+    /// Access token của lần đăng nhập Google.
+    Bearer(String),
+}
+
+impl std::fmt::Debug for Auth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Auth::Key(_) => f.write_str("Auth::Key(đã che)"),
+            Auth::Bearer(_) => f.write_str("Auth::Bearer(đã che)"),
+        }
+    }
+}
+
+type Req = ureq::RequestBuilder<ureq::typestate::WithoutBody>;
+
+fn with_auth(req: Req, auth: &Auth) -> Req {
+    match auth {
+        Auth::Key(k) => req.query("key", k),
+        Auth::Bearer(t) => req.header("Authorization", &format!("Bearer {t}")),
+    }
+}
+
+/// Lần đăng nhập Google lưu trong kho bí mật: token và email để hiện cho người dùng.
+#[derive(Clone, serde::Serialize, Deserialize)]
+pub struct DriveLogin {
+    pub tokens: super::youtube::Tokens,
+    pub email: String,
+}
+
+impl std::fmt::Debug for DriveLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DriveLogin(đã che)")
+    }
+}
+
+/// Email của tài khoản vừa đăng nhập (Drive `about`, không cần thêm quyền).
+pub fn my_email(access_token: &str) -> Result<String> {
+    let mut resp = with_auth(
+        agent(READ_TIMEOUT)
+            .get(ABOUT)
+            .query("fields", "user(emailAddress)"),
+        &Auth::Bearer(access_token.into()),
+    )
+    .call()
+    .map_err(|_| CoreError::Invalid("không kết nối được Google Drive".into()))?;
+    let status = resp.status().as_u16();
+    let body = resp.body_mut().read_to_string().unwrap_or_default();
+    if status != 200 {
+        return Err(google_error(status, &body));
+    }
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    Ok(v["user"]["emailAddress"]
+        .as_str()
+        .unwrap_or("tài khoản Google")
+        .to_string())
+}
 const DRIVE_FILES: &str = "https://www.googleapis.com/drive/v3/files";
 const SHEETS: &str = "https://sheets.googleapis.com/v4/spreadsheets";
 /// Video lớn nhất chấp nhận tải (giới hạn cao nhất trong các nền tảng là YouTube; Meta thấp hơn nhiều).
@@ -97,9 +169,10 @@ fn google_error(status: u16, body: &str) -> CoreError {
         })
         .unwrap_or_default();
     let msg = match (status, reason.as_str()) {
-        (404, _) => "Không mở được link: file không tồn tại hoặc chưa để \"Bất kỳ ai có liên kết\".",
+        (404, _) => "Không mở được link: file không tồn tại, hoặc tài khoản Google đã đăng nhập không được xem file này (nếu dùng khóa API: file phải để \"Bất kỳ ai có liên kết\").",
+        (401, _) => "Đăng nhập Google đã hết hạn. Bấm Đăng nhập Google lại ở bước 1.",
         (403, r) if r.contains("PERMISSION") || r == "forbidden" => {
-            "Không mở được link: file chưa chia sẻ công khai."
+            "Không mở được link: tài khoản Google đã đăng nhập không được xem file này."
         }
         (403, r) if r.contains("keyInvalid") || r.contains("API_KEY") || r.contains("accessNotConfigured") => {
             "Khóa API Google không dùng được (sai khóa, hoặc chưa bật Drive API/Sheets API cho khóa)."
@@ -135,16 +208,16 @@ impl DriveFile {
 }
 
 /// Tên, loại và dung lượng của file công khai.
-pub fn file_info(api_key: &str, id: &str) -> Result<DriveFile> {
+pub fn file_info(auth: &Auth, id: &str) -> Result<DriveFile> {
     if !valid_id(id) {
         return Err(CoreError::Invalid("mã file Drive không hợp lệ".into()));
     }
     let url = format!("{DRIVE_FILES}/{id}");
-    let mut resp = agent(READ_TIMEOUT)
+    let req = agent(READ_TIMEOUT)
         .get(&url)
         .query("fields", "id,name,mimeType,size,modifiedTime")
-        .query("supportsAllDrives", "true")
-        .query("key", api_key)
+        .query("supportsAllDrives", "true");
+    let mut resp = with_auth(req, auth)
         .call()
         .map_err(|_| CoreError::Invalid("không kết nối được Google Drive".into()))?;
     let status = resp.status().as_u16();
@@ -175,7 +248,7 @@ pub fn is_temporary(e: &CoreError) -> bool {
 /// Tải file công khai về `dest`. Ghi vào file tạm `<dest>.tai` rồi đổi tên khi đủ byte, nên không bao giờ
 /// để lại video dở dang mang tên thật. `cancel` bật thì cắt ngay, xóa file tạm. `on_progress(đã_tải, tổng)` được gọi theo từng khối.
 pub fn download(
-    api_key: &str,
+    auth: &Auth,
     file: &DriveFile,
     dest: &Path,
     cancel: &AtomicBool,
@@ -188,12 +261,12 @@ pub fn download(
         return Err(CoreError::Invalid("video lớn hơn 4 GB, không tải".into()));
     }
     let url = format!("{DRIVE_FILES}/{}", file.id);
-    let mut resp = agent(DOWNLOAD_TIMEOUT)
+    let req = agent(DOWNLOAD_TIMEOUT)
         .get(&url)
         .query("alt", "media")
         .query("supportsAllDrives", "true")
-        .query("acknowledgeAbuse", "false")
-        .query("key", api_key)
+        .query("acknowledgeAbuse", "false");
+    let mut resp = with_auth(req, auth)
         .call()
         .map_err(|_| CoreError::Invalid("không kết nối được Google Drive".into()))?;
     let status = resp.status().as_u16();
@@ -275,7 +348,7 @@ pub fn is_caption_file(f: &DriveFile) -> bool {
 
 /// Video `.mp4` và file caption trong thư mục công khai và các thư mục con (tối đa 4 tầng, 5.000 file).
 /// Trả kèm đường dẫn thư mục con (vd. "Matrix/Edit") để người dùng nhận ra file.
-pub fn list_files(api_key: &str, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
+pub fn list_files(auth: &Auth, folder_id: &str) -> Result<Vec<(String, DriveFile)>> {
     if !valid_id(folder_id) {
         return Err(CoreError::Invalid("link thư mục Drive không hợp lệ".into()));
     }
@@ -299,8 +372,8 @@ pub fn list_files(api_key: &str, folder_id: &str) -> Result<Vec<(String, DriveFi
                 )
                 .query("pageSize", "1000")
                 .query("supportsAllDrives", "true")
-                .query("includeItemsFromAllDrives", "true")
-                .query("key", api_key);
+                .query("includeItemsFromAllDrives", "true");
+            req = with_auth(req, auth);
             if let Some(t) = &page {
                 req = req.query("pageToken", t);
             }
@@ -425,16 +498,16 @@ impl CellJson {
 const SHEET_FIELDS: &str = "sheets(properties(title),data(rowData(values(formattedValue,hyperlink,chipRuns,textFormatRuns))))";
 
 /// Đọc mọi tab của Sheet công khai, kèm link trong ô.
-pub fn read_sheet(api_key: &str, sheet_id: &str) -> Result<Vec<Tab>> {
+pub fn read_sheet(auth: &Auth, sheet_id: &str) -> Result<Vec<Tab>> {
     if !valid_id(sheet_id) {
         return Err(CoreError::Invalid("link Google Sheet không hợp lệ".into()));
     }
     let url = format!("{SHEETS}/{sheet_id}");
-    let mut resp = agent(READ_TIMEOUT)
+    let req = agent(READ_TIMEOUT)
         .get(&url)
         .query("includeGridData", "true")
-        .query("fields", SHEET_FIELDS)
-        .query("key", api_key)
+        .query("fields", SHEET_FIELDS);
+    let mut resp = with_auth(req, auth)
         .call()
         .map_err(|_| CoreError::Invalid("không kết nối được Google Sheets".into()))?;
     let status = resp.status().as_u16();
@@ -472,6 +545,31 @@ pub fn parse_sheet(body: &str) -> Result<Vec<Tab>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auth_never_prints_secret() {
+        let k = format!("{:?}", Auth::Key("AIzaSECRET".into()));
+        let b = format!("{:?}", Auth::Bearer("ya29.SECRET".into()));
+        assert!(!k.contains("SECRET") && !b.contains("SECRET"));
+    }
+
+    #[test]
+    fn login_asks_only_drive_readonly() {
+        let app = crate::platforms::youtube::ClientApp {
+            id: "cid".into(),
+            secret: "s".into(),
+        };
+        let url = crate::platforms::youtube::auth_url_scoped(
+            &app,
+            "http://127.0.0.1:5000/",
+            "ch",
+            "st",
+            LOGIN_SCOPE,
+        );
+        assert!(url.contains("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.readonly&"));
+        assert!(!url.contains("youtube"));
+        assert!(url.contains("access_type=offline"));
+    }
 
     #[test]
     fn links_to_ids() {

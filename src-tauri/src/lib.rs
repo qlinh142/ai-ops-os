@@ -232,6 +232,8 @@ pub fn run() {
             calendar_cmds::calendar_edit_scheduled,
             drive_cmds::drive_get,
             drive_cmds::drive_set_api_key,
+            drive_cmds::drive_google_login,
+            drive_cmds::drive_google_logout,
             drive_cmds::drive_set_source,
             drive_cmds::drive_set_download_dir,
             drive_cmds::drive_progress,

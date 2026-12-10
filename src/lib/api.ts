@@ -57,6 +57,8 @@ export type DriveView = {
   last_report: DriveSyncReport | null;
   local_excel: string | null;
   has_api_key: boolean;
+  /** Email Google đã đăng nhập cho Nguồn nội dung, nếu có. */
+  google_email: string | null;
   running: boolean;
   download_dir: string;
   custom_download_dir: boolean;
@@ -152,6 +154,8 @@ export const api = {
   excelSaveTemplate: (dir?: string) => invoke<string>("excel_save_template", { dir: dir ?? null }),
   driveGet: () => invoke<DriveView>("drive_get"),
   driveSetApiKey: (key: string) => invoke<null>("drive_set_api_key", { key }),
+  driveGoogleLogin: () => invoke<string>("drive_google_login"),
+  driveGoogleLogout: () => invoke<null>("drive_google_logout"),
   driveSetSource: (sheetLink: string, folderLink: string) => invoke<unknown>("drive_set_source", { sheetLink, folderLink }),
   driveSetDownloadDir: (path: string) => invoke<null>("drive_set_download_dir", { path }),
   driveProgress: () => invoke<DriveProgress | null>("drive_progress"),

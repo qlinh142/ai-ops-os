@@ -1,11 +1,13 @@
-//! Lệnh Tauri cho đồng bộ Google Drive công khai (0.0.7). Khóa API chỉ vào kho bí mật của máy,
-//! không lệnh nào trả lại khóa (chỉ báo đã có hay chưa).
+//! Lệnh Tauri cho đồng bộ Google Drive (0.0.7). Từ 0.0.36 đọc bằng đăng nhập Google (quyền chỉ đọc
+//! Drive); khóa API vẫn dùng được nếu chưa đăng nhập. Token và khóa chỉ ở kho bí mật của máy, không lệnh nào
+//! trả lại chúng (chỉ báo đã có hay chưa, và email đã đăng nhập).
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use ai_ops_core::drive_sync::{self, DriveSource, Stop, SyncProgress, SyncReport};
-use ai_ops_core::platforms::gdrive::API_KEY_SECRET;
+use ai_ops_core::platforms::gdrive::{Auth, DriveLogin, API_KEY_SECRET, LOGIN_SECRET};
+use ai_ops_core::platforms::SecretStore;
 use serde::Serialize;
 use tauri::{Manager, State};
 
@@ -17,6 +19,8 @@ pub struct DriveView {
     #[serde(flatten)]
     source: DriveSource,
     has_api_key: bool,
+    /// Email Google đã đăng nhập cho Nguồn nội dung, nếu có.
+    google_email: Option<String>,
     running: bool,
     /// Thư mục trên máy chứa video tải về.
     download_dir: String,
@@ -49,6 +53,7 @@ pub fn drive_get(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult
     Ok(DriveView {
         source,
         has_api_key: state.secrets.get(API_KEY_SECRET)?.is_some(),
+        google_email: stored_login(state.secrets.as_ref()).map(|l| l.email),
         running: state.drive_running.load(Ordering::SeqCst),
         download_dir: download_dir(&app, &state)?.to_string_lossy().into_owned(),
         custom_download_dir: drive_sync::download_dir(&*lock(&state)?)?.is_some(),
@@ -69,6 +74,65 @@ pub fn drive_set_download_dir(state: State<'_, AppState>, path: String) -> CmdRe
     }
     drive_sync::set_download_dir(&*lock(&state)?, &path)?;
     Ok(())
+}
+
+fn stored_login(store: &dyn SecretStore) -> Option<DriveLogin> {
+    let json = store.get(LOGIN_SECRET).ok()??;
+    serde_json::from_str(&json).ok()
+}
+
+/// Đăng nhập Google để đọc Sheet và Drive (mở trình duyệt, chờ tối đa 5 phút). Trả email đã đăng nhập.
+#[tauri::command]
+pub async fn drive_google_login(state: State<'_, AppState>) -> CmdResult<String> {
+    require_unlocked(&state)?;
+    let secrets = state.secrets.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::publishing::connect_google_drive(secrets.as_ref())
+    })
+    .await
+    .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+    .map_err(CommandError)
+}
+
+/// Đăng xuất Google khỏi Nguồn nội dung (xóa token trên máy).
+#[tauri::command]
+pub fn drive_google_logout(state: State<'_, AppState>) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    state.secrets.delete(LOGIN_SECRET)?;
+    Ok(())
+}
+
+/// Cách xác thực cho lần gọi Google tiếp theo: đăng nhập Google (làm mới token nếu còn dưới 2 phút), nếu
+/// chưa đăng nhập thì khóa API.
+fn current_auth(store: &dyn SecretStore) -> Result<Auth, String> {
+    if let Some(mut login) = stored_login(store) {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        if login.tokens.expires_at - now < 120 {
+            let app = crate::publishing::google_app()
+                .ok_or("Bản này chưa gắn mã ứng dụng Google. Báo người quản trị phần mềm.")?;
+            login.tokens = ai_ops_core::platforms::youtube::refresh(
+                &ai_ops_core::platforms::youtube::agent(None),
+                &app,
+                &login.tokens,
+            )
+            .map_err(|e| {
+                if e.code == "auth_expired" {
+                    "Đăng nhập Google đã hết hạn hoặc bị thu hồi. Bấm Đăng nhập Google lại ở bước 1.".to_string()
+                } else {
+                    e.message
+                }
+            })?;
+            let json = serde_json::to_string(&login).map_err(|e| e.to_string())?;
+            store.set(LOGIN_SECRET, &json).map_err(|e| e.to_string())?;
+        }
+        return Ok(Auth::Bearer(login.tokens.access_token));
+    }
+    match store.get(API_KEY_SECRET).map_err(|e| e.to_string())? {
+        Some(k) => Ok(Auth::Key(k)),
+        None => {
+            Err("Chưa đăng nhập Google. Bấm Đăng nhập Google ở bước 1 của Nguồn nội dung.".into())
+        }
+    }
 }
 
 /// Khóa API Google: 20–200 ký tự chữ, số, `-`, `_`. Chuỗi rỗng thì xóa khóa.
@@ -183,9 +247,9 @@ pub fn drive_stop(state: State<'_, AppState>, cancel: bool) -> CmdResult<()> {
 /// Thân một lần đồng bộ, chạy chặn (gọi trên luồng riêng). Dùng chung cho nút bấm và lần tự tải lại.
 fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
     let state = app.state::<AppState>();
-    let api_key = state.secrets.get(API_KEY_SECRET)?.ok_or_else(|| {
-        CommandError("Chưa có khóa API Google. Dán khóa ở mục Google Drive trước.".into())
-    })?;
+    // Kiểm trước khi chạy để báo lỗi rõ ngay (chưa đăng nhập, đăng nhập hết hạn).
+    current_auth(state.secrets.as_ref()).map_err(CommandError)?;
+    let secrets = state.secrets.clone();
     let dest = download_dir(app, &state)?;
     if state.drive_running.swap(true, Ordering::SeqCst) {
         return Err(CommandError("Đang đồng bộ, chờ lần này xong.".into()));
@@ -196,7 +260,9 @@ fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
     }
     let progress = state.drive_progress.clone();
     let api = drive_sync::Google {
-        api_key,
+        auth: Box::new(move || {
+            current_auth(secrets.as_ref()).map_err(ai_ops_core::CoreError::Invalid)
+        }),
         stop: stop.clone(),
     };
     let result = drive_sync::sync_with_stop(&state.db, &api, &dest, &stop, &mut |p| {

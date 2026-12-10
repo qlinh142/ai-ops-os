@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use ai_ops_core::compat::Platform;
 use ai_ops_core::db::Connection;
+use ai_ops_core::platforms::gdrive;
 use ai_ops_core::platforms::meta::{self, Facebook, Instagram, PageChoice, StoredToken, Threads};
 use ai_ops_core::platforms::meta_login::{self, Delivered, MetaApp};
 use ai_ops_core::platforms::youtube::{self, ClientApp, YouTube};
@@ -322,6 +323,48 @@ pub fn connect_youtube(
             expires_at: None,
         },
     )
+}
+
+/// Đăng nhập Google cho Nguồn nội dung (quyền chỉ đọc Drive): PKCE + loopback như YouTube. Lưu token và
+/// email vào kho bí mật, trả email để hiện.
+pub fn connect_google_drive(store: &dyn SecretStore) -> Result<String, String> {
+    let app =
+        google_app().ok_or("Bản này chưa gắn mã ứng dụng Google. Báo người quản trị phần mềm.")?;
+    let (listener, port) = bind()?;
+    let redirect = format!("http://127.0.0.1:{port}/");
+    let (verifier, challenge) = youtube::pkce();
+    let state = youtube::new_state();
+    let url = youtube::auth_url_scoped(&app, &redirect, &challenge, &state, gdrive::LOGIN_SCOPE);
+    let code = wait_callback(listener, "/", &url, |q| {
+        if query_param(q, "state").as_deref() != Some(state.as_str()) {
+            return (
+                Err("Phiên đăng nhập không khớp. Bấm Đăng nhập Google để thử lại.".into()),
+                FAIL_TITLE,
+                FAIL_TEXT,
+            );
+        }
+        match query_param(q, "code") {
+            Some(c) => (Ok(c), OK_TITLE, OK_TEXT),
+            None => (
+                Err("Bạn đã hủy hoặc chưa cho phép quyền xem Google Drive.".into()),
+                FAIL_TITLE,
+                FAIL_TEXT,
+            ),
+        }
+    })?;
+    let agent = youtube::agent(None);
+    let tokens =
+        youtube::exchange_code(&agent, &app, &code, &verifier, &redirect).map_err(|e| e.message)?;
+    let email = gdrive::my_email(&tokens.access_token).map_err(|e| e.to_string())?;
+    let login = gdrive::DriveLogin {
+        tokens,
+        email: email.clone(),
+    };
+    let json = serde_json::to_string(&login).map_err(|e| e.to_string())?;
+    store
+        .set(gdrive::LOGIN_SECRET, &json)
+        .map_err(|e| e.to_string())?;
+    Ok(email)
 }
 
 #[derive(Clone, Copy)]
