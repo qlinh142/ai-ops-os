@@ -305,6 +305,7 @@ impl Facebook {
         Ok(Published {
             external_url: Some(format!("https://www.facebook.com/reel/{video_id}")),
             external_post_id: video_id,
+            note: None,
         })
     }
 
@@ -369,6 +370,7 @@ impl Facebook {
         Ok(Published {
             external_url: Some(format!("https://www.facebook.com/{id}")),
             external_post_id: id,
+            note: None,
         })
     }
 }
@@ -479,6 +481,7 @@ impl Publisher for Instagram {
         Ok(Published {
             external_post_id: id,
             external_url: url,
+            note: None,
         })
     }
 }
@@ -593,6 +596,7 @@ fn publish_by_url(
     Ok(Published {
         external_post_id: id,
         external_url: url,
+        note: None,
     })
 }
 
@@ -732,6 +736,13 @@ impl Publisher for Threads {
             "https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token&access_token=",
             "Quyền Threads đã hết hạn. Vào Tài khoản và kết nối lại Threads.",
         )?;
+        // Caption dài hơn giới hạn: bài chính (phần đầu + hashtag) rồi bình luận nối tiếp (P-0.0.27).
+        let parts = crate::compose::threads_parts(&job.caption).ok_or_else(|| {
+            PublishError::rejected(
+                "threads_caption",
+                "Hashtag quá dài, bài chính Threads không còn chỗ cho nội dung. Bớt hashtag rồi đăng lại.",
+            )
+        })?;
         let copy = public_copy(&a, &self.exchange_url, "threads", &token, job)?;
         let video_url = copy.video_url.clone();
         p.step(Step::Uploaded, None, None).map_err(local)?;
@@ -742,7 +753,7 @@ impl Publisher for Threads {
             &[
                 ("media_type", "VIDEO"),
                 ("video_url", &video_url),
-                ("text", &job.caption),
+                ("text", &parts[0]),
                 ("access_token", &token),
             ],
         )
@@ -796,11 +807,90 @@ impl Publisher for Threads {
         let url = get(&a, &format!("{THREADS}/{id}?fields=permalink"), &token)
             .ok()
             .and_then(|v| v["permalink"].as_str().map(String::from));
+        // Bài chính đã lên: bình luận phần tiếp. Lỗi ở đây không làm bài chính thành lỗi và không đăng lại
+        // (tránh trùng), chỉ ghi chú để người dùng tự bình luận phần còn thiếu.
+        let note = threads_replies(&a, uid, &token, &id, &parts[1..]).err();
         Ok(Published {
             external_post_id: id,
             external_url: url,
+            note,
         })
     }
+}
+
+/// Đăng lần lượt các phần còn lại thành chuỗi bình luận dưới bài `root` (mỗi phần trả lời phần trước).
+/// Cần quyền `threads_manage_replies`. Mỗi bình luận chỉ gửi lệnh đăng một lần, không thử lại.
+/// Lỗi: trả câu báo cho người dùng, nói rõ đã đăng được bao nhiêu phần.
+fn threads_replies(
+    a: &Agent,
+    uid: &str,
+    token: &str,
+    root: &str,
+    rest: &[String],
+) -> Result<(), String> {
+    let mut parent = root.to_string();
+    for (i, text) in rest.iter().enumerate() {
+        let fail = |why: &str| {
+            format!(
+                "Bài chính đã lên, nhưng bình luận phần tiếp {}/{} chưa đăng được ({why}). Mở bài trên Threads và tự bình luận phần còn lại của caption.",
+                i + 1,
+                rest.len()
+            )
+        };
+        let c = post_form(
+            a,
+            &format!("{THREADS}/{uid}/threads"),
+            &[
+                ("media_type", "TEXT"),
+                ("text", text),
+                ("reply_to_id", &parent),
+                ("access_token", token),
+            ],
+        )
+        .map_err(|e| {
+            // 10, 200: thiếu quyền (bản kết nối cũ chưa có threads_manage_replies); 190: token hết hạn.
+            if matches!(e.code, 10 | 190 | 200) || (200..=299).contains(&e.code) {
+                fail(&format!(
+                    "{}. Vào Tài khoản, kết nối lại Threads để cấp quyền bình luận",
+                    e.message
+                ))
+            } else {
+                fail(&e.message)
+            }
+        })?;
+        let container = s(&c, "id");
+        if container.is_empty() {
+            return Err(fail("Threads không trả mã container"));
+        }
+        wait_ready(|| {
+            let v = get(
+                a,
+                &format!("{THREADS}/{container}?fields=status,error_message"),
+                token,
+            )
+            .map_err(before)?;
+            match v["status"].as_str().unwrap_or("") {
+                "FINISHED" => Ok(true),
+                "ERROR" | "EXPIRED" => Err(PublishError::rejected(
+                    "threads_processing",
+                    v["error_message"].as_str().unwrap_or("không rõ lý do"),
+                )),
+                _ => Ok(false),
+            }
+        })
+        .map_err(|e| fail(&e.message))?;
+        let v = post_form(
+            a,
+            &format!("{THREADS}/{uid}/threads_publish"),
+            &[("creation_id", &container), ("access_token", token)],
+        )
+        .map_err(|e| fail(&e.message))?;
+        parent = s(&v, "id");
+        if parent.is_empty() {
+            return Err(fail("Threads không trả mã bình luận"));
+        }
+    }
+    Ok(())
 }
 
 // ---------- Lấy danh sách Page / hồ sơ sau khi đăng nhập ----------

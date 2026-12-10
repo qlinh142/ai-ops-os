@@ -31,6 +31,9 @@ pub struct Job {
 pub struct Published {
     pub external_post_id: String,
     pub external_url: Option<String>,
+    /// Bài đã lên nhưng còn việc người dùng cần biết (ví dụ Threads: bình luận phần tiếp chưa đăng được).
+    /// Không bao giờ dẫn tới đăng lại.
+    pub note: Option<String>,
 }
 
 /// Lỗi từ adapter. `definitive`: nền tảng từ chối rõ ràng (ví dụ metadata sai), chắc chắn chưa có bài.

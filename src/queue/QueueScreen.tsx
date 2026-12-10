@@ -289,6 +289,7 @@ export function Row({ item: i, act, onEdit, compact = false }: { item: QueueItem
         )}
       </p>
       {i.error_message && i.status !== "published" && <p className="mt-2 rounded-lg bg-bad-soft p-2 text-sm text-bad">{i.error_message}</p>}
+      {i.error_message && i.status === "published" && <p className="mt-2 rounded-lg bg-warn-soft p-2 text-sm text-warn">{i.error_message}</p>}
       {i.status === "needs_review" && (
         <p className="mt-2 text-sm">
           Phần mềm không chắc bài đã lên hay chưa. Hãy mở {PLATFORM_NAME[i.platform]} kiểm tra, rồi chọn một trong hai nút dưới. Phần mềm sẽ không tự đăng lại để tránh đăng trùng.

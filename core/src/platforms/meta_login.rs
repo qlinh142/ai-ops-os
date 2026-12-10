@@ -122,7 +122,7 @@ pub fn unified_auth_url(app: &MetaApp, p: &Pending) -> String {
 /// Quyền đặt trong cấu hình Unified Login (để ghi vào tài khoản đã kết nối).
 pub const UNIFIED_SCOPES: &str = "instagram_basic,instagram_content_publish";
 
-pub const THREADS_SCOPES: &str = "threads_basic,threads_content_publish";
+pub const THREADS_SCOPES: &str = "threads_basic,threads_content_publish,threads_manage_replies";
 
 pub const INSTAGRAM_SCOPES: &str = "instagram_business_basic,instagram_business_content_publish";
 

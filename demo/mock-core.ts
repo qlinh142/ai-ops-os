@@ -97,7 +97,7 @@ function check(i: DraftInput) {
     const dropped = (i.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).slice(5).join(" ");
     issues.push({ platform: "instagram", level: "warning", message: `Có ${hashtags} hashtag, Instagram chỉ nhận 5: khi đăng Instagram phần mềm giữ 5 hashtag đầu, bỏ ${dropped}. Nền tảng khác vẫn đủ. Muốn giữ hashtag nào thì đưa lên trước.` });
   }
-  if (i.platforms.includes("threads") && chars > 500) issues.push({ platform: "threads", level: "error", message: `Dài ${chars} ký tự, Threads nhận tối đa 500.` });
+  if (i.platforms.includes("threads") && chars > 500) issues.push({ platform: "threads", level: "warning", message: `Caption dài ${chars} ký tự, Threads nhận tối đa 500 mỗi bài: bài chính đăng phần đầu kèm toàn bộ hashtag, phần còn lại đăng thành bình luận ngay dưới bài.` });
   if (i.platforms.includes("youtube") && !i.youtube_title?.trim() && !i.caption.trim()) issues.push({ platform: "youtube", level: "error", message: "YouTube cần tiêu đề." });
   const first = i.caption.split("\n").find((l) => l.trim())?.trim().slice(0, 100) ?? null;
   return { counts: { chars, hashtags, links }, issues, suggested_title: first };
@@ -278,7 +278,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.26: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.27: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -291,7 +291,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.26 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.27 (demo)", limits_verified_on: "2026-12-06" };
       case "open_post_url": window.open(String(args.url ?? ""), "_blank", "noopener"); return null;
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;

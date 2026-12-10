@@ -9,6 +9,8 @@ use super::{Job, Progress, PublishError, Published, Publisher, Step};
 pub enum Behavior {
     /// Đăng thành công.
     Ok,
+    /// Đăng thành công nhưng kèm ghi chú (ví dụ bình luận Threads phần tiếp chưa lên).
+    OkWithNote(String),
     /// Lỗi trước mốc đăng (chưa gọi mark_publish_requested).
     FailBefore(PublishError),
     /// Lỗi sau mốc đăng (đã gọi mark_publish_requested).
@@ -61,9 +63,13 @@ impl Publisher for FakePublisher {
         self.publish_calls.fetch_add(1, Ordering::SeqCst);
         match b {
             Behavior::FailAfter(e) => Err(e),
-            _ => Ok(Published {
+            b => Ok(Published {
                 external_post_id: format!("fake-{}", job.target_id),
                 external_url: Some(format!("https://example.invalid/{}", job.target_id)),
+                note: match b {
+                    Behavior::OkWithNote(n) => Some(n),
+                    _ => None,
+                },
             }),
         }
     }

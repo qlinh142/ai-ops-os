@@ -103,7 +103,7 @@ Mỗi màn có đủ 4 trạng thái: đang tải, trống, lỗi, có dữ li�
 | --- | --- | --- | --- | --- |
 | Loại bài | Video ≤ 90 giây, 9:16 → **Reels**; video khác → **video Page** | **Reels** | Bài **video** | Video (dọc ngắn thành Shorts) |
 | Luồng API | Reels: `video_reels` start → upload rupload (file hoặc `file_url`) → finish | Tạo container `media_type=REELS` (`video_url` công khai) → chờ `status_code=FINISHED` → `media_publish` | Tạo container `media_type=VIDEO` (`video_url` công khai) → chờ xử lý → `threads_publish` | `videos.insert` resumable upload (OAuth) |
-| Quyền | Page token: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` | `instagram_business_basic` + `instagram_business_content_publish` (Instagram Login) hoặc `instagram_basic` + `instagram_content_publish` (Facebook Login) | `threads_basic`, `threads_content_publish` | `youtube.upload` |
+| Quyền | Page token: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` | `instagram_business_basic` + `instagram_business_content_publish` (Instagram Login) hoặc `instagram_basic` + `instagram_content_publish` (Facebook Login) | `threads_basic`, `threads_content_publish`, `threads_manage_replies` (0.0.27: bình luận phần tiếp của caption dài) | `youtube.upload` |
 | Hẹn giờ phía nền tảng | Có (10 phút – 29 ngày với Reels) | Không | Không | Có (`publishAt`, video phải private) |
 | Giới hạn | 30 bài API / Page / 24 giờ | 100 bài API / 24 giờ (tài liệu có chỗ ghi 50, cần kiểm lại) | 250 bài / 24 giờ | 100 lần `videos.insert` / ngày / project |
 | Luật metadata (code kiểm) | Caption dài thoải mái | Caption ≤ 2.200 ký tự, **≤ 5 hashtag** (từ 12/2025) | Text ≤ 500 ký tự, 1 topic tag, ≤ 5 link | Title ≤ 100, description ≤ 5.000, tags ≤ 500 ký tự |
