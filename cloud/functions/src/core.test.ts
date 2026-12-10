@@ -46,6 +46,7 @@ describe("Instagram", () => {
   it("chỉ kiểm token với Threads hoặc Instagram", () => {
     expect(uploadCheckUrl(undefined)).toContain("graph.threads.net");
     expect(uploadCheckUrl("instagram")).toContain("graph.instagram.com");
+    expect(uploadCheckUrl("instagram_fb")).toContain("graph.facebook.com");
     expect(uploadCheckUrl("https://evil.example")).toBeNull();
   });
 });

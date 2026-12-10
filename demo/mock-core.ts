@@ -278,7 +278,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.25: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.26: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -291,7 +291,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
   await wait(cmd === "drive_sync" ? 1500 : 150);
   const out = ((): unknown => {
     switch (cmd) {
-      case "app_info": return { version: "0.0.25 (demo)", limits_verified_on: "2026-12-06" };
+      case "app_info": return { version: "0.0.26 (demo)", limits_verified_on: "2026-12-06" };
       case "open_post_url": window.open(String(args.url ?? ""), "_blank", "noopener"); return null;
       case "lock_status": return { unlocked, pin_set: pin !== null, blocked_until: null };
       case "lock_setup": pin = String(args.pin); unlocked = true; return DEMO_CODE;

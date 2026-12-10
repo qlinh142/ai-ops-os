@@ -69,5 +69,7 @@ export function igShort(v: Record<string, unknown>): { token: string; userId: st
 export function uploadCheckUrl(platform: unknown): string | null {
   if (platform === undefined || platform === "threads") return "https://graph.threads.net/v1.0/me?fields=id";
   if (platform === "instagram") return "https://graph.instagram.com/v27.0/me?fields=user_id";
+  // Instagram qua Facebook (Unified login hoặc gắn Page): token người dùng hệ thống hoặc token Page.
+  if (platform === "instagram_fb") return "https://graph.facebook.com/v27.0/me?fields=id";
   return null;
 }
