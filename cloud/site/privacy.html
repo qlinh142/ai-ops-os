@@ -10,7 +10,7 @@
 <h2>2. Dữ liệu đi qua dịch vụ của chúng tôi</h2>
 <ul>
 <li><b>Đổi mã đăng nhập Meta:</b> khi người dùng kết nối Facebook, Instagram hoặc Threads, một hàm trên Google Cloud đổi mã đăng nhập tạm thành token, mã hóa và gửi thẳng về phần mềm trên máy người dùng. Hàm không lưu token.</li>
-<li><b>Video đăng Threads:</b> Threads cần tải video từ một địa chỉ web, nên video được tải tạm lên kho lưu trữ của chúng tôi trên Google Cloud qua địa chỉ ký có hạn, và tự xóa sau tối đa 1 ngày.</li>
+<li><b>Video đăng Threads và Instagram:</b> hai nền tảng này tải video từ một địa chỉ web, nên video được tải tạm lên kho lưu trữ của chúng tôi trên Google Cloud qua địa chỉ ký có hạn, và tự xóa sau tối đa 1 ngày.</li>
 </ul>
 
 <h2>3. Dữ liệu Google (YouTube, Drive, Sheets)</h2>
@@ -39,7 +39,7 @@
 <h1 lang="en">Privacy policy (English)</h1>
 <div lang="en">
 <p>Content Publisher runs on the user's Windows computer. Videos, posts, schedules and history are stored in a local database on that computer, and sign-in tokens for Facebook, Instagram, Threads, YouTube and Google are stored in Windows Credential Manager. We do not run a server that stores users' posts or tokens.</p>
-<p>Two things pass through our Google Cloud project: (1) a function that exchanges a Meta sign-in code for a token, encrypts it and returns it to the app, without storing it; (2) videos for Threads, which are uploaded temporarily to our storage via a short-lived signed URL because Threads fetches videos by URL, and are deleted within 1 day.</p>
+<p>Two things pass through our Google Cloud project: (1) a function that exchanges a Meta sign-in code for a token, encrypts it and returns it to the app, without storing it; (2) videos for Threads and Instagram, which are uploaded temporarily to our storage via a short-lived signed URL because these platforms fetch videos by URL, and are deleted within 1 day.</p>
 <p>Google user data: the app requests <code>youtube.upload</code> and <code>youtube.readonly</code> to upload the user's chosen videos to their own channel and show the channel name, and <code>drive.readonly</code> to read the caption Google Sheet and download videos the user links to, onto the user's computer. Google user data is processed only on the user's computer, is not sent to our servers, sold, used for advertising, used to train AI models, or shared with third parties. Content Publisher's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
 <p>Meta data: permissions are used only to publish the user's own content to their own Page, Instagram and Threads accounts and to show the account name.</p>
 <p>Deletion: disconnect accounts in the app, uninstall the app to delete all local data, revoke Google access at myaccount.google.com/permissions and Meta access in Facebook/Instagram/Threads settings, or email us. Contact: nangthuvathich.info@gmail.com</p>
