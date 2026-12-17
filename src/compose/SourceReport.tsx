@@ -1,4 +1,4 @@
-import { shortTime, type DriveSyncReport, type ImportReport } from "../lib/api";
+import { shortTime, type AutoReport, type DriveSyncReport, type ImportReport } from "../lib/api";
 
 /** Báo cáo của Nguồn nội dung (tách từ ExcelPanel và DrivePanel cũ khi gộp hai khung ở 0.0.32). */
 
@@ -7,6 +7,7 @@ function summary(r: ImportReport): string {
   if (r.updated > 0) parts.push(`${r.updated} bài cập nhật`);
   if (r.unchanged > 0) parts.push(`${r.unchanged} không đổi`);
   if (r.rescheduled) parts.push(`${r.rescheduled} bài đã lên lịch được cập nhật theo file`);
+  if (r.marked_done) parts.push(`${r.marked_done} dòng ghi "Đã đăng" bỏ qua`);
   if (r.already_posted) parts.push(`${r.already_posted} bỏ qua vì video đã đăng hoặc đang đăng (chống đăng trùng)`);
   return `Đọc ${r.rows} dòng: ${parts.join(", ")}.`;
 }
@@ -49,6 +50,42 @@ export function ReportView({ report, title = true }: { report: ImportReport; tit
               ))}
             </ul>
           )}
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Kết quả chế độ tự động: bài đăng ngay, bài tự xếp, ô "Đã đăng" đã ghi. */
+export function AutoView({ auto }: { auto: AutoReport }) {
+  const nothing = auto.posted_now.length === 0 && auto.planned.length === 0 && !auto.moved && !auto.written && auto.errors.length === 0 && !auto.write_error;
+  return (
+    <div className="mt-2 rounded-lg bg-info-soft p-3">
+      <p className="font-semibold">Tự động theo cột Trạng thái</p>
+      {nothing && <p className="text-mute">Không có bài mới cần đăng hay xếp lịch.</p>}
+      {auto.posted_now.length > 0 && <p className="text-ok">Đăng ngay {auto.posted_now.length} bài: {auto.posted_now.join(", ")}.</p>}
+      {auto.planned.length > 0 && (
+        <details>
+          <summary className="cursor-pointer underline">Tự xếp lịch {auto.planned.length} bài</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {auto.planned.map((p) => {
+              const [name, at] = p.split(" → ");
+              return <li key={p}>{name}: {at ? shortTime(at) : ""}</li>;
+            })}
+          </ul>
+        </details>
+      )}
+      {auto.moved ? <p>Dời {auto.moved} bài thường ra xa bài "Đăng ngay" (cách ít nhất 3 tiếng).</p> : null}
+      {auto.written ? <p className="text-ok">Đã ghi "Đã đăng" vào {auto.written} dòng trong Sheet.</p> : null}
+      {auto.write_error && <p role="alert" className="text-warn">Chưa ghi được "Đã đăng" vào Sheet: {auto.write_error}.</p>}
+      {auto.errors.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-warn underline">{auto.errors.length} bài chưa đặt được, xem lý do</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {auto.errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
         </details>
       )}
     </div>
@@ -102,6 +139,7 @@ export function SyncView({ report, retryAt, retryRound, auto }: { report: DriveS
           </ul>
         </details>
       )}
+      {report.auto && <AutoView auto={report.auto} />}
       <ReportView report={report.import} title={false} />
     </div>
   );

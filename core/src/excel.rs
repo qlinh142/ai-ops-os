@@ -49,6 +49,12 @@ pub struct ImportReport {
     /// Bài có trường bị sửa ở cả file và phần mềm (khác nhau): chờ người dùng chọn phiên bản (P-066).
     #[serde(default)]
     pub conflicts: usize,
+    /// Dòng ghi "Đã đăng" ở cột Trạng thái: bỏ qua.
+    #[serde(default)]
+    pub marked_done: usize,
+    /// Dòng có video, để chế độ tự động dùng (không gửi ra giao diện).
+    #[serde(skip)]
+    pub sheet_rows: Vec<SheetRow>,
     /// Tên video trong Excel mà kho chưa có (chưa quét hoặc sai tên).
     pub missing_videos: Vec<String>,
     pub notes: Vec<RowNote>,
@@ -63,6 +69,40 @@ enum Col {
     Time,
     Link,
     Hashtag,
+    /// Cột "Trạng thái" (0.0.38): "Đăng ngay", "Đã đăng" hoặc trống.
+    Status,
+}
+
+/// Trạng thái một dòng theo cột "Trạng thái".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowState {
+    /// Trống (hoặc chữ khác): bài thường, tự xếp lịch khi bật chế độ tự động.
+    Plain,
+    /// "Đăng ngay": đăng ngay khi bật chế độ tự động.
+    Now,
+    /// "Đã đăng": bỏ qua dòng, không tải video, không tạo bài.
+    Done,
+}
+
+pub fn row_state(cell: &str) -> RowState {
+    match fold(cell).as_str() {
+        "dangngay" | "postnow" | "now" => RowState::Now,
+        "dadang" | "posted" | "done" => RowState::Done,
+        _ => RowState::Plain,
+    }
+}
+
+/// Dòng có video (sau khi bỏ dòng trùng) để chế độ tự động đăng và ghi "Đã đăng" vào file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetRow {
+    /// Tên tab (Google Sheet) hoặc trang tính.
+    pub tab: String,
+    /// Số dòng trong file, đếm từ 1.
+    pub row: usize,
+    /// Cột "Trạng thái", đếm từ 0; `None` khi file chưa có cột này.
+    pub status_col: Option<usize>,
+    pub video_id: String,
+    pub state: RowState,
 }
 
 /// Bỏ dấu tiếng Việt, viết thường, chỉ giữ chữ và số: "Tên Video" → "tenvideo".
@@ -101,6 +141,7 @@ fn col_of(header: &str) -> Option<Col> {
         "caption" | "noidung" | "mota" | "content" | "captionchung" => Some(Col::Caption),
         "tieudeyoutube" | "tieude" | "title" | "youtubetitle" | "tieudeyt" => Some(Col::Title),
         "nentang" | "platform" | "platforms" | "kenh" | "kenhdang" => Some(Col::Platforms),
+        "trangthai" | "status" | "tinhtrang" => Some(Col::Status),
         "giodang" | "thoigiandang" | "ngaygiodang" | "lichdang" | "thoigian" | "ngaydang"
         | "time" | "schedule" => Some(Col::Time),
         _ => None,
@@ -242,6 +283,7 @@ struct Header {
     platforms: Option<usize>,
     time: Option<usize>,
     hashtag: Option<usize>,
+    status: Option<usize>,
 }
 
 /// Dòng tiêu đề trong 10 dòng đầu: cần cột Caption và (cột tên video hoặc cột link video).
@@ -260,12 +302,20 @@ fn header(grid: &Grid) -> Option<Header> {
             platforms: idx(Col::Platforms),
             time: idx(Col::Time),
             hashtag: idx(Col::Hashtag),
+            status: idx(Col::Status),
         })
     })
 }
 
 const NO_HEADER: &str =
     "không thấy dòng tiêu đề có cột \"Caption\" và cột \"Tên video\" hoặc \"Link video\" (xem Nguồn nội dung → Cài đặt, bước 2)";
+
+fn state_of(h: &Header, r: &[GridCell]) -> RowState {
+    h.status
+        .and_then(|c| r.get(c))
+        .map(|c| row_state(&cell_text(&c.data)))
+        .unwrap_or(RowState::Plain)
+}
 
 fn row_values(h: &Header, r: &[GridCell]) -> (String, String, Option<String>) {
     let get = |c: Option<usize>| c.and_then(|c| r.get(c));
@@ -324,6 +374,9 @@ pub fn wanted(grids: &[Grid]) -> Vec<Wanted> {
     for g in grids {
         let Some(h) = header(g) else { continue };
         for r in g.rows.iter().skip(h.idx + 1).take(MAX_ROWS) {
+            if state_of(&h, r) == RowState::Done {
+                continue;
+            }
             let (name, caption, drive_id) = row_values(&h, r);
             if caption.is_empty() || (name.is_empty() && drive_id.is_none()) {
                 continue;
@@ -432,6 +485,11 @@ pub fn import_grids(
                 continue;
             }
             report.rows += 1;
+            let state = state_of(h, r);
+            if state == RowState::Done {
+                report.marked_done += 1;
+                continue;
+            }
             let row_note = |report: &mut ImportReport, m: String| {
                 if many {
                     note(report, excel_row, format!("[{}] {m}", grid.name));
@@ -496,6 +554,13 @@ pub fn import_grids(
                 }
             }
             first_row.insert(video.id.clone(), place.clone());
+            report.sheet_rows.push(SheetRow {
+                tab: grid.name.clone(),
+                row: excel_row,
+                status_col: h.status,
+                video_id: video.id.clone(),
+                state,
+            });
             first_content
                 .entry(video.size_bytes)
                 .or_insert_with(|| (place.clone(), video.id.clone()));
@@ -774,7 +839,7 @@ struct Resched {
 }
 
 /// Bài từ Excel của video này đang chờ đăng (có nền tảng `scheduled`, chưa nền tảng nào đăng, đang đăng hay cần xem lại).
-fn find_excel_scheduled(conn: &Connection, video_id: &str) -> Result<Option<String>> {
+pub(crate) fn find_excel_scheduled(conn: &Connection, video_id: &str) -> Result<Option<String>> {
     Ok(conn
         .query_row(
             &format!(

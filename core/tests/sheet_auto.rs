@@ -1,0 +1,229 @@
+//! Chế độ tự động theo cột "Trạng thái" (0.0.38), với Google giả: không gọi mạng, không đăng thật.
+mod common;
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::sync::Mutex;
+
+use ai_ops_core::accounts;
+use ai_ops_core::clock::parse_iso;
+use ai_ops_core::compat::Platform;
+use ai_ops_core::compose;
+use ai_ops_core::drive_sync::{self, DriveApi};
+use ai_ops_core::excel::{row_state, RowState};
+use ai_ops_core::platforms::gdrive::{Cell, CellWrite, DriveFile, Tab};
+use ai_ops_core::sheet_auto;
+use ai_ops_core::{CoreError, Result};
+
+const MP4: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/doc-2s-540x960.mp4"
+);
+const SHEET: &str = "1SheetSheetSheetSheetSheet00";
+const IDS: [&str; 4] = [
+    "1AaaaAaaaAaaaAaaaAaaaAaaa00",
+    "1BbbbBbbbBbbbBbbbBbbbBbbb00",
+    "1CcccCcccCcccCcccCcccCccc00",
+    "1DdddDdddDdddDdddDdddDddd00",
+];
+
+fn c(text: &str) -> Cell {
+    Cell {
+        text: text.into(),
+        link: None,
+    }
+}
+
+#[derive(Default)]
+struct Fake {
+    downloads: RefCell<Vec<String>>,
+    writes: RefCell<Vec<(String, String, String)>>,
+}
+
+impl DriveApi for Fake {
+    fn read_sheet(&self, id: &str) -> Result<Vec<Tab>> {
+        assert_eq!(id, SHEET);
+        let row = |cap: &str, i: usize, st: &str| {
+            vec![
+                c(cap),
+                c(&format!("https://drive.google.com/file/d/{}/view", IDS[i])),
+                c("Threads"),
+                c(st),
+            ]
+        };
+        Ok(vec![Tab {
+            title: "Bài".into(),
+            rows: vec![
+                vec![
+                    c("Caption"),
+                    c("Link video"),
+                    c("Nền tảng"),
+                    c("Trạng thái"),
+                ],
+                row("Bài brand vừa duyệt", 0, "Đăng ngay"),
+                row("Bài cũ một", 1, ""),
+                row("Bài cũ hai", 2, ""),
+                row("Bài đã lên rồi", 3, "Đã đăng"),
+            ],
+        }])
+    }
+    fn file_info(&self, id: &str) -> Result<DriveFile> {
+        let (name, mime) = if id == SHEET {
+            ("Lịch nội dung", "application/vnd.google-apps.spreadsheet")
+        } else {
+            ("clip.mp4", "video/mp4")
+        };
+        Ok(DriveFile {
+            id: id.into(),
+            name: name.into(),
+            mime_type: mime.into(),
+            size: Some(std::fs::metadata(MP4).unwrap().len().to_string()),
+            modified_time: None,
+        })
+    }
+    fn list_files(&self, _: &str) -> Result<Vec<(String, DriveFile)>> {
+        Err(CoreError::Invalid("không có thư mục".into()))
+    }
+    fn download(&self, f: &DriveFile, dest: &Path, _: &mut dyn FnMut(u64, u64)) -> Result<()> {
+        self.downloads.borrow_mut().push(f.id.clone());
+        // Mỗi video một dung lượng khác nhau, để không bị coi là cùng nội dung.
+        let mut bytes = std::fs::read(MP4)?;
+        let pad = 8 + f.id.bytes().map(u32::from).sum::<u32>() % 997;
+        bytes.extend_from_slice(&pad.to_be_bytes());
+        bytes.extend_from_slice(b"free");
+        bytes.extend(std::iter::repeat_n(0u8, pad as usize - 8));
+        std::fs::write(dest, bytes)?;
+        Ok(())
+    }
+    fn write_cells(&self, sheet_id: &str, cells: &[CellWrite]) -> Result<()> {
+        for x in cells {
+            self.writes.borrow_mut().push((
+                sheet_id.to_string(),
+                format!("{}!{}:{}", x.tab, x.row, x.col),
+                x.value.clone(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn setup() -> (Mutex<rusqlite::Connection>, tempfile::TempDir, Fake) {
+    let conn = common::mem();
+    drive_sync::set_source(
+        &conn,
+        &format!("https://docs.google.com/spreadsheets/d/{SHEET}/edit"),
+        "",
+    )
+    .unwrap();
+    accounts::upsert(
+        &conn,
+        Platform::Threads,
+        "ext",
+        "Kênh",
+        "cp/threads",
+        &[],
+        None,
+    )
+    .unwrap();
+    (
+        Mutex::new(conn),
+        tempfile::tempdir().unwrap(),
+        Fake::default(),
+    )
+}
+
+#[test]
+fn status_words_are_read_loosely() {
+    assert_eq!(row_state("Đăng ngay"), RowState::Now);
+    assert_eq!(row_state("  đăng NGAY "), RowState::Now);
+    assert_eq!(row_state("Đã đăng"), RowState::Done);
+    assert_eq!(row_state("da dang"), RowState::Done);
+    assert_eq!(row_state(""), RowState::Plain);
+    assert_eq!(row_state("chờ duyệt"), RowState::Plain);
+}
+
+#[test]
+fn off_by_default_only_drafts_and_skips_posted_rows() {
+    let (db, dir, api) = setup();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert!(r.auto.is_none(), "chưa bật thì không tự đăng: {r:?}");
+    assert_eq!(r.import.created, 3, "{r:?}");
+    assert_eq!(r.import.marked_done, 1);
+    assert!(
+        !api.downloads.borrow().contains(&IDS[3].to_string()),
+        "dòng Đã đăng không tải video"
+    );
+    let n: i64 = db
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM post_targets WHERE status <> 'draft'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 0);
+    assert!(api.writes.borrow().is_empty());
+}
+
+#[test]
+fn post_now_first_then_plan_the_rest_then_write_back() {
+    let (db, dir, api) = setup();
+    sheet_auto::set_enabled(&db.lock().unwrap(), true).unwrap();
+    let before = time::OffsetDateTime::now_utc();
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto = r.auto.clone().expect("đã bật");
+    assert_eq!(auto.posted_now.len(), 1, "{auto:?}");
+    assert_eq!(auto.planned.len(), 2, "{auto:?}");
+    assert!(auto.errors.is_empty(), "{auto:?}");
+
+    let conn = db.lock().unwrap();
+    let drafts = compose::list(&conn).unwrap();
+    assert!(drafts.is_empty(), "không còn bài nháp: {drafts:?}");
+    let at = |caption: &str| -> time::OffsetDateTime {
+        let s: String = conn
+            .query_row(
+                "SELECT t.scheduled_at FROM post_targets t JOIN posts p ON p.id = t.post_id
+                 WHERE p.base_caption = ?1 AND t.status = 'scheduled'",
+                [caption],
+                |r| r.get(0),
+            )
+            .unwrap();
+        parse_iso(&s).unwrap()
+    };
+    let now_at = at("Bài brand vừa duyệt");
+    assert!(now_at <= time::OffsetDateTime::now_utc(), "đăng ngay");
+    let (a, b) = (at("Bài cũ một"), at("Bài cũ hai"));
+    for t in [a, b] {
+        assert!(
+            t - before >= sheet_auto::GAP,
+            "cách bài Đăng ngay ít nhất 3 tiếng"
+        );
+    }
+    assert!((a - b).abs() >= sheet_auto::GAP);
+    assert!(a < b, "giữ thứ tự dòng trong file");
+
+    // Bài "Đăng ngay" đăng xong trên mọi nền tảng → lần quét sau ghi "Đã đăng" vào đúng ô.
+    conn.execute(
+        "UPDATE post_targets SET status = 'published', external_post_id = 'x', published_at = scheduled_at
+         WHERE post_id = (SELECT id FROM posts WHERE base_caption = 'Bài brand vừa duyệt')",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto2 = r2.auto.unwrap();
+    assert_eq!(auto2.written, 1, "{auto2:?}");
+    assert!(
+        auto2.posted_now.is_empty() && auto2.planned.is_empty(),
+        "không đăng lại: {auto2:?}"
+    );
+    assert_eq!(
+        *api.writes.borrow(),
+        vec![(
+            SHEET.to_string(),
+            "Bài!2:3".to_string(),
+            "Đã đăng".to_string()
+        )]
+    );
+}

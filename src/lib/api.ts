@@ -34,7 +34,7 @@ export type DraftInput = { video_id: string; caption: string; youtube_title: str
 export type Draft = DraftInput & { id: string; video_file_name: string; source: "manual" | "excel"; updated_at: string; counts: Counts; issues: Issue[] };
 export type DraftCheck = { counts: Counts; issues: Issue[]; suggested_title: string | null };
 export type RowNote = { row: number; message: string };
-export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; already_posted?: number; rescheduled?: number; conflicts?: number; missing_videos: string[]; notes: RowNote[] };
+export type ImportReport = { file_name: string; imported_at: string; rows: number; created: number; updated: number; unchanged: number; already_posted?: number; rescheduled?: number; conflicts?: number; marked_done?: number; missing_videos: string[]; notes: RowNote[] };
 export type BulkReport = { updated: number; errors: string[] };
 export type ExcelSource = { path: string | null; last_report: ImportReport | null };
 export type DriveSyncReport = {
@@ -50,7 +50,10 @@ export type DriveSyncReport = {
   /** Số video bị Google chặn tạm thời, sẽ tự tải lại. */
   retry_later?: number;
   import: ImportReport;
+  /** Chế độ tự động theo cột Trạng thái; null khi tắt. */
+  auto?: AutoReport | null;
 };
+export type AutoReport = { posted_now: string[]; planned: string[]; moved?: number; errors: string[]; written?: number; write_error?: string | null };
 export type DriveView = {
   sheet_id: string | null;
   folder_id: string | null;
@@ -71,6 +74,8 @@ export type DriveView = {
   retry_round: number;
   /** Tự tải tiếp khi Google hết chặn (người dùng bật/tắt). */
   auto_retry: boolean;
+  /** Chế độ tự động theo cột Trạng thái. */
+  sheet_auto: boolean;
 };
 export type RelinkItem = { post_id: string; caption: string; old_file_name: string; new_path: string | null };
 export type RelinkPlan = { folder: string; matched: RelinkItem[]; unmatched: RelinkItem[]; already: number };
@@ -161,6 +166,7 @@ export const api = {
   driveGoogleLogin: () => invoke<string>("drive_google_login"),
   driveGoogleLogout: () => invoke<null>("drive_google_logout"),
   driveSetDailyScan: (time: string) => invoke<null>("drive_set_daily_scan", { time }),
+  driveSetSheetAuto: (on: boolean) => invoke<null>("drive_set_sheet_auto", { on }),
   driveSetSource: (sheetLink: string, folderLink: string) => invoke<unknown>("drive_set_source", { sheetLink, folderLink }),
   driveSetDownloadDir: (path: string) => invoke<null>("drive_set_download_dir", { path }),
   driveProgress: () => invoke<DriveProgress | null>("drive_progress"),

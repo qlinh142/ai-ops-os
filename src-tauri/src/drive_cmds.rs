@@ -26,6 +26,8 @@ pub struct DriveView {
     download_dir: String,
     /// Người dùng đã tự chọn thư mục (không phải mặc định).
     custom_download_dir: bool,
+    /// Chế độ tự động theo cột Trạng thái đang bật.
+    sheet_auto: bool,
 }
 
 /// Thư mục chứa video tải về: thư mục người dùng chọn, nếu không thì Videos\Content Publisher - Drive.
@@ -57,6 +59,7 @@ pub fn drive_get(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult
         running: state.drive_running.load(Ordering::SeqCst),
         download_dir: download_dir(&app, &state)?.to_string_lossy().into_owned(),
         custom_download_dir: drive_sync::download_dir(&*lock(&state)?)?.is_some(),
+        sheet_auto: ai_ops_core::sheet_auto::enabled(&*lock(&state)?)?,
     })
 }
 
@@ -280,6 +283,25 @@ fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
     result.map_err(|e| CommandError(drive_sync::plain(&e)))
 }
 
+/// Bật/tắt chế độ tự động theo cột Trạng thái (đăng "Đăng ngay", tự xếp bài trống, ghi "Đã đăng").
+/// Bật cần đăng nhập Google hoặc khóa API, để quét được 15 phút/lần.
+#[tauri::command]
+pub fn drive_set_sheet_auto(state: State<'_, AppState>, on: bool) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    if on {
+        current_auth(state.secrets.as_ref()).map_err(CommandError)?;
+    }
+    ai_ops_core::sheet_auto::set_enabled(&*lock(&state)?, on)?;
+    if on {
+        // Quét ngay ở vòng kiểm kế tiếp (trong 1 phút), không chờ đủ 15 phút.
+        LAST_AUTO_SCAN.store(0, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+/// Lần quét theo chế độ tự động gần nhất (giây Unix). 0 = chưa quét từ khi mở phần mềm.
+static LAST_AUTO_SCAN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 /// Đặt giờ quét nguồn nội dung mỗi ngày ("HH:MM" giờ Việt Nam). Chuỗi rỗng = tắt.
 #[tauri::command]
 pub fn drive_set_daily_scan(state: State<'_, AppState>, time: String) -> CmdResult<()> {
@@ -328,9 +350,9 @@ fn run_daily(app: &tauri::AppHandle) {
     }
 }
 
-/// Tự đồng bộ lại khi tới giờ hẹn (còn video bị Google chặn), và quét theo giờ đã chọn mỗi ngày. Kiểm mỗi
-/// phút, chỉ khi phần mềm đang mở và không có lần đồng bộ nào đang chạy. Không cần mở khóa: chỉ tải video
-/// và tạo bài nháp, không đăng.
+/// Tự đồng bộ lại khi tới giờ hẹn (còn video bị Google chặn), quét theo giờ đã chọn mỗi ngày, và quét
+/// 15 phút/lần khi bật chế độ tự động. Kiểm mỗi phút, chỉ khi phần mềm đang mở và không có lần đồng bộ nào
+/// đang chạy. Không cần mở khóa: chỉ chế độ tự động (người dùng bật khi đã mở khóa) mới đặt lịch đăng.
 pub fn spawn_retry(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
@@ -339,25 +361,40 @@ pub fn spawn_retry(app: tauri::AppHandle) {
             continue;
         }
         let now = time::OffsetDateTime::now_utc();
-        let (due, daily) = match state.db.lock() {
+        let (due, daily, auto) = match state.db.lock() {
             Ok(conn) => (
                 drive_sync::retry_due(&conn, now).unwrap_or(false),
                 drive_sync::daily_scan_due(&conn, now).unwrap_or(false),
+                ai_ops_core::sheet_auto::enabled(&conn).unwrap_or(false),
             ),
-            Err(_) => (false, false),
+            Err(_) => (false, false, false),
         };
+        let unix = now.unix_timestamp();
+        let auto_due = auto
+            && unix - LAST_AUTO_SCAN.load(Ordering::SeqCst)
+                >= ai_ops_core::sheet_auto::SCAN_MINUTES * 60
+            && current_auth(state.secrets.as_ref()).is_ok();
         if daily {
             run_daily(&app);
+            LAST_AUTO_SCAN.store(unix, Ordering::SeqCst);
             continue;
         }
-        if due {
+        if auto_due || due {
+            LAST_AUTO_SCAN.store(unix, Ordering::SeqCst);
             match run_sync(&app) {
                 Ok(r) => eprintln!(
-                    "tự tải lại video Drive: tải được {}, còn {} bị chặn",
+                    "tự đồng bộ: tải được {}, còn {} bị chặn, tự động: {}",
                     r.downloaded.len(),
-                    r.retry_later
+                    r.retry_later,
+                    r.auto.as_ref().map_or("tắt".to_string(), |a| format!(
+                        "đăng ngay {}, tự xếp {}, lỗi {}, ghi Đã đăng {}",
+                        a.posted_now.len(),
+                        a.planned.len(),
+                        a.errors.len(),
+                        a.written
+                    ))
                 ),
-                Err(e) => eprintln!("tự tải lại video Drive thất bại: {}", e.0),
+                Err(e) => eprintln!("tự đồng bộ thất bại: {}", e.0),
             }
         }
     });

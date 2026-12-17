@@ -47,6 +47,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0011_daily_scan",
         include_str!("../migrations/0011_daily_scan.sql"),
     ),
+    (
+        "0012_sheet_auto",
+        include_str!("../migrations/0012_sheet_auto.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

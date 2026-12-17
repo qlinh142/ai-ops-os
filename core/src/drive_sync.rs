@@ -33,6 +33,11 @@ pub trait DriveApi {
     ) -> Result<()>;
     /// Chờ trước khi thử lại khi Google giới hạn; thôi chờ ngay khi người dùng bấm Dừng.
     /// Bản giả trong test không chờ thật.
+    /// Ghi ô vào Google Sheet (cột Trạng thái). Bản giả trong test ghi lại để kiểm.
+    fn write_cells(&self, sheet_id: &str, cells: &[gdrive::CellWrite]) -> Result<()> {
+        let _ = (sheet_id, cells);
+        Err(CoreError::Invalid("không ghi được vào Sheet".into()))
+    }
     fn pause(&self, secs: u64, stop: &Stop) {
         for _ in 0..secs {
             if stop.any() {
@@ -81,6 +86,9 @@ impl std::fmt::Debug for Google {
 }
 
 impl DriveApi for Google {
+    fn write_cells(&self, sheet_id: &str, cells: &[gdrive::CellWrite]) -> Result<()> {
+        gdrive::write_cells(&(self.auth)()?, sheet_id, cells)
+    }
     fn read_sheet(&self, sheet_id: &str) -> Result<Vec<Tab>> {
         gdrive::read_sheet(&(self.auth)()?, sheet_id)
     }
@@ -123,6 +131,9 @@ pub struct SyncReport {
     #[serde(default)]
     pub retry_later: usize,
     pub import: ImportReport,
+    /// Chế độ tự động (cột Trạng thái): bài đăng ngay, bài tự xếp, ô "Đã đăng" đã ghi. `None` khi tắt.
+    #[serde(default)]
+    pub auto: Option<crate::sheet_auto::AutoReport>,
 }
 
 /// Tự đồng bộ lại khi còn video bị Google chặn. Lần nào tải thêm được video thì chờ lại từ đầu (15 phút),
@@ -459,7 +470,7 @@ fn read_captions(
     sheet_id: Option<&str>,
     listing: &[(String, DriveFile)],
     tmp_dir: &Path,
-) -> Result<(String, Vec<Grid>)> {
+) -> Result<(String, Vec<Grid>, Option<String>)> {
     if let Some(id) = sheet_id {
         // Link file caption dán riêng: có thể là Google Sheet hoặc file .xlsx trên Drive.
         let file = api.file_info(id)?;
@@ -490,13 +501,18 @@ fn read_captions(
     read_caption_file(api, file, tmp_dir)
 }
 
+/// Trả tên file, các tab, và mã Google Sheet (để ghi "Đã đăng"; `None` với file .xlsx).
 fn read_caption_file(
     api: &dyn DriveApi,
     file: &DriveFile,
     tmp_dir: &Path,
-) -> Result<(String, Vec<Grid>)> {
+) -> Result<(String, Vec<Grid>, Option<String>)> {
     if file.mime_type == gdrive::SHEET_MIME {
-        return Ok((file.name.clone(), tabs_to_grids(api.read_sheet(&file.id)?)));
+        return Ok((
+            file.name.clone(),
+            tabs_to_grids(api.read_sheet(&file.id)?),
+            Some(file.id.clone()),
+        ));
     }
     if file.size_bytes().unwrap_or(0) > 50 * 1024 * 1024 {
         return Err(CoreError::Invalid("file caption lớn hơn 50 MB".into()));
@@ -505,7 +521,7 @@ fn read_caption_file(
     api.download(file, &tmp, &mut |_, _| {})?;
     let grid = excel::read_excel(&tmp);
     let _ = std::fs::remove_file(&tmp);
-    Ok((file.name.clone(), vec![grid?]))
+    Ok((file.name.clone(), vec![grid?], None))
 }
 
 /// Một lần đồng bộ. `dest_dir`: thư mục trên máy chứa video tải về (được thêm vào kho nếu chưa có).
@@ -553,13 +569,15 @@ pub fn sync_with_stop(
         None => Vec::new(),
     };
     on_progress(progress("doc_sheet"));
-    let (caption_file, grids) = read_captions(api, src.sheet_id.as_deref(), &listing, dest_dir)?;
+    let (caption_file, grids, sheet) =
+        read_captions(api, src.sheet_id.as_deref(), &listing, dest_dir)?;
     fetch_and_import(
         db,
         api,
         dest_dir,
         &caption_file,
         &grids,
+        sheet.as_deref(),
         listing,
         stop,
         on_progress,
@@ -597,6 +615,7 @@ pub fn sync_file(
         dest_dir,
         &file_name,
         &[grid],
+        None,
         listing,
         stop,
         on_progress,
@@ -614,6 +633,7 @@ fn fetch_and_import(
     dest_dir: &Path,
     caption_file: &str,
     grids: &[Grid],
+    sheet: Option<&str>,
     listing: Vec<(String, DriveFile)>,
     stop: &Stop,
     on_progress: &mut dyn FnMut(SyncProgress),
@@ -751,15 +771,40 @@ fn fetch_and_import(
         }
     }
 
+    let mut cells = Vec::new();
     {
         let mut conn = lock(db);
         library::scan(&mut conn, &folder.id)?;
         report.import = excel::import_grids(&mut conn, caption_file, grids)?;
-        plan_retry(&conn, &report, time::OffsetDateTime::now_utc())?;
-        conn.execute(
-            "UPDATE settings SET drive_last_report = ?1 WHERE id = 1",
-            [serde_json::to_string(&report).expect("báo cáo luôn ra JSON")],
-        )?;
+        let now = time::OffsetDateTime::now_utc();
+        plan_retry(&conn, &report, now)?;
+        if crate::sheet_auto::enabled(&conn)? {
+            report.auto = Some(crate::sheet_auto::run(
+                &mut conn,
+                &report.import.sheet_rows,
+                now,
+            )?);
+            cells = crate::sheet_auto::done_cells(&conn, &report.import.sheet_rows)?;
+        }
     }
+    // Ghi "Đã đăng" sau khi nhả khóa DB, để lệnh gọi mạng không chặn việc đăng bài.
+    if let (Some(auto), false) = (report.auto.as_mut(), cells.is_empty()) {
+        match sheet {
+            Some(id) => match api.write_cells(id, &cells) {
+                Ok(()) => auto.written = cells.len(),
+                Err(e) => auto.write_error = Some(plain(&e)),
+            },
+            None => {
+                auto.write_error = Some(
+                    "file caption không phải Google Sheet, phần mềm không ghi \"Đã đăng\" được"
+                        .into(),
+                )
+            }
+        }
+    }
+    lock(db).execute(
+        "UPDATE settings SET drive_last_report = ?1 WHERE id = 1",
+        [serde_json::to_string(&report).expect("báo cáo luôn ra JSON")],
+    )?;
     Ok(report)
 }

@@ -1,0 +1,213 @@
+//! Chế độ tự động theo cột "Trạng thái" của file caption (0.0.38).
+//!
+//! Sau mỗi lần đồng bộ, khi người dùng đã bật:
+//! - Dòng "Đăng ngay": bài nháp được đặt đăng ngay; bài từ file đã lên lịch (chưa đăng) được dời về bây giờ.
+//! - Dòng trống: bài nháp được tự xếp vào khung giờ đăng, tối đa `PER_DAY` bài mỗi ngày, cách mọi bài khác
+//!   ít nhất `GAP`. Bài thường đã hẹn quá gần bài "Đăng ngay" vừa đặt được dời sang ô sau.
+//! - Bài đăng xong trên mọi nền tảng đã chọn: trả về ô cần ghi "Đã đăng" (`done_cells`).
+//!
+//! Mọi bước đặt lịch đi qua `queue::schedule` và `calendar::move_post`, nên luật chống đăng trùng, kiểm nội
+//! dung và kiểm tài khoản giữ nguyên. Không đổi trạng thái target trực tiếp.
+
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime};
+
+use crate::clock::{parse_iso, to_iso};
+use crate::excel::{RowState, SheetRow};
+use crate::platforms::gdrive::CellWrite;
+use crate::{calendar, compose, excel, queue, Result};
+
+/// Khoảng cách tối thiểu giữa bài tự xếp và bài khác (gồm bài "Đăng ngay").
+pub const GAP: Duration = Duration::hours(3);
+/// Số bài tối đa mỗi ngày (giờ Việt Nam) khi tự xếp bài thường.
+pub const PER_DAY: usize = 2;
+/// Chữ ghi vào cột Trạng thái khi bài đã đăng xong.
+pub const DONE_TEXT: &str = "Đã đăng";
+/// Quét lại nguồn nội dung mỗi bấy nhiêu phút khi bật.
+pub const SCAN_MINUTES: i64 = 15;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoReport {
+    /// Tên video được đặt đăng ngay.
+    pub posted_now: Vec<String>,
+    /// "tên video → giờ (ISO UTC)" được tự xếp.
+    pub planned: Vec<String>,
+    /// Số bài thường được dời ra xa bài "Đăng ngay".
+    #[serde(default)]
+    pub moved: usize,
+    /// "tên video: lý do" cho bài không đặt được. Bài lỗi không chặn bài khác.
+    pub errors: Vec<String>,
+    /// Số ô "Đã đăng" đã ghi vào Google Sheet.
+    #[serde(default)]
+    pub written: usize,
+    /// Lý do không ghi được vào Sheet (vd. file Excel trên máy, chưa có quyền).
+    #[serde(default)]
+    pub write_error: Option<String>,
+}
+
+pub fn enabled(conn: &Connection) -> Result<bool> {
+    Ok(
+        conn.query_row("SELECT sheet_auto FROM settings WHERE id = 1", [], |r| {
+            r.get::<_, i64>(0)
+        })? != 0,
+    )
+}
+
+pub fn set_enabled(conn: &Connection, on: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE settings SET sheet_auto = ?1 WHERE id = 1",
+        [on as i64],
+    )?;
+    Ok(())
+}
+
+fn name_of(conn: &Connection, post_id: &str) -> String {
+    compose::get(conn, post_id)
+        .map(|d| d.video_file_name)
+        .unwrap_or_else(|_| "Bài".into())
+}
+
+/// Giờ hẹn chung của bài (target `scheduled` sớm nhất).
+fn scheduled_at(conn: &Connection, post_id: &str) -> Result<Option<OffsetDateTime>> {
+    let at: Option<String> = conn
+        .query_row(
+            "SELECT MIN(scheduled_at) FROM post_targets WHERE post_id = ?1 AND status = 'scheduled'",
+            [post_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(at.as_deref().and_then(parse_iso))
+}
+
+/// Đăng và xếp lịch theo cột Trạng thái. Lỗi từng bài ghi vào báo cáo, không dừng các bài khác.
+pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Result<AutoReport> {
+    let mut report = AutoReport::default();
+    let privacy = calendar::settings(conn)?.youtube_privacy;
+    let fail = |report: &mut AutoReport, name: String, e: crate::CoreError| {
+        if report.errors.len() < 50 {
+            report.errors.push(format!("{name}: {e}"));
+        }
+    };
+
+    // 1. "Đăng ngay" trước bài thường.
+    let mut now_count = 0;
+    for r in rows.iter().filter(|r| r.state == RowState::Now) {
+        if let Some(id) = compose::find_excel_draft(conn, &r.video_id)? {
+            match queue::schedule(conn, &id, None, Some(&privacy), now) {
+                Ok(_) => {
+                    now_count += 1;
+                    report.posted_now.push(name_of(conn, &id));
+                }
+                Err(e) => fail(&mut report, name_of(conn, &id), e),
+            }
+        } else if let Some(id) = excel::find_excel_scheduled(conn, &r.video_id)? {
+            // Bài đã tự xếp lịch trước đó, nay được đánh "Đăng ngay": dời về bây giờ.
+            if scheduled_at(conn, &id)?.is_some_and(|t| t > now + Duration::minutes(2)) {
+                match calendar::move_post(conn, &id, &to_iso(now), now) {
+                    Ok(_) => {
+                        now_count += 1;
+                        report.posted_now.push(name_of(conn, &id));
+                    }
+                    Err(e) => fail(&mut report, name_of(conn, &id), e),
+                }
+            }
+        }
+    }
+
+    // 2. Bài thường đã hẹn quá gần bài "Đăng ngay" vừa đặt: dời sang ô sau.
+    let mut placed: Vec<OffsetDateTime> = Vec::new();
+    if now_count > 0 {
+        for r in rows.iter().filter(|r| r.state == RowState::Plain) {
+            let Some(id) = excel::find_excel_scheduled(conn, &r.video_id)? else {
+                continue;
+            };
+            let Some(at) = scheduled_at(conn, &id)? else {
+                continue;
+            };
+            if at >= now + GAP || at <= now + Duration::minutes(5) {
+                continue;
+            }
+            let slot = calendar::next_auto_slot(conn, now, GAP, PER_DAY, &placed)?;
+            let Some(slot) = slot else { continue };
+            match calendar::move_post(conn, &id, &slot, now) {
+                Ok(_) => {
+                    report.moved += 1;
+                    placed.extend(parse_iso(&slot));
+                }
+                Err(e) => fail(&mut report, name_of(conn, &id), e),
+            }
+        }
+    }
+
+    // 3. Bài thường còn là nháp: tự xếp lịch, giữ thứ tự dòng trong file.
+    for r in rows.iter().filter(|r| r.state == RowState::Plain) {
+        let Some(id) = compose::find_excel_draft(conn, &r.video_id)? else {
+            continue;
+        };
+        // Giờ đăng ghi trong file (còn ở tương lai) được ưu tiên.
+        let planned = compose::get(conn, &id)?
+            .planned_at
+            .as_deref()
+            .and_then(parse_iso)
+            .filter(|t| *t > now + Duration::minutes(5));
+        let slot = match planned {
+            Some(t) => Some(to_iso(t)),
+            None => calendar::next_auto_slot(conn, now, GAP, PER_DAY, &placed)?,
+        };
+        let Some(slot) = slot else {
+            fail(
+                &mut report,
+                name_of(conn, &id),
+                crate::CoreError::Invalid("hết ô giờ trong 1 năm tới".into()),
+            );
+            continue;
+        };
+        match queue::schedule(conn, &id, Some(&slot), Some(&privacy), now) {
+            Ok(_) => {
+                report
+                    .planned
+                    .push(format!("{} → {slot}", name_of(conn, &id)));
+                placed.extend(parse_iso(&slot));
+            }
+            Err(e) => fail(&mut report, name_of(conn, &id), e),
+        }
+    }
+    Ok(report)
+}
+
+/// Video (hoặc bản chép cùng nội dung) có bài đã đăng xong: có nền tảng `published` và không còn nền tảng
+/// nào đang chờ, đang đăng, lỗi hay cần xem lại.
+fn posted(conn: &Connection, video_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM posts p JOIN videos v ON v.id = p.video_id JOIN videos me ON me.id = ?1
+             WHERE {}
+             AND EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.status = 'published')
+             AND NOT EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id
+                             AND t.status NOT IN ('draft', 'published')))",
+            queue::SAME_CONTENT
+        ),
+        [video_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Ô "Trạng thái" cần ghi "Đã đăng": dòng chưa ghi, file có cột Trạng thái, video đã đăng xong.
+pub fn done_cells(conn: &Connection, rows: &[SheetRow]) -> Result<Vec<CellWrite>> {
+    let mut out = Vec::new();
+    for r in rows {
+        let Some(col) = r.status_col else { continue };
+        if r.state == RowState::Done || !posted(conn, &r.video_id)? {
+            continue;
+        }
+        out.push(CellWrite {
+            tab: r.tab.clone(),
+            row: r.row,
+            col,
+            value: DONE_TEXT.into(),
+        });
+    }
+    Ok(out)
+}

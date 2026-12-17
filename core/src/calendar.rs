@@ -358,6 +358,17 @@ fn next_slot(
     now: OffsetDateTime,
     taken: &HashSet<String>,
 ) -> Option<String> {
+    next_slot_where(slots, start, now, taken, &|_| true)
+}
+
+/// Như `next_slot`, chỉ nhận ô mà `ok` cho qua (chế độ tự động: cách bài khác, tối đa số bài mỗi ngày).
+fn next_slot_where(
+    slots: &[Time],
+    start: Date,
+    now: OffsetDateTime,
+    taken: &HashSet<String>,
+    ok: &dyn Fn(OffsetDateTime) -> bool,
+) -> Option<String> {
     for d in 0..366 {
         let day = start + Duration::days(d);
         for &t in slots {
@@ -366,12 +377,68 @@ fn next_slot(
                 continue;
             }
             let iso = to_iso(at);
-            if !taken.contains(&iso) {
+            if !taken.contains(&iso) && ok(at) {
                 return Some(iso);
             }
         }
     }
     None
+}
+
+/// Giờ (UTC) các bài đang chờ, đang đăng, hoặc đã đăng trong `since` trở lại đây: để chế độ tự động
+/// xếp bài cách các bài này.
+fn busy_times(
+    conn: &Connection,
+    now: OffsetDateTime,
+    since: Duration,
+) -> Result<Vec<OffsetDateTime>> {
+    let mut st = conn.prepare(
+        "SELECT DISTINCT CASE WHEN status = 'published' THEN COALESCE(published_at, scheduled_at)
+                              ELSE scheduled_at END
+         FROM post_targets
+         WHERE status IN ('scheduled', 'publishing', 'published', 'needs_review')
+           AND scheduled_at IS NOT NULL",
+    )?;
+    let rows = st.query_map([], |r| r.get::<_, Option<String>>(0))?;
+    Ok(rows
+        .filter_map(|r| r.ok().flatten())
+        .filter_map(|s| parse_iso(&s))
+        .filter(|t| *t >= now - since)
+        .collect())
+}
+
+/// Ô trống kế tiếp cho chế độ tự động: cách mọi bài khác (đang chờ, hoặc vừa đăng) ít nhất `gap`,
+/// và mỗi ngày (giờ Việt Nam) không quá `per_day` bài. `also`: giờ các bài vừa xếp trong lần này.
+pub fn next_auto_slot(
+    conn: &Connection,
+    now: OffsetDateTime,
+    gap: Duration,
+    per_day: usize,
+    also: &[OffsetDateTime],
+) -> Result<Option<String>> {
+    let slots = slot_times(&settings(conn)?);
+    if slots.is_empty() {
+        return Err(CoreError::Invalid("chưa có khung giờ đăng".into()));
+    }
+    let mut busy = busy_times(conn, now, gap)?;
+    busy.extend_from_slice(also);
+    let taken: HashSet<String> = busy.iter().map(|t| to_iso(*t)).collect();
+    let ok = |at: OffsetDateTime| {
+        let day = at.to_offset(VN).date();
+        busy.iter().all(|b| (*b - at).abs() >= gap)
+            && busy
+                .iter()
+                .filter(|b| b.to_offset(VN).date() == day)
+                .count()
+                < per_day
+    };
+    Ok(next_slot_where(
+        &slots,
+        now.to_offset(VN).date(),
+        now,
+        &taken,
+        &ok,
+    ))
 }
 
 /// Lý do bài nháp chưa đặt lịch được (lỗi nội dung, chưa kết nối, thiếu file).
@@ -540,5 +607,13 @@ mod tests {
         busy.insert(a);
         let b = next_slot(&slots, date!(2026 - 12 - 08), now, &busy).unwrap();
         assert_eq!(b, "2026-12-09T02:00:00Z");
+        // Lọc: bỏ ô 19:00 hôm nay (ví dụ: quá gần bài "Đăng ngay") → sang 09:00 hôm sau.
+        let empty = HashSet::new();
+        let near = datetime!(2026-12-08 11:00 UTC);
+        let c = next_slot_where(&slots, date!(2026 - 12 - 08), now, &empty, &|at| {
+            (at - near).abs() >= Duration::hours(3)
+        })
+        .unwrap();
+        assert_eq!(c, "2026-12-09T02:00:00Z");
     }
 }

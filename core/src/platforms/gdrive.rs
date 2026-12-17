@@ -27,10 +27,12 @@ use ureq::Agent;
 pub const API_KEY_SECRET: &str = "google-api-key";
 /// Token đăng nhập Google dùng cho Nguồn nội dung (JSON `DriveLogin`).
 pub const LOGIN_SECRET: &str = "google-drive-login";
-/// Quyền xin khi đăng nhập: chỉ đọc Drive (Sheets API cũng nhận quyền này).
+/// Quyền xin khi đăng nhập: đọc Drive (Sheets API cũng nhận quyền này), và sửa Google Sheet để ghi
+/// "Đã đăng" vào cột Trạng thái (0.0.38). Không xin quyền sửa hay xóa file Drive.
 /// Nguồn: https://developers.google.com/workspace/drive/api/guides/api-specific-auth
-/// và https://developers.google.com/workspace/sheets/api/scopes (kiểm 10/12/2026).
-pub const LOGIN_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
+/// và https://developers.google.com/workspace/sheets/api/scopes (kiểm 17/12/2026).
+pub const LOGIN_SCOPE: &str =
+    "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets";
 const ABOUT: &str = "https://www.googleapis.com/drive/v3/about";
 
 /// Cách xác thực một lần gọi. Không in ra giá trị (Debug đã che).
@@ -523,6 +525,76 @@ pub fn read_sheet(auth: &Auth, sheet_id: &str) -> Result<Vec<Tab>> {
     parse_sheet(&body)
 }
 
+/// Tên cột kiểu A1 từ số thứ tự (đếm từ 0): 0 → A, 25 → Z, 26 → AA.
+pub fn col_letter(mut i: usize) -> String {
+    let mut out = Vec::new();
+    loop {
+        out.push(b'A' + (i % 26) as u8);
+        if i < 26 {
+            break;
+        }
+        i = i / 26 - 1;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Ô cần ghi: tab, dòng (đếm từ 1), cột (đếm từ 0), giá trị.
+pub struct CellWrite {
+    pub tab: String,
+    pub row: usize,
+    pub col: usize,
+    pub value: String,
+}
+
+/// Thân lệnh `values:batchUpdate`: ghi nguyên chữ (RAW), tên tab đặt trong dấu nháy đơn.
+pub fn write_body(cells: &[CellWrite]) -> serde_json::Value {
+    let data: Vec<serde_json::Value> = cells
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "range": format!("'{}'!{}{}", c.tab.replace('\'', "''"), col_letter(c.col), c.row),
+                "values": [[c.value]],
+            })
+        })
+        .collect();
+    serde_json::json!({ "valueInputOption": "RAW", "data": data })
+}
+
+/// Ghi các ô vào Google Sheet. Cần đăng nhập Google có quyền sửa Sheet (khóa API không ghi được).
+/// Nguồn: https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchUpdate
+pub fn write_cells(auth: &Auth, sheet_id: &str, cells: &[CellWrite]) -> Result<()> {
+    if !valid_id(sheet_id) {
+        return Err(CoreError::Invalid("link Google Sheet không hợp lệ".into()));
+    }
+    if cells.is_empty() {
+        return Ok(());
+    }
+    let Auth::Bearer(token) = auth else {
+        return Err(CoreError::Invalid(
+            "cần đăng nhập Google để ghi vào Sheet (khóa API chỉ đọc được)".into(),
+        ));
+    };
+    let url = format!("{SHEETS}/{sheet_id}/values:batchUpdate");
+    let mut resp = agent(READ_TIMEOUT)
+        .post(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send_json(write_body(cells))
+        .map_err(|_| CoreError::Invalid("không kết nối được Google Sheets".into()))?;
+    let status = resp.status().as_u16();
+    if status == 200 {
+        return Ok(());
+    }
+    let body = resp.body_mut().read_to_string().unwrap_or_default();
+    if status == 403 && body.contains("SCOPE") {
+        return Err(CoreError::Invalid(
+            "chưa có quyền ghi vào Sheet: đăng xuất Google rồi đăng nhập lại ở Nguồn nội dung"
+                .into(),
+        ));
+    }
+    Err(google_error(status, &body))
+}
+
 /// Tách riêng để test không cần mạng.
 pub fn parse_sheet(body: &str) -> Result<Vec<Tab>> {
     let resp: SheetResp = serde_json::from_str(body)
@@ -566,9 +638,48 @@ mod tests {
             "st",
             LOGIN_SCOPE,
         );
-        assert!(url.contains("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.readonly&"));
+        assert!(url.contains(
+            "scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.readonly+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fspreadsheets&"
+        ) || url.contains(
+            "scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.readonly%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fspreadsheets&"
+        ));
+        // Không xin quyền sửa/xóa file Drive.
+        assert!(
+            !url.contains("auth%2Fdrive&")
+                && !url.contains("auth%2Fdrive+")
+                && !url.contains("auth%2Fdrive%20")
+        );
         assert!(!url.contains("youtube"));
         assert!(url.contains("access_type=offline"));
+    }
+
+    #[test]
+    fn write_targets_status_cells() {
+        assert_eq!(col_letter(0), "A");
+        assert_eq!(col_letter(6), "G");
+        assert_eq!(col_letter(25), "Z");
+        assert_eq!(col_letter(26), "AA");
+        assert_eq!(col_letter(27), "AB");
+        let b = write_body(&[CellWrite {
+            tab: "Bài's 12".into(),
+            row: 5,
+            col: 6,
+            value: "Đã đăng".into(),
+        }]);
+        assert_eq!(b["valueInputOption"], "RAW");
+        assert_eq!(b["data"][0]["range"], "'Bài''s 12'!G5");
+        assert_eq!(b["data"][0]["values"][0][0], "Đã đăng");
+        assert!(write_cells(
+            &Auth::Key("k".into()),
+            "1ZV2xJglPrnKYxWsUzyKxDsyiPkx86qX7",
+            &[CellWrite {
+                tab: "a".into(),
+                row: 1,
+                col: 0,
+                value: "x".into()
+            }]
+        )
+        .is_err());
     }
 
     #[test]
