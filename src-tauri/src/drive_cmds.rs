@@ -280,8 +280,57 @@ fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
     result.map_err(|e| CommandError(drive_sync::plain(&e)))
 }
 
-/// Tự đồng bộ lại khi tới giờ hẹn (còn video bị Google chặn). Kiểm mỗi phút, chỉ khi phần mềm đang mở
-/// và không có lần đồng bộ nào đang chạy. Không cần mở khóa: chỉ tải video và tạo bài nháp, không đăng.
+/// Đặt giờ quét nguồn nội dung mỗi ngày ("HH:MM" giờ Việt Nam). Chuỗi rỗng = tắt.
+#[tauri::command]
+pub fn drive_set_daily_scan(state: State<'_, AppState>, time: String) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    if time.len() > 10 {
+        return Err(CommandError("Giờ quét không hợp lệ.".into()));
+    }
+    drive_sync::set_daily_scan(&*lock(&state)?, &time, time::OffsetDateTime::now_utc())?;
+    Ok(())
+}
+
+/// Quét theo lịch hằng ngày: có đăng nhập Google hoặc khóa API thì đồng bộ đủ (đọc caption, tải video);
+/// không có thì chỉ đọc lại file Excel trên máy. Ghi mốc trước khi quét để lỗi không làm quét lặp.
+fn run_daily(app: &tauri::AppHandle) {
+    let state = app.state::<AppState>();
+    let now = time::OffsetDateTime::now_utc();
+    if let Ok(conn) = state.db.lock() {
+        if let Err(e) = drive_sync::mark_daily_scan(&conn, now) {
+            eprintln!("không ghi được mốc quét hằng ngày: {e}");
+            return;
+        }
+    } else {
+        return;
+    }
+    if current_auth(state.secrets.as_ref()).is_ok() {
+        match run_sync(app) {
+            Ok(r) => eprintln!(
+                "quét hằng ngày: tải {} video, còn {} bị chặn",
+                r.downloaded.len(),
+                r.retry_later
+            ),
+            Err(e) => eprintln!("quét hằng ngày thất bại: {}", e.0),
+        }
+        return;
+    }
+    let result = match state.db.lock() {
+        Ok(mut conn) => ai_ops_core::excel::reimport(&mut conn),
+        Err(_) => return,
+    };
+    match result {
+        Ok(r) => eprintln!(
+            "quét hằng ngày (Excel): {} mới, {} cập nhật",
+            r.created, r.updated
+        ),
+        Err(e) => eprintln!("quét hằng ngày (Excel) thất bại: {e}"),
+    }
+}
+
+/// Tự đồng bộ lại khi tới giờ hẹn (còn video bị Google chặn), và quét theo giờ đã chọn mỗi ngày. Kiểm mỗi
+/// phút, chỉ khi phần mềm đang mở và không có lần đồng bộ nào đang chạy. Không cần mở khóa: chỉ tải video
+/// và tạo bài nháp, không đăng.
 pub fn spawn_retry(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
@@ -289,12 +338,18 @@ pub fn spawn_retry(app: tauri::AppHandle) {
         if state.drive_running.load(Ordering::SeqCst) {
             continue;
         }
-        let due = match state.db.lock() {
-            Ok(conn) => {
-                drive_sync::retry_due(&conn, time::OffsetDateTime::now_utc()).unwrap_or(false)
-            }
-            Err(_) => false,
+        let now = time::OffsetDateTime::now_utc();
+        let (due, daily) = match state.db.lock() {
+            Ok(conn) => (
+                drive_sync::retry_due(&conn, now).unwrap_or(false),
+                drive_sync::daily_scan_due(&conn, now).unwrap_or(false),
+            ),
+            Err(_) => (false, false),
         };
+        if daily {
+            run_daily(&app);
+            continue;
+        }
         if due {
             match run_sync(&app) {
                 Ok(r) => eprintln!(

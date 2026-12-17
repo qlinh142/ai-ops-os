@@ -234,6 +234,7 @@ pub fn run() {
             drive_cmds::drive_set_api_key,
             drive_cmds::drive_google_login,
             drive_cmds::drive_google_logout,
+            drive_cmds::drive_set_daily_scan,
             drive_cmds::drive_set_source,
             drive_cmds::drive_set_download_dir,
             drive_cmds::drive_progress,

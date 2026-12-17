@@ -77,6 +77,7 @@ let drafts: Draft[] = [];
 let excelPath: string | null = null;
 let driveKey = false;
 let driveEmail: string | null = null;
+let driveScan: string | null = null;
 let driveDir: string | null = null;
 let driveAuto = true;
 let driveRetryAt: string | null = null;
@@ -266,6 +267,7 @@ function seed() {
   excelPath = "D:\\Video\\caption-thang-12.xlsx";
   excelReport = { file_name: "caption-thang-12.xlsx", imported_at: iso(now - HOUR), rows: 13, created: 4, updated: 1, unchanged: 6, already_posted: 3, rescheduled: 1, conflicts: 1, missing_videos: ["Video chưa quay.mp4"], notes: [{ row: 12, message: "Caption giống hệt dòng 4. Nên viết caption khác cho mỗi video." }] };
   driveEmail = "ban@gmail.com";
+  driveScan = "07:00";
 }
 seed();
 
@@ -277,7 +279,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.36: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.37: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -368,11 +370,12 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       }
       case "relink_apply": return Math.max(0, drafts.length - 1);
       case "drive_set_auto_retry": driveAuto = Boolean(args.on); return null;
-      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: excelPath ? excelPath.split("\\").pop() ?? null : null, has_api_key: driveKey, google_email: driveEmail, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null, retry_at: driveRetryAt, retry_round: driveRetryAt ? 1 : 0, auto_retry: driveAuto };
+      case "drive_get": return { sheet_id: driveSheet, folder_id: driveFolder, last_report: driveReport, local_excel: excelPath ? excelPath.split("\\").pop() ?? null : null, has_api_key: driveKey, google_email: driveEmail, daily_scan_time: driveScan, daily_scan_last: driveScan ? new Date(Date.now() - 3600_000).toISOString() : null, running: false, download_dir: driveDir ?? "C:\\Users\\ban\\Videos\\Content Publisher - Drive", custom_download_dir: driveDir !== null, retry_at: driveRetryAt, retry_round: driveRetryAt ? 1 : 0, auto_retry: driveAuto };
       case "drive_set_download_dir": driveDir = String(args.path ?? "") || null; return null;
       case "drive_set_api_key": driveKey = String(args.key).trim() !== ""; return null;
       case "drive_google_login": driveEmail = "nguoidung@gmail.com"; return driveEmail;
       case "drive_google_logout": driveEmail = null; return null;
+      case "drive_set_daily_scan": driveScan = String(args.time).trim() || null; return null;
       case "drive_set_source": {
         const s = String(args.sheetLink).trim();
         const f = String(args.folderLink).trim();

@@ -43,6 +43,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0010_video_code",
         include_str!("../migrations/0010_video_code.sql"),
     ),
+    (
+        "0011_daily_scan",
+        include_str!("../migrations/0011_daily_scan.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {
