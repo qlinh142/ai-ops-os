@@ -51,15 +51,25 @@ fn default_download_dir(app: &tauri::AppHandle, state: &AppState) -> std::path::
 #[tauri::command]
 pub fn drive_get(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<DriveView> {
     require_unlocked(&state)?;
-    let source = drive_sync::source(&*lock(&state)?)?;
+    // Đọc mọi thứ trong DB dưới một lần khóa, trong câu lệnh riêng. Hai `lock()` tạm trong cùng một câu
+    // lệnh giữ khóa tới hết câu lệnh, lần thứ hai chờ mãi (bản 0.0.38 bị treo vì vậy).
+    let (source, custom_download_dir, sheet_auto) = {
+        let conn = lock(&state)?;
+        (
+            drive_sync::source(&conn)?,
+            drive_sync::download_dir(&conn)?.is_some(),
+            ai_ops_core::sheet_auto::enabled(&conn)?,
+        )
+    };
+    let download_dir = download_dir(&app, &state)?.to_string_lossy().into_owned();
     Ok(DriveView {
         source,
         has_api_key: state.secrets.get(API_KEY_SECRET)?.is_some(),
         google_email: stored_login(state.secrets.as_ref()).map(|l| l.email),
         running: state.drive_running.load(Ordering::SeqCst),
-        download_dir: download_dir(&app, &state)?.to_string_lossy().into_owned(),
-        custom_download_dir: drive_sync::download_dir(&*lock(&state)?)?.is_some(),
-        sheet_auto: ai_ops_core::sheet_auto::enabled(&*lock(&state)?)?,
+        download_dir,
+        custom_download_dir,
+        sheet_auto,
     })
 }
 
