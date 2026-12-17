@@ -227,3 +227,47 @@ fn post_now_first_then_plan_the_rest_then_write_back() {
         )]
     );
 }
+
+#[test]
+fn mark_posted_only_writes_status_and_schedules_nothing() {
+    let (db, dir, api) = setup();
+    drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    // Đăng bài "Bài cũ một" như trước đây (ngoài chế độ tự động).
+    {
+        let mut conn = db.lock().unwrap();
+        let id: String = conn
+            .query_row(
+                "SELECT id FROM posts WHERE base_caption = 'Bài cũ một'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        ai_ops_core::queue::schedule(&mut conn, &id, None, None, time::OffsetDateTime::now_utc())
+            .unwrap();
+        conn.execute(
+            "UPDATE post_targets SET status = 'published', external_post_id = 'x' WHERE post_id = ?1",
+            [&id],
+        )
+        .unwrap();
+    }
+    let n = drive_sync::mark_posted(&db, &api, dir.path()).unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(
+        *api.writes.borrow(),
+        vec![(
+            SHEET.to_string(),
+            "Bài!3:3".to_string(),
+            "Đã đăng".to_string()
+        )]
+    );
+    let scheduled: i64 = db
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM post_targets WHERE status IN ('scheduled', 'publishing')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(scheduled, 0, "không đặt lịch hay đăng gì");
+}

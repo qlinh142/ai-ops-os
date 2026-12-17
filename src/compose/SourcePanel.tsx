@@ -596,6 +596,28 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
               </span>
             </label>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+                disabled={!drive.google_email || !drive.sheet_id || busy}
+                onClick={() =>
+                  void (async () => {
+                    setBusy(true);
+                    setMsg(null);
+                    try {
+                      const n = await api.driveMarkPosted();
+                      setMsg({ ok: true, text: n > 0 ? `Đã ghi "Đã đăng" vào ${n} dòng trong Sheet.` : "Không có dòng nào cần ghi: các video đã đăng đều đã ghi rồi." });
+                    } catch (e) {
+                      setMsg({ ok: false, text: errorText(e) });
+                    }
+                    setBusy(false);
+                  })()
+                }
+              >
+                Ghi "Đã đăng" vào Sheet
+              </button>
+              <span className="text-mute">cho các video đã đăng xong (cả bài trong Lịch sử). Chỉ ghi cột Trạng thái, không đặt lịch hay đăng gì.</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <span>Quét lại nguồn mỗi ngày lúc</span>
               <input
                 type="time"

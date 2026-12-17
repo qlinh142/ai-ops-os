@@ -167,6 +167,7 @@ export const api = {
   driveGoogleLogout: () => invoke<null>("drive_google_logout"),
   driveSetDailyScan: (time: string) => invoke<null>("drive_set_daily_scan", { time }),
   driveSetSheetAuto: (on: boolean) => invoke<null>("drive_set_sheet_auto", { on }),
+  driveMarkPosted: () => invoke<number>("drive_mark_posted"),
   driveSetSource: (sheetLink: string, folderLink: string) => invoke<unknown>("drive_set_source", { sheetLink, folderLink }),
   driveSetDownloadDir: (path: string) => invoke<null>("drive_set_download_dir", { path }),
   driveProgress: () => invoke<DriveProgress | null>("drive_progress"),

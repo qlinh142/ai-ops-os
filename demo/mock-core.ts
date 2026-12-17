@@ -376,6 +376,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "drive_set_api_key": driveKey = String(args.key).trim() !== ""; return null;
       case "drive_google_login": driveEmail = "nguoidung@gmail.com"; return driveEmail;
       case "drive_google_logout": driveEmail = null; return null;
+      case "drive_mark_posted": return 3;
       case "drive_set_sheet_auto": sheetAuto = Boolean(args.on); return null;
       case "drive_set_daily_scan": driveScan = String(args.time).trim() || null; return null;
       case "drive_set_source": {
