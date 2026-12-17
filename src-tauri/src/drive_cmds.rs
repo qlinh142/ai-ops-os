@@ -284,7 +284,7 @@ fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
 }
 
 /// Bật/tắt chế độ tự động theo cột Trạng thái (đăng "Đăng ngay", tự xếp bài trống, ghi "Đã đăng").
-/// Bật cần đăng nhập Google hoặc khóa API, để quét được 10 phút/lần.
+/// Bật cần đăng nhập Google hoặc khóa API, để quét được 15 phút/lần.
 #[tauri::command]
 pub fn drive_set_sheet_auto(state: State<'_, AppState>, on: bool) -> CmdResult<()> {
     require_unlocked(&state)?;
@@ -293,7 +293,7 @@ pub fn drive_set_sheet_auto(state: State<'_, AppState>, on: bool) -> CmdResult<(
     }
     ai_ops_core::sheet_auto::set_enabled(&*lock(&state)?, on)?;
     if on {
-        // Quét ngay ở vòng kiểm kế tiếp (trong 1 phút), không chờ đủ 10 phút.
+        // Quét ngay ở vòng kiểm kế tiếp (trong 1 phút), không chờ đủ 15 phút.
         LAST_AUTO_SCAN.store(0, Ordering::SeqCst);
     }
     Ok(())
@@ -351,7 +351,7 @@ fn run_daily(app: &tauri::AppHandle) {
 }
 
 /// Tự đồng bộ lại khi tới giờ hẹn (còn video bị Google chặn), quét theo giờ đã chọn mỗi ngày, và quét
-/// 10 phút/lần khi bật chế độ tự động. Kiểm mỗi phút, chỉ khi phần mềm đang mở và không có lần đồng bộ nào
+/// 15 phút/lần khi bật chế độ tự động. Kiểm mỗi phút, chỉ khi phần mềm đang mở và không có lần đồng bộ nào
 /// đang chạy. Không cần mở khóa: chỉ chế độ tự động (người dùng bật khi đã mở khóa) mới đặt lịch đăng.
 pub fn spawn_retry(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {

@@ -531,7 +531,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
                 }
               />
               <span>
-                <b>Tự đăng theo cột "Trạng thái"</b> <span className="text-mute">(quét file 10 phút/lần)</span>
+                <b>Tự đăng theo cột "Trạng thái"</b> <span className="text-mute">(quét file 15 phút/lần)</span>
                 <span className="mt-1 block text-mute">
                   Dòng ghi <b>Đăng ngay</b>: đăng ngay lên các nền tảng của dòng. Dòng để trống: tự xếp vào khung giờ đăng, tối đa 2 bài/ngày, cách bài khác ít nhất 3 tiếng. Đăng xong trên mọi
                   nền tảng thì phần mềm ghi <b>Đã đăng</b> vào cột Trạng thái (chỉ với Google Sheet), dòng đó được bỏ qua từ lần sau. Video đã đăng thì không bao giờ đăng lại.

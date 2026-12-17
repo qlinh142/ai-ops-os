@@ -25,7 +25,7 @@ pub const PER_DAY: usize = 2;
 /// Chữ ghi vào cột Trạng thái khi bài đã đăng xong.
 pub const DONE_TEXT: &str = "Đã đăng";
 /// Quét lại nguồn nội dung mỗi bấy nhiêu phút khi bật.
-pub const SCAN_MINUTES: i64 = 10;
+pub const SCAN_MINUTES: i64 = 15;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutoReport {
