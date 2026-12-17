@@ -59,6 +59,10 @@ export type DriveView = {
   has_api_key: boolean;
   /** Email Google đã đăng nhập cho Nguồn nội dung, nếu có. */
   google_email: string | null;
+  /** Giờ quét mỗi ngày "HH:MM" (giờ Việt Nam), null = tắt. */
+  daily_scan_time: string | null;
+  /** Lần quét theo lịch gần nhất (UTC ISO). */
+  daily_scan_last: string | null;
   running: boolean;
   download_dir: string;
   custom_download_dir: boolean;
@@ -156,6 +160,7 @@ export const api = {
   driveSetApiKey: (key: string) => invoke<null>("drive_set_api_key", { key }),
   driveGoogleLogin: () => invoke<string>("drive_google_login"),
   driveGoogleLogout: () => invoke<null>("drive_google_logout"),
+  driveSetDailyScan: (time: string) => invoke<null>("drive_set_daily_scan", { time }),
   driveSetSource: (sheetLink: string, folderLink: string) => invoke<unknown>("drive_set_source", { sheetLink, folderLink }),
   driveSetDownloadDir: (path: string) => invoke<null>("drive_set_download_dir", { path }),
   driveProgress: () => invoke<DriveProgress | null>("drive_progress"),

@@ -45,6 +45,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
   const [key, setKey] = useState("");
   const [editKey, setEditKey] = useState(false);
   const [sheet, setSheet] = useState("");
+  const [scanAt, setScanAt] = useState("07:00");
   const [folder, setFolder] = useState("");
   /** Lần đầu đồng bộ (chưa chọn thư mục, chưa đồng bộ lần nào): hỏi lưu video ở đâu trước. */
   const [askDir, setAskDir] = useState(false);
@@ -57,6 +58,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
         setLoad({ kind: "ready", excel, drive });
         setSheet(sheetLink(drive.sheet_id));
         setFolder(folderLink(drive.folder_id));
+        if (drive.daily_scan_time) setScanAt(drive.daily_scan_time);
       },
       (e: unknown) => setLoad({ kind: "error", message: errorText(e) }),
     );
@@ -514,7 +516,40 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
           </div>
 
           <div className={step}>
-            <p className="font-semibold">{num(4, drive.auto_retry)}Tự tải tiếp</p>
+            <p className="font-semibold">{num(4, drive.auto_retry || drive.daily_scan_time !== null)}Tự động</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>Quét lại nguồn mỗi ngày lúc</span>
+              <input
+                type="time"
+                aria-label="Giờ quét mỗi ngày"
+                className="min-h-11 rounded-lg border border-line px-3"
+                value={scanAt}
+                onChange={(e) => setScanAt(e.target.value)}
+              />
+              <button
+                className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+                disabled={scanAt === "" || scanAt === drive.daily_scan_time}
+                onClick={() => void act(() => api.driveSetDailyScan(scanAt), `Đã đặt quét mỗi ngày lúc ${scanAt}.`)}
+              >
+                {drive.daily_scan_time ? "Đổi giờ" : "Bật"}
+              </button>
+              {drive.daily_scan_time && (
+                <button className="underline" onClick={() => void act(() => api.driveSetDailyScan(""), "Đã tắt quét hằng ngày.")}>
+                  Tắt
+                </button>
+              )}
+            </div>
+            <p className="text-mute">
+              {drive.daily_scan_time ? (
+                <>
+                  <span className="font-semibold text-ok">✓ Đang bật lúc {drive.daily_scan_time}</span>
+                  {drive.daily_scan_last && <> · lần gần nhất {shortTime(drive.daily_scan_last)}</>}.{" "}
+                </>
+              ) : (
+                "Đang tắt. "
+              )}
+              Tới giờ, phần mềm đọc lại file caption, tạo hoặc cập nhật bài nháp và tải video còn thiếu (giống bấm Đồng bộ ngay). Không đăng bài nào. Máy tắt lúc tới giờ thì quét ngay khi mở lại.
+            </p>
             <label className="flex min-h-11 items-center gap-2">
               <input
                 type="checkbox"
@@ -526,7 +561,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
                 Google chặn tạm thì tự tải tiếp <span className="text-mute">(chờ 15 phút mỗi đợt, tới khi tải hết; khi phần mềm đang mở, kể cả ẩn dưới khay)</span>
               </span>
             </label>
-            <p className="text-mute">File Excel trên máy đổi nội dung thì phần mềm tự đọc lại caption trong vòng 10 phút. Video mới trong file được tải khi bấm Đồng bộ ngay.</p>
+            <p className="text-mute">File Excel trên máy đổi nội dung thì phần mềm tự đọc lại caption trong vòng 10 phút. Video mới trong file được tải khi bấm Đồng bộ ngay hoặc tới giờ quét hằng ngày.</p>
           </div>
         </div>
       )}

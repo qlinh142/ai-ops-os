@@ -68,8 +68,12 @@ pub const END_OF_DAY_VN: (u8, u8) = (23, 50);
 
 /// Mốc sao lưu cuối ngày gần nhất không sau `now` (23:50 giờ Việt Nam = 16:50 UTC).
 pub fn last_due(now: OffsetDateTime) -> OffsetDateTime {
+    last_due_at(now, END_OF_DAY_VN)
+}
+
+/// Mốc `(giờ, phút)` giờ Việt Nam gần nhất không sau `now` (dùng chung cho sao lưu và quét hằng ngày).
+pub fn last_due_at(now: OffsetDateTime, (h, m): (u8, u8)) -> OffsetDateTime {
     let now = now.to_offset(time::UtcOffset::UTC);
-    let (h, m) = END_OF_DAY_VN;
     let utc_minutes = (h as i64 * 60 + m as i64 - 7 * 60).rem_euclid(24 * 60);
     let today = now
         .replace_time(time::Time::MIDNIGHT)

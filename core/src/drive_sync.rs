@@ -143,6 +143,10 @@ pub struct DriveSource {
     pub retry_round: u32,
     /// Người dùng bật tự tải tiếp khi Google hết chặn.
     pub auto_retry: bool,
+    /// Giờ quét lại mỗi ngày ("HH:MM" giờ Việt Nam), `None` = tắt.
+    pub daily_scan_time: Option<String>,
+    /// Lần quét theo lịch gần nhất (UTC ISO).
+    pub daily_scan_last: Option<String>,
 }
 
 /// Tiến độ cho giao diện: đang tải video thứ `index`/`total`, được `bytes`/`size`.
@@ -195,7 +199,69 @@ pub fn source(conn: &Connection) -> Result<DriveSource> {
         retry_at,
         retry_round,
         auto_retry,
+        daily_scan_time: conn.query_row(
+            "SELECT daily_scan_time FROM settings WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )?,
+        daily_scan_last: conn.query_row(
+            "SELECT daily_scan_last FROM settings WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )?,
     })
+}
+
+/// Đọc "HH:MM" (00:00–23:59). Sai dạng trả `None`.
+pub fn parse_hhmm(s: &str) -> Option<(u8, u8)> {
+    let (h, m) = s.trim().split_once(':')?;
+    if h.is_empty() || h.len() > 2 || m.len() != 2 {
+        return None;
+    }
+    let (h, m): (u8, u8) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some((h, m))
+}
+
+/// Đặt giờ quét mỗi ngày. Chuỗi rỗng = tắt. Đặt giờ mới thì tính như vừa quét lúc này, để không quét
+/// ngay một mốc đã qua trong ngày; lần đầu là mốc kế tiếp.
+pub fn set_daily_scan(conn: &Connection, time: &str, now: time::OffsetDateTime) -> Result<()> {
+    if time.trim().is_empty() {
+        conn.execute(
+            "UPDATE settings SET daily_scan_time = NULL WHERE id = 1",
+            [],
+        )?;
+        return Ok(());
+    }
+    let (h, m) = parse_hhmm(time)
+        .ok_or_else(|| CoreError::Invalid("giờ quét phải dạng HH:MM, ví dụ 07:30".into()))?;
+    conn.execute(
+        "UPDATE settings SET daily_scan_time = ?1, daily_scan_last = ?2 WHERE id = 1",
+        (format!("{h:02}:{m:02}"), to_iso(now)),
+    )?;
+    Ok(())
+}
+
+/// Đã tới mốc quét hằng ngày mà chưa quét. Máy tắt qua mốc thì trả true ngay khi mở lại.
+pub fn daily_scan_due(conn: &Connection, now: time::OffsetDateTime) -> Result<bool> {
+    let (at, last): (Option<String>, Option<String>) = conn.query_row(
+        "SELECT daily_scan_time, daily_scan_last FROM settings WHERE id = 1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let Some(hm) = at.as_deref().and_then(parse_hhmm) else {
+        return Ok(false);
+    };
+    let due = crate::backup::last_due_at(now, hm);
+    Ok(last.and_then(|l| parse_iso(&l)).is_none_or(|l| l < due))
+}
+
+/// Ghi đã quét theo lịch (gọi trước khi quét, để lỗi không làm quét lặp mỗi phút).
+pub fn mark_daily_scan(conn: &Connection, now: time::OffsetDateTime) -> Result<()> {
+    conn.execute(
+        "UPDATE settings SET daily_scan_last = ?1 WHERE id = 1",
+        [to_iso(now)],
+    )?;
+    Ok(())
 }
 
 /// Bật/tắt tự tải tiếp khi Google hết chặn. Tắt thì giữ giờ hẹn để hiện, nhưng không tự chạy.

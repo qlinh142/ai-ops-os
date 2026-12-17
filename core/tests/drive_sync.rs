@@ -739,3 +739,36 @@ fn progress_resets_the_wait_so_it_keeps_going_until_done() {
     );
     assert!(src.retry_at.is_some());
 }
+
+/// 0.0.37: quét hằng ngày theo giờ Việt Nam; mỗi mốc một lần; máy tắt qua mốc thì quét khi mở lại.
+#[test]
+fn daily_scan_fires_once_per_day_at_vietnam_time() {
+    use time::macros::datetime;
+    let conn = ai_ops_core::db::open_in_memory().unwrap();
+    let at = |t| drive_sync::daily_scan_due(&conn, t).unwrap();
+    // Chưa đặt giờ: không quét.
+    assert!(!at(datetime!(2026-12-17 01:00 UTC)));
+    // Đặt 07:30 VN (00:30 UTC) lúc 11:50 VN: mốc hôm nay đã qua, không quét ngay.
+    drive_sync::set_daily_scan(&conn, "7:30", datetime!(2026-12-17 04:50 UTC)).unwrap();
+    assert_eq!(
+        drive_sync::source(&conn)
+            .unwrap()
+            .daily_scan_time
+            .as_deref(),
+        Some("07:30")
+    );
+    assert!(!at(datetime!(2026-12-17 23:00 UTC)));
+    // 07:30 VN hôm sau: tới giờ.
+    assert!(at(datetime!(2026-12-18 00:30 UTC)));
+    drive_sync::mark_daily_scan(&conn, datetime!(2026-12-18 00:30 UTC)).unwrap();
+    assert!(!at(datetime!(2026-12-18 10:00 UTC)));
+    // Máy tắt suốt ngày 19, mở lúc 14:00 VN: quét bù một lần.
+    assert!(at(datetime!(2026-12-19 07:00 UTC)));
+    // Tắt quét.
+    drive_sync::set_daily_scan(&conn, "", datetime!(2026-12-19 07:00 UTC)).unwrap();
+    assert!(!at(datetime!(2026-12-20 01:00 UTC)));
+    // Sai dạng bị từ chối.
+    for bad in ["24:00", "7:5", "abc", "07:60"] {
+        assert!(drive_sync::set_daily_scan(&conn, bad, datetime!(2026-12-19 07:00 UTC)).is_err());
+    }
+}
