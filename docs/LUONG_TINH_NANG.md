@@ -23,6 +23,7 @@ Phần mềm chạy nền ở khay, tự mở cùng Windows, chỉ có một phi
 - Mỗi video một bài nháp. Nhập lại không tạo trùng; bài đã đăng thì bỏ qua.
 - **Đồng bộ an toàn**: so ba bên (file lần trước, file bây giờ, phần mềm). Chỉ một bên đổi thì lấy bên đó; cả hai cùng đổi thì hỏi người dùng chọn bản ("Giữ bản phần mềm" / "Dùng bản file").
 - Tự kiểm file Excel trên máy đổi mỗi 10 phút (chỉ đọc caption); nút **Đồng bộ ngay** đọc caption và tải video còn thiếu. Bỏ nút "Tải file mẫu" và "Nhập lại" (0.0.32): cột cần có ghi ngay ở bước 2.
+- **Cột Trạng thái** (0.0.38): "Đã đăng" thì bỏ qua dòng. Bật **Tự đăng theo cột "Trạng thái"** (bước 4, mặc định tắt) thì phần mềm quét nguồn 10 phút/lần: "Đăng ngay" được đăng ngay; dòng trống được tự xếp lịch (tối đa 2 bài/ngày, cách bài khác ít nhất 3 tiếng); đăng xong mọi nền tảng thì ghi "Đã đăng" vào ô Trạng thái (chỉ Google Sheet). Luồng: người duyệt đánh "Đăng ngay" trong Sheet, không cần mở phần mềm. Máy phải bật, phần mềm phải mở.
 
 **Nguồn video** (P-010, P-015):
 - Video Drive tải về `Videos\Content Publisher - Drive` (hoặc thư mục đã chọn), tên file có mã Drive trong ngoặc vuông. Không tải lại video đã có. Google chặn vì tải nhiều thì tự thử lại sau.

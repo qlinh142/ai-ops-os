@@ -20,6 +20,7 @@ pub mod platforms;
 pub mod queue;
 pub mod relink;
 pub mod scheduler;
+pub mod sheet_auto;
 pub mod sync_base;
 pub mod targets;
 pub mod update_file;
