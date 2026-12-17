@@ -176,8 +176,11 @@ fn google_error(status: u16, body: &str) -> CoreError {
         (403, r) if r.contains("PERMISSION") || r == "forbidden" => {
             "Không mở được link: tài khoản Google đã đăng nhập không được xem file này."
         }
-        (403, r) if r.contains("keyInvalid") || r.contains("API_KEY") || r.contains("accessNotConfigured") => {
-            "Khóa API Google không dùng được (sai khóa, hoặc chưa bật Drive API/Sheets API cho khóa)."
+        (403, r) if r.contains("accessNotConfigured") || r.contains("SERVICE_DISABLED") => {
+            "Google Drive API hoặc Google Sheets API chưa được bật trong project Google Cloud của khóa API hoặc của ứng dụng đăng nhập (bật ở console.cloud.google.com → APIs & Services → Library)."
+        }
+        (403, r) if r.contains("keyInvalid") || r.contains("API_KEY") => {
+            "Khóa API Google không dùng được (sai khóa, hoặc khóa bị giới hạn không cho Drive API/Sheets API)."
         }
         (400, r) if r.contains("keyInvalid") || r.contains("INVALID_ARGUMENT") => {
             "Khóa API Google không hợp lệ."
