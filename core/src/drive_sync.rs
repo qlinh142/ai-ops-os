@@ -524,6 +524,31 @@ fn read_caption_file(
     Ok((file.name.clone(), vec![grid?], None))
 }
 
+/// Ghi "Đã đăng" vào cột Trạng thái cho mọi dòng có video đã đăng xong (kể cả bài đăng trước khi có cột
+/// này). Không nhập, không tải video, không đặt lịch hay đăng gì. Trả số ô đã ghi.
+pub fn mark_posted(db: &Mutex<Connection>, api: &dyn DriveApi, tmp_dir: &Path) -> Result<usize> {
+    let src = source(&lock(db))?;
+    let sheet_id = src.sheet_id.ok_or_else(|| {
+        CoreError::Invalid("chỉ ghi được khi file caption là link Google Sheet (bước 2)".into())
+    })?;
+    let (_, grids, sheet) = read_captions(api, Some(&sheet_id), &[], tmp_dir)?;
+    let sheet = sheet.ok_or_else(|| {
+        CoreError::Invalid("file caption là .xlsx trên Drive, phần mềm không ghi vào được".into())
+    })?;
+    let cells = {
+        let conn = lock(db);
+        let rows = excel::status_rows(&conn, &grids)?;
+        if !grids.iter().any(excel::has_status_column) {
+            return Err(CoreError::Invalid(
+                "file chưa có cột \"Trạng thái\" ở dòng tiêu đề".into(),
+            ));
+        }
+        crate::sheet_auto::done_cells(&conn, &rows)?
+    };
+    api.write_cells(&sheet, &cells)?;
+    Ok(cells.len())
+}
+
 /// Một lần đồng bộ. `dest_dir`: thư mục trên máy chứa video tải về (được thêm vào kho nếu chưa có).
 pub fn sync(
     db: &Mutex<Connection>,

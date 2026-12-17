@@ -280,7 +280,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.39: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.40: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -376,6 +376,7 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "drive_set_api_key": driveKey = String(args.key).trim() !== ""; return null;
       case "drive_google_login": driveEmail = "nguoidung@gmail.com"; return driveEmail;
       case "drive_google_logout": driveEmail = null; return null;
+      case "drive_mark_posted": return 3;
       case "drive_set_sheet_auto": sheetAuto = Boolean(args.on); return null;
       case "drive_set_daily_scan": driveScan = String(args.time).trim() || null; return null;
       case "drive_set_source": {

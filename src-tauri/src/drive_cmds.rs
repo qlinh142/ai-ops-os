@@ -211,6 +211,31 @@ pub async fn drive_sync(
         .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
 }
 
+/// Ghi "Đã đăng" vào cột Trạng thái của Google Sheet cho video đã đăng xong. Không đặt lịch, không đăng.
+#[tauri::command]
+pub async fn drive_mark_posted(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<usize> {
+    require_unlocked(&state)?;
+    current_auth(state.secrets.as_ref()).map_err(CommandError)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let tmp = download_dir(&app, &state)?;
+        let secrets = state.secrets.clone();
+        let api = drive_sync::Google {
+            auth: Box::new(move || {
+                current_auth(secrets.as_ref()).map_err(ai_ops_core::CoreError::Invalid)
+            }),
+            stop: Arc::new(Stop::default()),
+        };
+        drive_sync::mark_posted(&state.db, &api, &tmp)
+            .map_err(|e| CommandError(drive_sync::plain(&e)))
+    })
+    .await
+    .map_err(|_| CommandError("Thao tác bị gián đoạn. Thử lại.".into()))?
+}
+
 /// Mở thư mục chứa video tải về trong File Explorer. Chỉ mở đúng thư mục đã lưu trong cài đặt (không nhận
 /// đường dẫn từ giao diện), nên không cần mở thêm quyền trong capabilities.
 #[tauri::command]

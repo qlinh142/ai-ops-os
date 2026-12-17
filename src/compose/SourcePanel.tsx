@@ -38,6 +38,8 @@ function latest(excel: ExcelSource, drive: DriveView): { at: string; report: Imp
 export function SourcePanel({ onImported }: { onImported: () => void }) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [details, setDetails] = useState(false);
+  /** Danh sách mở ngay dưới dòng tóm tắt khi bấm vào số "thiếu video" hoặc "cần kiểm tra". */
+  const [peek, setPeek] = useState<"missing" | "checks" | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<DriveProgress | null>(null);
   const [stopping, setStopping] = useState<"pause" | "cancel" | null>(null);
@@ -258,8 +260,25 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
           {r && (
             <p className="text-mute">
               <b className="text-ink">{r.created}</b> mới · <b className="text-ink">{r.unchanged + r.updated}</b> không đổi hoặc đã cập nhật ·{" "}
-              <b className={r.missing_videos.length ? "text-warn" : "text-ink"}>{r.missing_videos.length}</b> thiếu video ·{" "}
-              <b className={checks ? "text-warn" : "text-ink"}>{checks}</b> cần kiểm tra
+              {r.missing_videos.length ? (
+                <button className="underline decoration-dotted" aria-expanded={peek === "missing"} onClick={() => setPeek(peek === "missing" ? null : "missing")}>
+                  <b className="text-warn">{r.missing_videos.length}</b> thiếu video
+                </button>
+              ) : (
+                <>
+                  <b className="text-ink">0</b> thiếu video
+                </>
+              )}{" "}
+              ·{" "}
+              {checks ? (
+                <button className="underline decoration-dotted" aria-expanded={peek === "checks"} onClick={() => setPeek(peek === "checks" ? null : "checks")}>
+                  <b className="text-warn">{checks}</b> cần kiểm tra
+                </button>
+              ) : (
+                <>
+                  <b className="text-ink">0</b> cần kiểm tra
+                </>
+              )}
               {r.conflicts ? (
                 <>
                   {" "}
@@ -267,6 +286,42 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
                 </>
               ) : null}
             </p>
+          )}
+          {r && peek && (
+            <div role="region" aria-label={peek === "missing" ? "Dòng thiếu video" : "Dòng cần kiểm tra"} className="rounded-lg bg-warn-soft p-3 text-sm">
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-semibold">{peek === "missing" ? "Dòng chưa có video trên máy" : "Dòng cần kiểm tra"}</p>
+                <button className="text-mute underline" onClick={() => setPeek(null)}>
+                  Đóng
+                </button>
+              </div>
+              {r.missing_videos.length > 0 && (
+                <>
+                  {peek === "checks" && <p className="mt-1 font-semibold">Chưa có video (chưa tải về, hoặc tên trong file khác tên video):</p>}
+                  <ul className="mt-1 list-disc pl-5">
+                    {r.missing_videos.map((name) => (
+                      <li key={name}>{name}</li>
+                    ))}
+                  </ul>
+                  {(drive.last_report?.download_errors.length ?? 0) > 0 && (
+                    <ul className="mt-1 list-disc pl-5 text-warn">
+                      {drive.last_report?.download_errors.map((e) => (
+                        <li key={e}>{e}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+              {peek === "checks" && r.notes.length > 0 && (
+                <ul className="mt-2 list-disc pl-5 text-mute">
+                  {r.notes.map((n) => (
+                    <li key={`${n.row}-${n.message}`}>
+                      Dòng {n.row}: {n.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
           {blocked > 0 && (
             <p className="text-warn">
@@ -380,7 +435,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
                   >
                     Đăng nhập Google
                   </button>
-                  <span className="text-mute">Phần mềm chỉ xin quyền xem Drive, không sửa hay xóa file.</span>
+                  <span className="text-mute">Phần mềm xin quyền xem Drive (không sửa hay xóa file Drive) và quyền sửa Google Sheet để ghi "Đã đăng" vào cột Trạng thái.</span>
                 </div>
                 {drive.has_api_key && !editKey && (
                   <p className="text-mute">
@@ -540,6 +595,28 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
                 {!canRead && <span className="mt-1 block text-mute">Đăng nhập Google ở bước 1 để bật.</span>}
               </span>
             </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                className="min-h-11 rounded-lg border border-line px-3 font-semibold disabled:opacity-50"
+                disabled={!drive.google_email || !drive.sheet_id || busy}
+                onClick={() =>
+                  void (async () => {
+                    setBusy(true);
+                    setMsg(null);
+                    try {
+                      const n = await api.driveMarkPosted();
+                      setMsg({ ok: true, text: n > 0 ? `Đã ghi "Đã đăng" vào ${n} dòng trong Sheet.` : "Không có dòng nào cần ghi: các video đã đăng đều đã ghi rồi." });
+                    } catch (e) {
+                      setMsg({ ok: false, text: errorText(e) });
+                    }
+                    setBusy(false);
+                  })()
+                }
+              >
+                Ghi "Đã đăng" vào Sheet
+              </button>
+              <span className="text-mute">cho các video đã đăng xong (cả bài trong Lịch sử). Chỉ ghi cột Trạng thái, không đặt lịch hay đăng gì.</span>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <span>Quét lại nguồn mỗi ngày lúc</span>
               <input

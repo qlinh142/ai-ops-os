@@ -368,6 +368,47 @@ fn join_hashtags(caption: String, tags: &[String]) -> String {
     }
 }
 
+/// Tab có dòng tiêu đề hợp lệ và có cột "Trạng thái".
+pub fn has_status_column(g: &Grid) -> bool {
+    header(g).is_some_and(|h| h.status.is_some())
+}
+
+/// Dòng có cột Trạng thái chưa ghi "Đã đăng", kèm video tìm được trong kho (theo link Drive, rồi theo tên).
+/// Chỉ đọc, không tạo hay sửa bài: dùng cho nút "Ghi Đã đăng vào Sheet".
+pub fn status_rows(conn: &Connection, grids: &[Grid]) -> Result<Vec<SheetRow>> {
+    let mut out = Vec::new();
+    for g in grids {
+        let Some(h) = header(g) else { continue };
+        let Some(col) = h.status else { continue };
+        for (i, r) in g.rows.iter().enumerate().skip(h.idx + 1).take(MAX_ROWS) {
+            let state = state_of(&h, r);
+            if state == RowState::Done {
+                continue;
+            }
+            let (name, _, drive_id) = row_values(&h, r);
+            let by_link = match &drive_id {
+                Some(id) => library::find_by_drive_id(conn, id)?,
+                None => None,
+            };
+            let video = match by_link {
+                Some(v) => Some(v),
+                None if !name.is_empty() => library::find_by_name(conn, &name)?,
+                None => None,
+            };
+            if let Some(v) = video {
+                out.push(SheetRow {
+                    tab: g.name.clone(),
+                    row: i + 1,
+                    status_col: Some(col),
+                    video_id: v.id,
+                    state,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Video mà các dòng có caption cần (để tải trước khi nhập). Không đụng DB.
 pub fn wanted(grids: &[Grid]) -> Vec<Wanted> {
     let mut out = Vec::new();
