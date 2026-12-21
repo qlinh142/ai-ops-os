@@ -20,11 +20,12 @@ const MP4: &str = concat!(
     "/tests/fixtures/doc-2s-540x960.mp4"
 );
 const SHEET: &str = "1SheetSheetSheetSheetSheet00";
-const IDS: [&str; 4] = [
+const IDS: [&str; 5] = [
     "1AaaaAaaaAaaaAaaaAaaaAaaa00",
     "1BbbbBbbbBbbbBbbbBbbbBbbb00",
     "1CcccCcccCcccCcccCcccCccc00",
     "1DdddDdddDdddDdddDdddDddd00",
+    "1EeeeEeeeEeeeEeeeEeeeEeee00",
 ];
 
 fn c(text: &str) -> Cell {
@@ -61,9 +62,10 @@ impl DriveApi for Fake {
                     c("Trạng thái"),
                 ],
                 row("Bài brand vừa duyệt", 0, "Đăng ngay"),
-                row("Bài cũ một", 1, ""),
-                row("Bài cũ hai", 2, ""),
+                row("Bài cũ một", 1, "Lên lịch"),
+                row("Bài cũ hai", 2, "lên lịch"),
                 row("Bài đã lên rồi", 3, "Đã đăng"),
+                row("Bài chưa quyết", 4, ""),
             ],
         }])
     }
@@ -138,6 +140,8 @@ fn status_words_are_read_loosely() {
     assert_eq!(row_state("  đăng NGAY "), RowState::Now);
     assert_eq!(row_state("Đã đăng"), RowState::Done);
     assert_eq!(row_state("da dang"), RowState::Done);
+    assert_eq!(row_state("Lên lịch"), RowState::Schedule);
+    assert_eq!(row_state("len lich"), RowState::Schedule);
     assert_eq!(row_state(""), RowState::Plain);
     assert_eq!(row_state("chờ duyệt"), RowState::Plain);
 }
@@ -147,7 +151,7 @@ fn off_by_default_only_drafts_and_skips_posted_rows() {
     let (db, dir, api) = setup();
     let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
     assert!(r.auto.is_none(), "chưa bật thì không tự đăng: {r:?}");
-    assert_eq!(r.import.created, 3, "{r:?}");
+    assert_eq!(r.import.created, 4, "{r:?}");
     assert_eq!(r.import.marked_done, 1);
     assert!(
         !api.downloads.borrow().contains(&IDS[3].to_string()),
@@ -179,7 +183,8 @@ fn post_now_first_then_plan_the_rest_then_write_back() {
 
     let conn = db.lock().unwrap();
     let drafts = compose::list(&conn).unwrap();
-    assert!(drafts.is_empty(), "không còn bài nháp: {drafts:?}");
+    assert_eq!(drafts.len(), 1, "dòng trống chỉ là bài nháp: {drafts:?}");
+    assert_eq!(drafts[0].caption, "Bài chưa quyết");
     let at = |caption: &str| -> time::OffsetDateTime {
         let s: String = conn
             .query_row(

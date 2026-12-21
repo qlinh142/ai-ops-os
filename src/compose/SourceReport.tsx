@@ -75,7 +75,7 @@ export function AutoView({ auto }: { auto: AutoReport }) {
           </ul>
         </details>
       )}
-      {auto.moved ? <p>Dời {auto.moved} bài thường ra xa bài "Đăng ngay" (cách ít nhất 3 tiếng).</p> : null}
+      {auto.moved ? <p>Dời {auto.moved} bài "Lên lịch" ra xa bài "Đăng ngay" (cách ít nhất 3 tiếng).</p> : null}
       {auto.written ? <p className="text-ok">Đã ghi "Đã đăng" vào {auto.written} dòng trong Sheet.</p> : null}
       {auto.write_error && <p role="alert" className="text-warn">Chưa ghi được "Đã đăng" vào Sheet: {auto.write_error}.</p>}
       {auto.errors.length > 0 && (

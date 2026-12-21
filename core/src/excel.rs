@@ -76,8 +76,10 @@ enum Col {
 /// Trạng thái một dòng theo cột "Trạng thái".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowState {
-    /// Trống (hoặc chữ khác): bài thường, tự xếp lịch khi bật chế độ tự động.
+    /// Trống (hoặc chữ khác): chỉ tạo bài nháp, chế độ tự động không đụng tới (0.0.41).
     Plain,
+    /// "Lên lịch": tự xếp lịch khi bật chế độ tự động (0.0.41).
+    Schedule,
     /// "Đăng ngay": đăng ngay khi bật chế độ tự động.
     Now,
     /// "Đã đăng": bỏ qua dòng, không tải video, không tạo bài.
@@ -87,6 +89,7 @@ pub enum RowState {
 pub fn row_state(cell: &str) -> RowState {
     match fold(cell).as_str() {
         "dangngay" | "postnow" | "now" => RowState::Now,
+        "lenlich" | "xeplich" | "schedule" | "scheduled" => RowState::Schedule,
         "dadang" | "posted" | "done" => RowState::Done,
         _ => RowState::Plain,
     }

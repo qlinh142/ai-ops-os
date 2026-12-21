@@ -2,8 +2,8 @@
 //!
 //! Sau mỗi lần đồng bộ, khi người dùng đã bật:
 //! - Dòng "Đăng ngay": bài nháp được đặt đăng ngay; bài từ file đã lên lịch (chưa đăng) được dời về bây giờ.
-//! - Dòng trống: bài nháp được tự xếp vào khung giờ đăng, tối đa `PER_DAY` bài mỗi ngày, cách mọi bài khác
-//!   ít nhất `GAP`. Bài thường đã hẹn quá gần bài "Đăng ngay" vừa đặt được dời sang ô sau.
+//! - Dòng "Lên lịch": bài nháp được tự xếp vào khung giờ đăng, tối đa `PER_DAY` bài mỗi ngày, cách mọi bài khác
+//!   ít nhất `GAP`. Bài "Lên lịch" đã hẹn quá gần bài "Đăng ngay" vừa đặt được dời sang ô sau.
 //! - Bài đăng xong trên mọi nền tảng đã chọn: trả về ô cần ghi "Đã đăng" (`done_cells`).
 //!
 //! Mọi bước đặt lịch đi qua `queue::schedule` và `calendar::move_post`, nên luật chống đăng trùng, kiểm nội
@@ -20,12 +20,12 @@ use crate::{calendar, compose, excel, queue, Result};
 
 /// Khoảng cách tối thiểu giữa bài tự xếp và bài khác (gồm bài "Đăng ngay").
 pub const GAP: Duration = Duration::hours(3);
-/// Số bài tối đa mỗi ngày (giờ Việt Nam) khi tự xếp bài thường.
+/// Số bài tối đa mỗi ngày (giờ Việt Nam) khi tự xếp bài "Lên lịch".
 pub const PER_DAY: usize = 2;
 /// Chữ ghi vào cột Trạng thái khi bài đã đăng xong.
 pub const DONE_TEXT: &str = "Đã đăng";
 /// Quét lại nguồn nội dung mỗi bấy nhiêu phút khi bật.
-pub const SCAN_MINUTES: i64 = 15;
+pub const SCAN_MINUTES: i64 = 10;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutoReport {
@@ -33,7 +33,7 @@ pub struct AutoReport {
     pub posted_now: Vec<String>,
     /// "tên video → giờ (ISO UTC)" được tự xếp.
     pub planned: Vec<String>,
-    /// Số bài thường được dời ra xa bài "Đăng ngay".
+    /// Số bài "Lên lịch" được dời ra xa bài "Đăng ngay".
     #[serde(default)]
     pub moved: usize,
     /// "tên video: lý do" cho bài không đặt được. Bài lỗi không chặn bài khác.
@@ -91,7 +91,7 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
         }
     };
 
-    // 1. "Đăng ngay" trước bài thường.
+    // 1. "Đăng ngay" trước bài "Lên lịch". Dòng trống: không làm gì (chỉ là bài nháp).
     let mut now_count = 0;
     for r in rows.iter().filter(|r| r.state == RowState::Now) {
         if let Some(id) = compose::find_excel_draft(conn, &r.video_id)? {
@@ -116,10 +116,10 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
         }
     }
 
-    // 2. Bài thường đã hẹn quá gần bài "Đăng ngay" vừa đặt: dời sang ô sau.
+    // 2. Bài "Lên lịch" đã hẹn quá gần bài "Đăng ngay" vừa đặt: dời sang ô sau.
     let mut placed: Vec<OffsetDateTime> = Vec::new();
     if now_count > 0 {
-        for r in rows.iter().filter(|r| r.state == RowState::Plain) {
+        for r in rows.iter().filter(|r| r.state == RowState::Schedule) {
             let Some(id) = excel::find_excel_scheduled(conn, &r.video_id)? else {
                 continue;
             };
@@ -141,8 +141,8 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
         }
     }
 
-    // 3. Bài thường còn là nháp: tự xếp lịch, giữ thứ tự dòng trong file.
-    for r in rows.iter().filter(|r| r.state == RowState::Plain) {
+    // 3. Bài "Lên lịch" còn là nháp: tự xếp lịch, giữ thứ tự dòng trong file.
+    for r in rows.iter().filter(|r| r.state == RowState::Schedule) {
         let Some(id) = compose::find_excel_draft(conn, &r.video_id)? else {
             continue;
         };
