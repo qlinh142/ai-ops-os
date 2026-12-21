@@ -513,7 +513,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
             </div>
             <p className="text-mute">
               Cột cần có: <b>Caption</b> và <b>Link video</b> (link Google Drive mà tài khoản Google đã đăng nhập xem được; nếu dùng khóa API thì file phải để “Bất kỳ ai có đường liên kết”). Cột thêm nếu muốn: Tên video, Hashtag, Tiêu đề YouTube,
-              Nền tảng, Giờ đăng (dạng 07/12/2026 08:30), Trạng thái (“Đăng ngay”, “Đã đăng” hoặc để trống; dùng với chế độ tự đăng ở bước 4). Dòng tiêu đề là dòng đầu có chữ “Caption”.
+              Nền tảng, Giờ đăng (dạng 07/12/2026 08:30), Trạng thái (“Đăng ngay”, “Lên lịch”, “Đã đăng” hoặc để trống; dùng với chế độ tự đăng ở bước 4). Dòng tiêu đề là dòng đầu có chữ “Caption”.
             </p>
             <details>
               <summary className="cursor-pointer text-mute underline">Quy tắc để không đăng trùng</summary>
@@ -586,10 +586,11 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
                 }
               />
               <span>
-                <b>Tự đăng theo cột "Trạng thái"</b> <span className="text-mute">(quét file 15 phút/lần)</span>
+                <b>Tự đăng theo cột "Trạng thái"</b> <span className="text-mute">(quét file 10 phút/lần)</span>
                 <span className="mt-1 block text-mute">
-                  Dòng ghi <b>Đăng ngay</b>: đăng ngay lên các nền tảng của dòng. Dòng để trống: tự xếp vào khung giờ đăng, tối đa 2 bài/ngày, cách bài khác ít nhất 3 tiếng. Đăng xong trên mọi
-                  nền tảng thì phần mềm ghi <b>Đã đăng</b> vào cột Trạng thái (chỉ với Google Sheet), dòng đó được bỏ qua từ lần sau. Video đã đăng thì không bao giờ đăng lại.
+                  Dòng ghi <b>Đăng ngay</b>: đăng ngay lên các nền tảng của dòng (cột Nền tảng để trống là mọi nền tảng hợp với video). Dòng ghi <b>Lên lịch</b>: tự xếp vào khung giờ đăng,
+                  tối đa 2 bài/ngày, cách bài khác ít nhất 3 tiếng. Dòng để trống: chỉ tạo bài nháp, không tự đăng. Đăng xong trên mọi nền tảng thì phần mềm ghi <b>Đã đăng</b> vào cột
+                  Trạng thái (chỉ với Google Sheet). Video đã đăng thì không bao giờ đăng lại.
                 </span>
                 {drive.sheet_auto && <span className="mt-1 block font-semibold text-warn">Đang bật: phần mềm tự đăng bài mà không hỏi lại. Máy phải bật và phần mềm phải mở (ẩn dưới khay cũng được).</span>}
                 {!canRead && <span className="mt-1 block text-mute">Đăng nhập Google ở bước 1 để bật.</span>}
