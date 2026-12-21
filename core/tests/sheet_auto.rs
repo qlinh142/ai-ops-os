@@ -37,6 +37,8 @@ fn c(text: &str) -> Cell {
 
 #[derive(Default)]
 struct Fake {
+    /// Ô "Nền tảng" của mọi dòng; `None` = "Threads".
+    platform_cell: Option<&'static str>,
     downloads: RefCell<Vec<String>>,
     writes: RefCell<Vec<(String, String, String)>>,
 }
@@ -48,7 +50,7 @@ impl DriveApi for Fake {
             vec![
                 c(cap),
                 c(&format!("https://drive.google.com/file/d/{}/view", IDS[i])),
-                c("Threads"),
+                c(self.platform_cell.unwrap_or("Threads")),
                 c(st),
             ]
         };
@@ -275,4 +277,54 @@ fn mark_posted_only_writes_status_and_schedules_nothing() {
         )
         .unwrap();
     assert_eq!(scheduled, 0, "không đặt lịch hay đăng gì");
+}
+
+#[test]
+fn empty_platform_cell_uses_the_status_defaults() {
+    let (db, dir, _) = setup();
+    let api = Fake {
+        platform_cell: Some(""),
+        ..Default::default()
+    };
+    {
+        let conn = db.lock().unwrap();
+        for p in [Platform::Facebook, Platform::Instagram, Platform::Youtube] {
+            accounts::upsert(
+                &conn,
+                p,
+                &format!("ext-{}", p.as_str()),
+                "Kênh",
+                &format!("cp/{}", p.as_str()),
+                &[],
+                None,
+            )
+            .unwrap();
+        }
+        sheet_auto::set_enabled(&conn, true).unwrap();
+    }
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto = r.auto.unwrap();
+    assert!(auto.errors.is_empty(), "{auto:?}");
+    let conn = db.lock().unwrap();
+    let platforms = |caption: &str| -> Vec<String> {
+        let mut st = conn
+            .prepare(
+                "SELECT t.platform FROM post_targets t JOIN posts p ON p.id = t.post_id
+                 WHERE p.base_caption = ?1 AND t.status <> 'draft' ORDER BY t.platform",
+            )
+            .unwrap();
+        st.query_map([caption], |r| r.get(0))
+            .unwrap()
+            .map(|x| x.unwrap())
+            .collect()
+    };
+    assert_eq!(
+        platforms("Bài brand vừa duyệt"),
+        vec!["facebook", "instagram", "youtube"]
+    );
+    assert_eq!(platforms("Bài cũ một"), vec!["instagram", "youtube"]);
+    assert!(
+        platforms("Bài chưa quyết").is_empty(),
+        "dòng trống không đăng"
+    );
 }

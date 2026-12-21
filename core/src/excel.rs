@@ -106,6 +106,8 @@ pub struct SheetRow {
     pub status_col: Option<usize>,
     pub video_id: String,
     pub state: RowState,
+    /// Cột "Nền tảng" của dòng có ghi nền tảng hợp lệ: chế độ tự động giữ nguyên, không dùng bộ mặc định.
+    pub explicit_platforms: bool,
 }
 
 /// Bỏ dấu tiếng Việt, viết thường, chỉ giữ chữ và số: "Tên Video" → "tenvideo".
@@ -405,6 +407,7 @@ pub fn status_rows(conn: &Connection, grids: &[Grid]) -> Result<Vec<SheetRow>> {
                     status_col: Some(col),
                     video_id: v.id,
                     state,
+                    explicit_platforms: false,
                 });
             }
         }
@@ -604,6 +607,7 @@ pub fn import_grids(
                 status_col: h.status,
                 video_id: video.id.clone(),
                 state,
+                explicit_platforms: !parse_platforms(&cell_text(get(h.platforms))).0.is_empty(),
             });
             first_content
                 .entry(video.size_bytes)
