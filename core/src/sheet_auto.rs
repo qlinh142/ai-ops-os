@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
 use crate::clock::{parse_iso, to_iso};
+use crate::compat::{CompatStatus, Platform};
 use crate::excel::{RowState, SheetRow};
 use crate::platforms::gdrive::CellWrite;
-use crate::{calendar, compose, excel, queue, Result};
+use crate::{calendar, compose, excel, library, queue, Result};
 
 /// Khoảng cách tối thiểu giữa bài tự xếp và bài khác (gồm bài "Đăng ngay").
 pub const GAP: Duration = Duration::hours(3);
@@ -24,6 +25,13 @@ pub const GAP: Duration = Duration::hours(3);
 pub const PER_DAY: usize = 2;
 /// Chữ ghi vào cột Trạng thái khi bài đã đăng xong.
 pub const DONE_TEXT: &str = "Đã đăng";
+/// Nền tảng mặc định cho dòng "Đăng ngay" khi cột Nền tảng để trống (quy ước người dùng, 21/12/2026).
+/// TikTok chưa hỗ trợ (ngoài phạm vi v0.0).
+pub const NOW_PLATFORMS: [Platform; 3] =
+    [Platform::Facebook, Platform::Instagram, Platform::Youtube];
+/// Nền tảng mặc định cho dòng "Lên lịch" khi cột Nền tảng để trống.
+pub const SCHEDULE_PLATFORMS: [Platform; 2] = [Platform::Instagram, Platform::Youtube];
+
 /// Quét lại nguồn nội dung mỗi bấy nhiêu phút khi bật.
 pub const SCAN_MINUTES: i64 = 10;
 
@@ -68,6 +76,43 @@ fn name_of(conn: &Connection, post_id: &str) -> String {
         .unwrap_or_else(|_| "Bài".into())
 }
 
+/// Đặt nền tảng của bài nháp theo trạng thái (bộ mặc định), bỏ nền tảng mà video không đăng được.
+/// Dòng có ghi cột Nền tảng thì giữ nguyên. Lỗi trả về để báo theo bài.
+fn apply_defaults(conn: &mut Connection, r: &SheetRow, post_id: &str) -> Result<()> {
+    if r.explicit_platforms {
+        return Ok(());
+    }
+    let wanted: &[Platform] = match r.state {
+        RowState::Now => &NOW_PLATFORMS,
+        RowState::Schedule => &SCHEDULE_PLATFORMS,
+        _ => return Ok(()),
+    };
+    let draft = compose::get(conn, post_id)?;
+    let video = library::get_video(conn, &draft.video_id)?;
+    let ok: Vec<Platform> = wanted
+        .iter()
+        .copied()
+        .filter(|p| {
+            video
+                .compat
+                .iter()
+                .any(|c| c.platform == *p && c.status != CompatStatus::Blocked)
+        })
+        .collect();
+    if ok.is_empty() {
+        return Err(crate::CoreError::Invalid(
+            "video không hợp nền tảng nào trong bộ mặc định của trạng thái".into(),
+        ));
+    }
+    if ok != draft.platforms {
+        let rep = compose::set_platforms(conn, &[post_id.to_string()], &ok)?;
+        if let Some(e) = rep.errors.first() {
+            return Err(crate::CoreError::Invalid(e.clone()));
+        }
+    }
+    Ok(())
+}
+
 /// Giờ hẹn chung của bài (target `scheduled` sớm nhất).
 fn scheduled_at(conn: &Connection, post_id: &str) -> Result<Option<OffsetDateTime>> {
     let at: Option<String> = conn
@@ -95,6 +140,10 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
     let mut now_count = 0;
     for r in rows.iter().filter(|r| r.state == RowState::Now) {
         if let Some(id) = compose::find_excel_draft(conn, &r.video_id)? {
+            if let Err(e) = apply_defaults(conn, r, &id) {
+                fail(&mut report, name_of(conn, &id), e);
+                continue;
+            }
             match queue::schedule(conn, &id, None, Some(&privacy), now) {
                 Ok(_) => {
                     now_count += 1;
@@ -146,6 +195,10 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
         let Some(id) = compose::find_excel_draft(conn, &r.video_id)? else {
             continue;
         };
+        if let Err(e) = apply_defaults(conn, r, &id) {
+            fail(&mut report, name_of(conn, &id), e);
+            continue;
+        }
         // Giờ đăng ghi trong file (còn ở tương lai) được ưu tiên.
         let planned = compose::get(conn, &id)?
             .planned_at

@@ -588,8 +588,8 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
               <span>
                 <b>Tự đăng theo cột "Trạng thái"</b> <span className="text-mute">(quét file 10 phút/lần)</span>
                 <span className="mt-1 block text-mute">
-                  Dòng ghi <b>Đăng ngay</b>: đăng ngay lên các nền tảng của dòng (cột Nền tảng để trống là mọi nền tảng hợp với video). Dòng ghi <b>Lên lịch</b>: tự xếp vào khung giờ đăng,
-                  tối đa 2 bài/ngày, cách bài khác ít nhất 3 tiếng. Dòng để trống: chỉ tạo bài nháp, không tự đăng. Đăng xong trên mọi nền tảng thì phần mềm ghi <b>Đã đăng</b> vào cột
+                  Dòng ghi <b>Đăng ngay</b>: đăng ngay lên Facebook, Instagram, YouTube. Dòng ghi <b>Lên lịch</b>: tự xếp lên Instagram, YouTube vào khung giờ đăng,
+                  tối đa 2 bài/ngày, cách bài khác ít nhất 3 tiếng. Cột Nền tảng của dòng có ghi thì theo cột đó. Video không hợp nền tảng nào thì bỏ nền tảng đó. Dòng để trống: chỉ tạo bài nháp, không tự đăng. Đăng xong trên mọi nền tảng thì phần mềm ghi <b>Đã đăng</b> vào cột
                   Trạng thái (chỉ với Google Sheet). Video đã đăng thì không bao giờ đăng lại.
                 </span>
                 {drive.sheet_auto && <span className="mt-1 block font-semibold text-warn">Đang bật: phần mềm tự đăng bài mà không hỏi lại. Máy phải bật và phần mềm phải mở (ẩn dưới khay cũng được).</span>}
