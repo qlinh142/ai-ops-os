@@ -133,6 +133,8 @@ function demoImport(path: string) {
 
 type Acc = { id: string; platform: string; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: null; connected_at: string; login_name: string | null };
 let accounts: Acc[] = [];
+let tiktok: { open_id: string; name: string; connected_at: string } | null = null;
+let tiktokSends: { id: string; post_id: string; status: string; error: string | null; publish_id: string | null; updated_at: string }[] = [];
 let paused = false;
 type QItem = {
   target_id: string; post_id: string; video_file_name: string; platform: string; account_name: string; status: string;
@@ -280,7 +282,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.43: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.44: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -423,6 +425,16 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         return a;
       }
       case "account_disconnect": accounts = accounts.filter((a) => a.id !== args.id); return null;
+      case "tiktok_get": return { account: tiktok, sends: tiktokSends, daily_limit: 5 };
+      case "tiktok_connect": tiktok = { open_id: "tt1", name: "Nàng thử & thích", connected_at: new Date().toISOString() }; return tiktok;
+      case "tiktok_disconnect": tiktok = null; return null;
+      case "tiktok_refresh_status": return null;
+      case "tiktok_send": {
+        const id = String(args.postId);
+        tiktokSends = [{ id: crypto.randomUUID(), post_id: id, status: "sent", error: null, publish_id: "v_inbox~demo", updated_at: new Date().toISOString() }, ...tiktokSends.filter((x) => x.post_id !== id)];
+        const d = drafts.find((x) => x.id === id) ?? scheduledDrafts.get(id);
+        return d?.caption ?? "";
+      }
       case "calendar_post": {
         const id = String(args.postId);
         const ts = queue.filter((q) => q.post_id === id);

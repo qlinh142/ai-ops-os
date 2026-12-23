@@ -5,6 +5,7 @@ pub mod fake;
 pub mod gdrive;
 pub mod meta;
 pub mod meta_login;
+pub mod tiktok;
 pub mod youtube;
 
 use serde::Serialize;

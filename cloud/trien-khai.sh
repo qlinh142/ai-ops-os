@@ -18,13 +18,23 @@ gcloud projects add-iam-policy-binding "$PROJECT" --condition=None --quiet \
   --member="serviceAccount:${NUM}-compute@developer.gserviceaccount.com" \
   --role=roles/cloudbuild.builds.builder >/dev/null
 
-echo "== 2. Thông tin Meta App (không bí mật). Nền tảng chưa dùng thì bấm Enter để bỏ trống."
-read -rp "INSTAGRAM_APP_ID (Instagram app ID, mục Instagram > API setup with Instagram login): " INSTAGRAM_APP_ID
-read -rp "THREADS_APP_ID (Threads App ID trong mục Threads của Meta App): " THREADS_APP_ID
-read -rp "META_APP_ID (App ID chính của Meta App, dùng cho Facebook và Instagram Unified login): " META_APP_ID
+echo "== 2. Mã app (không bí mật). Nền tảng chưa dùng thì bấm Enter để bỏ trống."
+# Lần chạy trước đã lưu ở functions/.env (hoặc đọc từ hàm đang chạy): bấm Enter để giữ.
+old_env() { grep -s "^$1=" functions/.env | head -n1 | cut -d= -f2- || true; }
+ask() {
+  local name="$1" hint="$2" cur v
+  cur=$(old_env "$name")
+  if [ -n "$cur" ]; then read -rp "$name ($hint) [Enter = giữ $cur]: " v; v="${v:-$cur}"
+  else read -rp "$name ($hint): " v; fi
+  printf -v "$name" '%s' "$v"
+}
+ask INSTAGRAM_APP_ID "Instagram app ID, mục Instagram > API setup with Instagram login"
+ask THREADS_APP_ID "Threads App ID trong mục Threads của Meta App"
+ask META_APP_ID "App ID chính của Meta App, dùng cho Facebook và Instagram Unified login"
+ask TIKTOK_CLIENT_KEY "Client key của app TikTok, tab Sandbox khi đang thử, Production khi đã duyệt"
 EXCHANGE_URL="https://${REGION}-${PROJECT}.cloudfunctions.net/doima"
-printf 'META_APP_ID=%s\nINSTAGRAM_APP_ID=%s\nTHREADS_APP_ID=%s\nEXCHANGE_URL=%s\n' \
-  "$META_APP_ID" "$INSTAGRAM_APP_ID" "$THREADS_APP_ID" "$EXCHANGE_URL" > functions/.env
+printf 'META_APP_ID=%s\nINSTAGRAM_APP_ID=%s\nTHREADS_APP_ID=%s\nTIKTOK_CLIENT_KEY=%s\nEXCHANGE_URL=%s\n' \
+  "$META_APP_ID" "$INSTAGRAM_APP_ID" "$THREADS_APP_ID" "$TIKTOK_CLIENT_KEY" "$EXCHANGE_URL" > functions/.env
 
 echo "== 3. Khóa bí mật (dán khi được hỏi, màn hình không hiện ký tự)"
 # Nền tảng bỏ trống: đặt khóa là "-" (hàm hiểu là chưa thiết lập), để triển khai không đòi khóa.
@@ -45,7 +55,7 @@ secret() {
       [ -z "$v" ] && { echo "  Chưa nhận được gì, dán lại (chuột phải > Paste hoặc Ctrl+Shift+V)."; continue; }
     fi
     if [ "${#v}" -ne 32 ]; then
-      read -rp "  Nhận ${#v} ký tự, khóa Meta thường dài 32. Vẫn dùng? (y/N): " ok
+      read -rp "  Nhận ${#v} ký tự, khóa thường dài 32. Vẫn dùng? (y/N): " ok
       [ "$ok" = "y" ] || continue
     fi
     printf '%s' "$v" | npx -y firebase-tools@15 functions:secrets:set "$1" --project "$PROJECT" --data-file=- >/dev/null
@@ -55,6 +65,7 @@ secret() {
 secret INSTAGRAM_APP_SECRET "$INSTAGRAM_APP_ID"
 secret THREADS_APP_SECRET "$THREADS_APP_ID"
 secret META_APP_SECRET "$META_APP_ID"
+secret TIKTOK_CLIENT_SECRET "$TIKTOK_CLIENT_KEY"
 
 echo "== 4. Kho tạm cho video Threads và Instagram: tự xóa sau 1 ngày"
 BUCKET=$(gcloud storage buckets list --format='value(name)' | grep -E 'firebasestorage\.app$|appspot\.com$' | head -n1 || true)

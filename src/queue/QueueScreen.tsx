@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PLATFORM_NAME, api, errorText, isoToLocalInput, localInputToIso, prettyName, shortTime, type QueueItem } from "../lib/api";
 import { STATUS_BADGE } from "../lib/status";
 import { PostLink } from "../lib/PostLink";
+import { TikTokProvider, TikTokSendButton } from "../tiktok/TikTok";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; items: QueueItem[]; paused: boolean };
 
@@ -71,7 +72,8 @@ export function QueueScreen({
   const publishedOnly = groupByPost(items).length - posts.length;
 
   return (
-    <section>
+    <TikTokProvider>
+      <section>
       <div className="flex flex-wrap items-center gap-3">
         <p className="mr-auto text-sm text-mute">
           {posts.length} bài chưa đăng xong · mỗi bài một thẻ, bấm từng nền tảng để xử lý riêng.
@@ -126,7 +128,8 @@ export function QueueScreen({
           <Group title="Chờ đăng" posts={waiting} act={act} onEdit={onEdit} />
         </>
       )}
-    </section>
+      </section>
+    </TikTokProvider>
   );
 }
 
@@ -236,6 +239,7 @@ export function PostCard({ targets, act, onEdit }: { targets: QueueItem[]; act: 
           </button>
         </div>
       )}
+      <TikTokSendButton postId={first.post_id} />
       {open.size > 0 && (
         <ul className="mt-2 flex flex-col gap-2">
           {targets

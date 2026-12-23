@@ -73,3 +73,36 @@ export function uploadCheckUrl(platform: unknown): string | null {
   if (platform === "instagram_fb") return "https://graph.facebook.com/v27.0/me?fields=id";
   return null;
 }
+
+/** Thân yêu cầu /tiktok-token (đã kiểm) hoặc null. Redirect phải là địa chỉ trên máy người dùng như app khai báo. */
+export function tiktokTokenRequest(
+  body: unknown,
+): { code: string; code_verifier: string; redirect_uri: string } | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const code = typeof b.code === "string" ? b.code : "";
+  const verifier = typeof b.code_verifier === "string" ? b.code_verifier : "";
+  const redirect = typeof b.redirect_uri === "string" ? b.redirect_uri : "";
+  if (!code || code.length > 2000) return null;
+  if (!/^[A-Za-z0-9\-._~]{43,128}$/.test(verifier)) return null;
+  const m = /^http:\/\/127\.0\.0\.1:(\d{2,5})\/callback\/$/.exec(redirect);
+  if (!m || Number(m[1]) < 1024 || Number(m[1]) > 65535) return null;
+  return { code, code_verifier: verifier, redirect_uri: redirect };
+}
+
+/** Phần trả về phần mềm từ token TikTok: chỉ các trường cần, không thêm gì. */
+export function tiktokTokens(v: Record<string, unknown>): Record<string, unknown> {
+  const s = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
+  if (!s("access_token") || !s("open_id")) {
+    const err = typeof v.error === "string" ? v.error : "no_token";
+    const desc = typeof v.error_description === "string" ? v.error_description : "TikTok không trả token.";
+    throw Object.assign(new Error(desc), { code: err });
+  }
+  return {
+    open_id: s("open_id"),
+    access_token: s("access_token"),
+    refresh_token: s("refresh_token"),
+    expires_in: Number(v.expires_in ?? 0),
+    refresh_expires_in: Number(v.refresh_expires_in ?? 0),
+    scope: s("scope"),
+  };
+}
