@@ -1191,6 +1191,7 @@ mod tests {
             page_token: "EAAsecret".into(),
             instagram_id: None,
             instagram_username: None,
+            login_name: Some("Tên".into()),
         };
         assert!(!format!("{p:?}").contains("EAAsecret"));
         assert!(!serde_json::to_string(&p).unwrap().contains("EAAsecret"));
