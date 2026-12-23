@@ -146,6 +146,8 @@ export type TikTokInfo = { account: TikTokAccount | null; sends: TikTokSend[]; d
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   openPostUrl: (url: string) => invoke<null>("open_post_url", { url }),
+  /** Mở trang tải bản mới nhất (địa chỉ cố định ở phía Rust). */
+  openReleasePage: () => invoke<null>("open_release_page"),
   lockStatus: () => invoke<LockStatus>("lock_status"),
   lockSetup: (pin: string) => invoke<string>("lock_setup", { pin }),
   unlockPin: (pin: string) => invoke<Attempt<null>>("unlock_pin", { pin }),

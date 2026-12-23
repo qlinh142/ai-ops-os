@@ -107,8 +107,14 @@ export function UpdatePanel({ version }: { version: string | null }) {
     <div className="mt-4 rounded-card border border-line bg-surface p-5">
       <h2 className="text-lg font-semibold">Cập nhật</h2>
       <p className="mt-1 text-sm text-mute">
-        Đang dùng bản {version ?? "…"}. Tải gói <code>Content-Publisher_…_cap-nhat.zip</code> từ trang phát hành về thư mục Tải về, phần mềm tự tìm thấy. Phần mềm chỉ cài gói có chữ ký số của nhóm phát hành.
+        Đang dùng bản {version ?? "…"}. Bấm <b>Mở trang tải bản mới</b>, tải gói <code>Content-Publisher_…_cap-nhat.zip</code> về thư mục Tải về rồi bấm Tìm lại. Phần mềm chỉ cài gói có chữ ký số của nhóm phát hành.
       </p>
+      <button
+        className="mt-3 min-h-11 rounded-lg bg-brand px-4 font-semibold text-white"
+        onClick={() => void api.openReleasePage().catch((e: unknown) => setNotice(errorText(e)))}
+      >
+        Mở trang tải bản mới
+      </button>
       {notice && (
         <p role="alert" className="mt-3 rounded-lg bg-bad-soft p-3 text-sm text-bad">
           {notice}

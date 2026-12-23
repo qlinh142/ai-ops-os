@@ -199,6 +199,7 @@ pub fn run() {
             tiktok_cmds::tiktok_refresh_status,
             commands::app_info,
             commands::open_post_url,
+            commands::open_release_page,
             commands::lock_status,
             commands::lock_setup,
             commands::unlock_pin,

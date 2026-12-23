@@ -74,6 +74,15 @@ pub fn open_post_url(url: String) -> CmdResult<()> {
     open::that_detached(url).map_err(|_| CommandError("Không mở được trình duyệt.".into()))
 }
 
+/// Trang tải bản phát hành mới nhất (địa chỉ cố định, giao diện không truyền địa chỉ vào).
+pub const RELEASES_URL: &str = "https://github.com/qlinh142/ai-ops-os/releases/latest";
+
+#[tauri::command]
+pub fn open_release_page() -> CmdResult<()> {
+    open::that_detached(RELEASES_URL)
+        .map_err(|_| CommandError(format!("Không mở được trình duyệt. Mở tay: {RELEASES_URL}")))
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle) -> AppInfo {
     AppInfo {
