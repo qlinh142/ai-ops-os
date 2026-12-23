@@ -46,6 +46,14 @@ const WAITING: Record<Kind, string> = {
 };
 
 /** P-040 Tài khoản: kết nối mỗi nền tảng một tài khoản. Đăng nhập trên trang chính thức, phần mềm không hỏi mật khẩu. */
+/** Tài khoản đã đăng nhập khi kết nối, khi phần mềm không có tên riêng (kết nối trước 0.0.43, hoặc chính là tài khoản đăng). */
+const LOGIN_HINT: Record<Platform, string> = {
+  facebook: "Chưa rõ Facebook cá nhân nào đã kết nối. Bấm Đổi tài khoản để phần mềm ghi lại.",
+  instagram: "Đăng nhập bằng chính tài khoản Instagram này, hoặc Facebook quản trị nó.",
+  threads: "Đăng nhập bằng chính tài khoản Threads này.",
+  youtube: "Đăng nhập bằng Gmail sở hữu kênh này.",
+};
+
 export function AccountsScreen() {
   // Mốc so hạn đăng nhập: lấy lúc mở màn (đủ chính xác cho mức "sắp hết hạn trong 7 ngày").
   const [now] = useState(() => Date.now());
@@ -200,6 +208,11 @@ export function AccountsScreen() {
               {acc ? (
                 <>
                   <p className="mt-2 font-medium">{acc.display_name}</p>
+                  <p className="text-sm">
+                    {acc.login_name
+                      ? <>Đăng nhập bằng Facebook: <b>{acc.login_name}</b></>
+                      : <span className="text-mute">{LOGIN_HINT[p]}</span>}
+                  </p>
                   <p className="text-xs text-mute">
                     Kết nối lúc {shortTime(acc.connected_at)}
                     {acc.token_expires_at && ` · quyền đăng hết hạn ${shortTime(acc.token_expires_at)}`}

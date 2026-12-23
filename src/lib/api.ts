@@ -53,7 +53,7 @@ export type DriveSyncReport = {
   /** Chế độ tự động theo cột Trạng thái; null khi tắt. */
   auto?: AutoReport | null;
 };
-export type AutoReport = { posted_now: string[]; planned: string[]; moved?: number; errors: string[]; written?: number; write_error?: string | null };
+export type AutoReport = { posted_now: string[]; planned: string[]; moved?: number; errors: string[]; written?: number; write_error?: string | null; stuck?: string[] };
 export type DriveView = {
   sheet_id: string | null;
   folder_id: string | null;
@@ -110,7 +110,7 @@ export type HistoryEntry = {
   status: "published" | "needs_review"; at: string | null; external_url: string | null; caption: string; title: string | null;
 };
 export type HistoryPage = { entries: HistoryEntry[]; total: number; by_platform: [Platform, number][] };
-export type Account = { id: string; platform: Platform; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: string | null; connected_at: string };
+export type Account = { id: string; platform: Platform; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: string | null; connected_at: string; login_name: string | null };
 export type AccountsView = {
   accounts: Account[];
   youtube_ready: boolean;

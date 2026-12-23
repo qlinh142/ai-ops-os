@@ -10,7 +10,7 @@ Migration thật: `core/migrations/0001_v0.sql`. Bảng `schema_migrations` ghi 
 | --- | --- |
 | `library_folders` | Thư mục video người dùng chọn (có thể nhiều) |
 | `videos` | Video tìm thấy khi quét thư mục: đường dẫn, dung lượng, ngày sửa, thời lượng, kích thước khung; bản cloud nếu đã đẩy lên |
-| `platform_accounts` | Tài khoản đã kết nối: nền tảng, id ngoài, tên hiển thị, `credential_key`, hạn token |
+| `platform_accounts` | Tài khoản đã kết nối: nền tảng, id ngoài, tên hiển thị, `credential_key`, hạn token. Từ 0013: `login_name` (tên Facebook cá nhân đã đăng nhập khi kết nối, chỉ để hiện) |
 | `posts` | Bài đăng: video, brief, CTA. Từ 0004: `platforms` (JSON nền tảng đã chọn khi còn nháp), `youtube_title`, `source` (`manual`/`excel`), `planned_at` (UTC). Nháp = bài chưa có `post_targets` nào ngoài `draft` |
 | `post_targets` | Mỗi nền tảng của một bài; là hàng đợi đăng; có state machine |
 | `publish_attempts` | Các lần thử đăng và từng bước, đã che token và link ký |
