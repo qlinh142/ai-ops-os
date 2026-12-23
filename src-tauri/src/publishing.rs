@@ -237,6 +237,8 @@ struct NewAccount<'a> {
     secret_json: &'a str,
     scopes: &'a [String],
     expires_at: Option<&'a str>,
+    /// Tài khoản cá nhân đã đăng nhập (tên Facebook); None nếu chính là tài khoản đăng.
+    login_name: Option<&'a str>,
 }
 
 fn save_account(
@@ -264,6 +266,11 @@ fn save_account(
             a.expires_at,
         )
         .map_err(|e| e.to_string())?;
+        accounts::set_login_name(&conn, &acc.id, a.login_name).map_err(|e| e.to_string())?;
+        let acc = accounts::Account {
+            login_name: a.login_name.map(String::from),
+            ..acc
+        };
         // Đổi tài khoản: tắt tài khoản cũ cùng nền tảng, chuyển bài đã lên lịch sang tài khoản mới.
         let replaced = accounts::replace_others(&mut conn, &acc.id).map_err(|e| e.to_string())?;
         (acc, replaced)
@@ -321,6 +328,7 @@ pub fn connect_youtube(
             secret_json: &json,
             scopes: &scopes,
             expires_at: None,
+            login_name: None,
         },
     )
 }
@@ -422,7 +430,11 @@ fn meta_round_trip(which: MetaLogin) -> Result<Delivered, String> {
 pub fn connect_meta() -> Result<Vec<PageChoice>, String> {
     match meta_round_trip(MetaLogin::Facebook)? {
         Delivered::Meta { user_token, .. } => {
-            let pages = meta::pages(&user_token).map_err(|e| e.message)?;
+            let mut pages = meta::pages(&user_token).map_err(|e| e.message)?;
+            let who = meta::user_name(&user_token);
+            for p in &mut pages {
+                p.login_name = who.clone();
+            }
             if pages.is_empty() {
                 return Err(
                     "Tài khoản Facebook này không quản lý Page nào, hoặc chưa cho phép quyền Page."
@@ -457,6 +469,7 @@ pub fn save_page(
             secret_json: &json,
             scopes: &[],
             expires_at: None,
+            login_name: p.login_name.as_deref(),
         },
     )?];
     if let Some(ig) = &p.instagram_id {
@@ -475,6 +488,7 @@ pub fn save_page(
                 secret_json: &json,
                 scopes: &[],
                 expires_at: None,
+                login_name: p.login_name.as_deref(),
             },
         )?);
     }
@@ -512,6 +526,7 @@ pub fn connect_threads(
                     secret_json: &json,
                     scopes: &scopes,
                     expires_at: Some(&ai_ops_core::clock::to_iso(exp)),
+                    login_name: None,
                 },
             )
         }
@@ -561,6 +576,7 @@ pub fn connect_instagram(
                     secret_json: &json,
                     scopes: &scopes,
                     expires_at: Some(&ai_ops_core::clock::to_iso(exp)),
+                    login_name: None,
                 },
             )
         }
@@ -577,6 +593,7 @@ fn connect_instagram_unified(
     match meta_round_trip(MetaLogin::Unified)? {
         Delivered::Meta { user_token, .. } => {
             let found = meta::assigned_instagram_accounts(&user_token).map_err(|e| e.message)?;
+            let who = meta::user_name(&user_token);
             let Some((id, username)) = found.into_iter().next() else {
                 return Err(
                     "Meta không cấp tài khoản Instagram nào. Kết nối lại và tích chọn tài khoản Instagram ở bước chọn tài sản; tài khoản cần là tài khoản chuyên nghiệp."
@@ -608,6 +625,7 @@ fn connect_instagram_unified(
                     secret_json: &json,
                     scopes: &scopes,
                     expires_at: None,
+                    login_name: who.as_deref(),
                 },
             )
         }

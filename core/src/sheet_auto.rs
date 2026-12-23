@@ -52,6 +52,10 @@ pub struct AutoReport {
     /// Lý do không ghi được vào Sheet (vd. file Excel trên máy, chưa có quyền).
     #[serde(default)]
     pub write_error: Option<String>,
+    /// 0.0.43: dòng "Đăng ngay" đã được đăng trước đó nhưng còn nền tảng lỗi hoặc cần kiểm tra
+    /// ("tên video: Facebook lỗi, ..."), để người dùng biết vì sao chưa có "Đã đăng" và vào Hàng đợi xử lý.
+    #[serde(default)]
+    pub stuck: Vec<String>,
 }
 
 pub fn enabled(conn: &Connection) -> Result<bool> {
@@ -68,6 +72,43 @@ pub fn set_enabled(conn: &Connection, on: bool) -> Result<()> {
         [on as i64],
     )?;
     Ok(())
+}
+
+/// Bài của video này (hoặc bản chép) có nền tảng lỗi hoặc cần kiểm tra: "tên video: Facebook lỗi, Threads cần kiểm tra".
+fn stuck_note(conn: &Connection, video_id: &str) -> Result<Option<String>> {
+    let mut st = conn.prepare(&format!(
+        "SELECT p.id, t.platform, t.status FROM posts p JOIN videos v ON v.id = p.video_id
+         JOIN videos me ON me.id = ?1 JOIN post_targets t ON t.post_id = p.id
+         WHERE {} AND t.status IN ('failed', 'needs_review')
+         ORDER BY p.updated_at DESC, t.platform",
+        queue::SAME_CONTENT
+    ))?;
+    let rows: Vec<(String, String, String)> = st
+        .query_map([video_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let Some(first) = rows.first().map(|r| r.0.clone()) else {
+        return Ok(None);
+    };
+    let parts: Vec<String> = rows
+        .iter()
+        .filter(|r| r.0 == first)
+        .map(|(_, p, s)| {
+            let name = Platform::parse_loose(p)
+                .map(|p| p.label())
+                .unwrap_or(p.as_str());
+            let what = if s == "failed" {
+                "lỗi"
+            } else {
+                "cần kiểm tra"
+            };
+            format!("{name} {what}")
+        })
+        .collect();
+    Ok(Some(format!(
+        "{}: {}",
+        name_of(conn, &first),
+        parts.join(", ")
+    )))
 }
 
 fn name_of(conn: &Connection, post_id: &str) -> String {
@@ -161,6 +202,11 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
                     }
                     Err(e) => fail(&mut report, name_of(conn, &id), e),
                 }
+            }
+        } else if let Some(note) = stuck_note(conn, &r.video_id)? {
+            // Đã đăng trước đó, còn nền tảng lỗi: không tự đăng lại (chống trùng), chỉ báo.
+            if report.stuck.len() < 50 {
+                report.stuck.push(note);
             }
         }
     }

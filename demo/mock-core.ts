@@ -131,7 +131,7 @@ function demoImport(path: string) {
   return excelReport;
 }
 
-type Acc = { id: string; platform: string; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: null; connected_at: string };
+type Acc = { id: string; platform: string; external_account_id: string; display_name: string; enabled: boolean; token_expires_at: null; connected_at: string; login_name: string | null };
 let accounts: Acc[] = [];
 let paused = false;
 type QItem = {
@@ -221,7 +221,7 @@ function seed() {
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
   folders = [{ id: "11111111-1111-4111-8111-111111111111", path: "D:\\Video\\Content Publisher - Drive", last_scanned_at: iso(now - HOUR) }];
   videos = [...LIBRARY];
-  const acc = (platform: string, name: string): Acc => ({ id: crypto.randomUUID(), platform, external_account_id: `${platform}-demo`, display_name: name, enabled: true, token_expires_at: null, connected_at: iso(now - 3 * DAY) });
+  const acc = (platform: string, name: string): Acc => ({ id: crypto.randomUUID(), platform, external_account_id: `${platform}-demo`, display_name: name, enabled: true, token_expires_at: null, connected_at: iso(now - 3 * DAY), login_name: platform === "facebook" ? "Nguyễn Văn Demo" : null });
   accounts = [acc("facebook", "Shop Mỹ phẩm Demo"), acc("instagram", "@shopmypham.demo"), acc("threads", "@shopmypham.demo"), acc("youtube", "Kênh Shop Mỹ phẩm Demo")];
   const byName = (n: string) => videos.find((x) => x.file_name.startsWith(n))!;
   const cap = (head: string, tags: string) => `${head}\nLink sản phẩm ở bio nhé!\n\n${tags}`;
@@ -280,7 +280,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.42: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.43: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -402,23 +402,23 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       ];
       case "account_choose_page": {
         const now = new Date().toISOString();
-        const fb: Acc = { id: crypto.randomUUID(), platform: "facebook", external_account_id: String(args.pageId), display_name: "Shop Mỹ phẩm Demo", enabled: true, token_expires_at: null, connected_at: now };
-        const ig: Acc = { id: crypto.randomUUID(), platform: "instagram", external_account_id: "17841", display_name: "@shopmypham.demo", enabled: true, token_expires_at: null, connected_at: now };
+        const fb: Acc = { id: crypto.randomUUID(), platform: "facebook", external_account_id: String(args.pageId), display_name: "Shop Mỹ phẩm Demo", enabled: true, token_expires_at: null, connected_at: now, login_name: "Nguyễn Văn Demo" };
+        const ig: Acc = { id: crypto.randomUUID(), platform: "instagram", external_account_id: "17841", display_name: "@shopmypham.demo", enabled: true, token_expires_at: null, connected_at: now, login_name: null };
         accounts = [...accounts.filter((a) => a.platform !== "facebook" && a.platform !== "instagram"), fb, ig];
         return [fb, ig];
       }
       case "account_connect_threads": {
-        const a: Acc = { id: crypto.randomUUID(), platform: "threads", external_account_id: "th1", display_name: "@shopmypham.demo", enabled: true, token_expires_at: null, connected_at: new Date().toISOString() };
+        const a: Acc = { id: crypto.randomUUID(), platform: "threads", external_account_id: "th1", display_name: "@shopmypham.demo", enabled: true, token_expires_at: null, connected_at: new Date().toISOString(), login_name: null };
         accounts = [...accounts.filter((x) => x.platform !== "threads"), a];
         return a;
       }
       case "account_connect_instagram": {
-        const a: Acc = { id: crypto.randomUUID(), platform: "instagram", external_account_id: "ig1", display_name: "@nangthuvathich", enabled: true, token_expires_at: null, connected_at: new Date().toISOString() };
+        const a: Acc = { id: crypto.randomUUID(), platform: "instagram", external_account_id: "ig1", display_name: "@nangthuvathich", enabled: true, token_expires_at: null, connected_at: new Date().toISOString(), login_name: null };
         accounts = [...accounts.filter((x) => x.platform !== "instagram"), a];
         return a;
       }
       case "account_connect_youtube": {
-        const a: Acc = { id: crypto.randomUUID(), platform: "youtube", external_account_id: "UCdemo", display_name: "Kênh demo", enabled: true, token_expires_at: null, connected_at: new Date().toISOString() };
+        const a: Acc = { id: crypto.randomUUID(), platform: "youtube", external_account_id: "UCdemo", display_name: "Kênh demo", enabled: true, token_expires_at: null, connected_at: new Date().toISOString(), login_name: null };
         accounts = [...accounts.filter((x) => x.platform !== "youtube"), a];
         return a;
       }

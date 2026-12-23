@@ -20,10 +20,12 @@ pub struct Account {
     pub credential_key: String,
     pub token_expires_at: Option<String>,
     pub connected_at: String,
+    /// Tài khoản cá nhân đã đăng nhập khi kết nối (tên Facebook sở hữu Page); None nếu chính là tài khoản đăng.
+    pub login_name: Option<String>,
 }
 
 const COLS: &str =
-    "id, platform, external_account_id, display_name, enabled, credential_key, token_expires_at, connected_at";
+    "id, platform, external_account_id, display_name, enabled, credential_key, token_expires_at, connected_at, login_name";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -35,7 +37,20 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
         credential_key: r.get(5)?,
         token_expires_at: r.get(6)?,
         connected_at: r.get(7)?,
+        login_name: r.get(8)?,
     })
+}
+
+/// Ghi tài khoản cá nhân đã đăng nhập khi kết nối (None: xóa). Gọi ngay sau `upsert`.
+pub fn set_login_name(conn: &Connection, id: &str, login_name: Option<&str>) -> Result<()> {
+    let name = login_name
+        .map(|n| n.trim().chars().take(200).collect::<String>())
+        .filter(|n| !n.is_empty());
+    conn.execute(
+        "UPDATE platform_accounts SET login_name = ?2 WHERE id = ?1",
+        (id, name),
+    )?;
+    Ok(())
 }
 
 pub fn list(conn: &Connection) -> Result<Vec<Account>> {

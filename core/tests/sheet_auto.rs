@@ -328,3 +328,57 @@ fn empty_platform_cell_uses_the_status_defaults() {
         "dòng trống không đăng"
     );
 }
+
+/// 0.0.43: dòng "Đăng ngay" đã đăng trước đó, còn nền tảng lỗi: không đăng lại, báo rõ nền tảng nào lỗi.
+#[test]
+fn post_now_row_with_a_failed_platform_is_reported_not_reposted() {
+    let (db, dir, _) = setup();
+    let api = Fake {
+        platform_cell: Some(""),
+        ..Default::default()
+    };
+    {
+        let conn = db.lock().unwrap();
+        for p in [Platform::Facebook, Platform::Instagram, Platform::Youtube] {
+            accounts::upsert(
+                &conn,
+                p,
+                &format!("ext-{}", p.as_str()),
+                "Kênh",
+                &format!("cp/{}", p.as_str()),
+                &[],
+                None,
+            )
+            .unwrap();
+        }
+        sheet_auto::set_enabled(&conn, true).unwrap();
+    }
+    let first = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    assert_eq!(first.auto.unwrap().posted_now.len(), 1);
+    {
+        // Giả lập kết quả đăng: Facebook lỗi (quyền hết hạn), hai nền tảng kia đã lên.
+        let conn = db.lock().unwrap();
+        conn.execute(
+            "UPDATE post_targets SET status = CASE platform WHEN 'facebook' THEN 'failed' ELSE 'published' END,
+               external_post_id = CASE platform WHEN 'facebook' THEN NULL ELSE 'ext-' || platform END
+             WHERE status = 'scheduled' AND post_id IN (SELECT id FROM posts WHERE base_caption = 'Bài brand vừa duyệt')",
+            [],
+        )
+        .unwrap();
+    }
+    let second = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto = second.auto.unwrap();
+    assert!(auto.posted_now.is_empty(), "{auto:?}");
+    assert_eq!(auto.stuck.len(), 1, "{auto:?}");
+    assert!(auto.stuck[0].ends_with(": Facebook lỗi"), "{auto:?}");
+    let conn = db.lock().unwrap();
+    let open: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM post_targets t JOIN posts p ON p.id = t.post_id
+             WHERE p.base_caption = 'Bài brand vừa duyệt' AND t.status IN ('scheduled', 'publishing')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(open, 0, "không đăng lại bài đã đăng");
+}

@@ -973,6 +973,8 @@ pub struct PageChoice {
     pub page_token: String,
     pub instagram_id: Option<String>,
     pub instagram_username: Option<String>,
+    /// Tên Facebook cá nhân đã đăng nhập (sở hữu hoặc quản trị Page), để hiện ở mục Tài khoản.
+    pub login_name: Option<String>,
 }
 
 impl std::fmt::Debug for PageChoice {
@@ -1006,11 +1008,27 @@ pub fn pages(user_token: &str) -> Result<Vec<PageChoice>, PublishError> {
                         instagram_username: p["instagram_business_account"]["username"]
                             .as_str()
                             .map(String::from),
+                        login_name: None,
                     })
                 })
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// Tên tài khoản Facebook cá nhân của token người dùng. Chỉ để hiện; lỗi thì bỏ qua (None).
+pub fn user_name(user_token: &str) -> Option<String> {
+    let a = agent(None);
+    let v = get(
+        &a,
+        &format!("{GRAPH}/{GRAPH_VERSION}/me?fields=name"),
+        user_token,
+    )
+    .ok()?;
+    v["name"]
+        .as_str()
+        .map(String::from)
+        .filter(|n| !n.is_empty())
 }
 
 /// Mã tài khoản chuyên nghiệp Instagram (dùng cho /media) và tên người dùng, từ token Instagram Login.
@@ -1173,6 +1191,7 @@ mod tests {
             page_token: "EAAsecret".into(),
             instagram_id: None,
             instagram_username: None,
+            login_name: Some("Tên".into()),
         };
         assert!(!format!("{p:?}").contains("EAAsecret"));
         assert!(!serde_json::to_string(&p).unwrap().contains("EAAsecret"));

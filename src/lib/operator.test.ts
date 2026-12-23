@@ -11,6 +11,7 @@ const acc = (platform: Account["platform"], exp: string | null, enabled = true):
   enabled,
   token_expires_at: exp,
   connected_at: "2026-12-01T00:00:00Z",
+  login_name: null,
 });
 
 describe("accountProblems", () => {

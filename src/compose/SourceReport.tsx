@@ -58,7 +58,8 @@ export function ReportView({ report, title = true }: { report: ImportReport; tit
 
 /** Kết quả chế độ tự động: bài đăng ngay, bài tự xếp, ô "Đã đăng" đã ghi. */
 export function AutoView({ auto }: { auto: AutoReport }) {
-  const nothing = auto.posted_now.length === 0 && auto.planned.length === 0 && !auto.moved && !auto.written && auto.errors.length === 0 && !auto.write_error;
+  const stuck = auto.stuck ?? [];
+  const nothing = auto.posted_now.length === 0 && auto.planned.length === 0 && !auto.moved && !auto.written && auto.errors.length === 0 && !auto.write_error && stuck.length === 0;
   return (
     <div className="mt-2 rounded-lg bg-info-soft p-3">
       <p className="font-semibold">Tự động theo cột Trạng thái</p>
@@ -78,6 +79,17 @@ export function AutoView({ auto }: { auto: AutoReport }) {
       {auto.moved ? <p>Dời {auto.moved} bài "Lên lịch" ra xa bài "Đăng ngay" (cách ít nhất 3 tiếng).</p> : null}
       {auto.written ? <p className="text-ok">Đã ghi "Đã đăng" vào {auto.written} dòng trong Sheet.</p> : null}
       {auto.write_error && <p role="alert" className="text-warn">Chưa ghi được "Đã đăng" vào Sheet: {auto.write_error}.</p>}
+      {stuck.length > 0 && (
+        <div role="alert" className="mt-1 text-warn">
+          <p className="font-semibold">{stuck.length} bài "Đăng ngay" đã đăng nhưng còn nền tảng chưa lên (chưa ghi "Đã đăng" vào Sheet):</p>
+          <ul className="list-disc pl-5">
+            {stuck.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+          <p>Vào Hàng đợi, sửa lỗi (thường là Tài khoản → Kết nối lại) rồi bấm Đăng lại ngay. Phần mềm không tự đăng lại để tránh đăng trùng.</p>
+        </div>
+      )}
       {auto.errors.length > 0 && (
         <details>
           <summary className="cursor-pointer text-warn underline">{auto.errors.length} bài chưa đặt được, xem lý do</summary>

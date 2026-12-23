@@ -51,6 +51,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0012_sheet_auto",
         include_str!("../migrations/0012_sheet_auto.sql"),
     ),
+    (
+        "0013_login_name",
+        include_str!("../migrations/0013_login_name.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {
