@@ -4,6 +4,9 @@
  *                        Unified Login dùng chung đường này (cấu hình riêng) → token người dùng hệ thống.
  *  GET  /instagram       Instagram Login (không cần Page) trả mã về đây → token Instagram dài hạn (60 ngày).
  *  GET  /threads         Threads Login trả mã về đây → token Threads dài hạn (60 ngày).
+ *  POST /tiktok-token   TikTok Login Kit (Desktop) trả mã về máy người dùng; phần mềm gửi {code, code_verifier,
+ *                        redirect_uri} lên đây để đổi token (Client secret chỉ ở đây). Trả JSON token.
+ *  POST /tiktok-refresh  Làm mới token TikTok (24 giờ). Thân {refresh_token}.
  *  POST /threads-upload  Cấp địa chỉ ký tạm để tải video lên kho cloud, vì Threads và Instagram Login chỉ nhận
  *                        video có địa chỉ công khai. Thân {size, platform: "threads" | "instagram" | "instagram_fb"}.
  * Nền tảng nào chưa điền mã app (để trống) thì đường của nó báo chưa thiết lập; các đường khác vẫn chạy.
@@ -16,7 +19,17 @@ import { getStorage } from "firebase-admin/storage";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/v2/https";
 
-import { MAX_VIDEO_BYTES, errorText, igShort, parseState, sealedRedirect, uploadCheckUrl, type Delivery } from "./core.js";
+import {
+  MAX_VIDEO_BYTES,
+  errorText,
+  igShort,
+  parseState,
+  sealedRedirect,
+  tiktokTokenRequest,
+  tiktokTokens,
+  uploadCheckUrl,
+  type Delivery,
+} from "./core.js";
 
 initializeApp();
 
@@ -32,6 +45,26 @@ const EXCHANGE_URL = defineString("EXCHANGE_URL");
 const META_APP_SECRET = defineSecret("META_APP_SECRET");
 const THREADS_APP_SECRET = defineSecret("THREADS_APP_SECRET");
 const INSTAGRAM_APP_SECRET = defineSecret("INSTAGRAM_APP_SECRET");
+const TIKTOK_CLIENT_KEY = defineString("TIKTOK_CLIENT_KEY", { default: "" });
+const TIKTOK_CLIENT_SECRET = defineSecret("TIKTOK_CLIENT_SECRET");
+const TIKTOK_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/";
+
+/** Gọi máy chủ token của TikTok với Client key/secret của hàm. Lỗi: ném Error có `code` (not_configured, invalid_grant...). */
+async function tiktokToken(params: Record<string, string>): Promise<Record<string, unknown>> {
+  const key = TIKTOK_CLIENT_KEY.value().trim();
+  const secret = TIKTOK_CLIENT_SECRET.value().trim();
+  if (!key || !secret || secret === "-") {
+    throw Object.assign(new Error("Hàm chưa thiết lập TikTok. Chạy lại trien-khai.sh."), { code: "not_configured" });
+  }
+  const r = await fetch(TIKTOK_TOKEN, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "Cache-Control": "no-cache" },
+    body: new URLSearchParams({ client_key: key, client_secret: secret, ...params }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  return tiktokTokens(body);
+}
 
 async function json(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) });
@@ -104,7 +137,7 @@ async function threadsExchange(code: string, redirectUri: string): Promise<Deliv
 }
 
 export const doima = onRequest(
-  { region: "asia-southeast1", secrets: [META_APP_SECRET, THREADS_APP_SECRET, INSTAGRAM_APP_SECRET], maxInstances: 3, timeoutSeconds: 60, cors: false },
+  { region: "asia-southeast1", secrets: [META_APP_SECRET, THREADS_APP_SECRET, INSTAGRAM_APP_SECRET, TIKTOK_CLIENT_SECRET], maxInstances: 3, timeoutSeconds: 60, cors: false },
   async (req, res) => {
     res.set("Cache-Control", "no-store");
     res.set("Referrer-Policy", "no-referrer");
@@ -134,6 +167,28 @@ export const doima = onRequest(
         }
       }
       res.redirect(302, sealedRedirect(st, d));
+      return;
+    }
+
+    if (req.method === "POST" && (path === "/tiktok-token" || path === "/tiktok-refresh")) {
+      let params: Record<string, string> | null = null;
+      if (path === "/tiktok-token") {
+        const t = tiktokTokenRequest(req.body);
+        if (t) params = { grant_type: "authorization_code", ...t };
+      } else {
+        const rt = (req.body as { refresh_token?: unknown } | undefined)?.refresh_token;
+        if (typeof rt === "string" && rt.length > 0 && rt.length <= 1000) params = { grant_type: "refresh_token", refresh_token: rt };
+      }
+      if (!params) {
+        res.status(400).json({ error: "bad_request", error_description: "Yêu cầu không hợp lệ." });
+        return;
+      }
+      try {
+        res.json(await tiktokToken(params));
+      } catch (e) {
+        const code = (e as { code?: unknown }).code;
+        res.status(400).json({ error: typeof code === "string" ? code : "tiktok", error_description: errorText(e) });
+      }
       return;
     }
 

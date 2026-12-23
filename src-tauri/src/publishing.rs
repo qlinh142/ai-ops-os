@@ -136,7 +136,7 @@ fn page(title: &str, text: &str) -> String {
     )
 }
 
-fn query_param(query: &str, name: &str) -> Option<String> {
+pub(crate) fn query_param(query: &str, name: &str) -> Option<String> {
     query.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
         (k == name).then(|| percent_decode(v))
@@ -172,7 +172,7 @@ fn percent_decode(s: &str) -> String {
 
 /// Mở trang đăng nhập rồi chờ trình duyệt quay về `http://127.0.0.1:<cổng><path>?…` (tối đa 5 phút).
 /// `handle(query)` trả (kết quả, tiêu đề trang, lời nhắn trang). Yêu cầu khác đường dẫn (favicon…) bị bỏ qua.
-fn wait_callback<T>(
+pub(crate) fn wait_callback<T>(
     listener: TcpListener,
     path: &str,
     auth_url: &str,
@@ -218,12 +218,12 @@ fn wait_callback<T>(
     }
 }
 
-const OK_TITLE: &str = "Đã kết nối";
-const OK_TEXT: &str = "Bạn có thể đóng trang này và quay lại Content Publisher.";
-const FAIL_TITLE: &str = "Chưa kết nối được";
-const FAIL_TEXT: &str = "Quay lại Content Publisher để xem lý do và thử lại.";
+pub(crate) const OK_TITLE: &str = "Đã kết nối";
+pub(crate) const OK_TEXT: &str = "Bạn có thể đóng trang này và quay lại Content Publisher.";
+pub(crate) const FAIL_TITLE: &str = "Chưa kết nối được";
+pub(crate) const FAIL_TEXT: &str = "Quay lại Content Publisher để xem lý do và thử lại.";
 
-fn bind() -> Result<(TcpListener, u16), String> {
+pub(crate) fn bind() -> Result<(TcpListener, u16), String> {
     let l = TcpListener::bind("127.0.0.1:0")
         .map_err(|e| format!("Không mở được cổng đăng nhập: {e}"))?;
     let port = l.local_addr().map_err(|e| e.to_string())?.port();

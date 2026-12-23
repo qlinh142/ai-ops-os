@@ -9,6 +9,7 @@ mod publishing;
 mod queue_cmds;
 mod relink_cmds;
 mod secrets;
+mod tiktok_cmds;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -191,6 +192,11 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            tiktok_cmds::tiktok_get,
+            tiktok_cmds::tiktok_connect,
+            tiktok_cmds::tiktok_disconnect,
+            tiktok_cmds::tiktok_send,
+            tiktok_cmds::tiktok_refresh_status,
             commands::app_info,
             commands::open_post_url,
             commands::lock_status,

@@ -1,7 +1,7 @@
 import nacl from "tweetnacl";
 import { describe, expect, it } from "vitest";
 
-import { b64urlDecode, b64urlEncode, igShort, parseState, sealedRedirect, uploadCheckUrl } from "./core";
+import { b64urlDecode, b64urlEncode, igShort, parseState, sealedRedirect, tiktokTokenRequest, tiktokTokens, uploadCheckUrl } from "./core";
 
 function state(p: unknown, k: Uint8Array, n = "abcdefghijklmnopqrstuv") {
   return Buffer.from(JSON.stringify({ p, k: b64urlEncode(k), n })).toString("base64url");
@@ -48,5 +48,24 @@ describe("Instagram", () => {
     expect(uploadCheckUrl("instagram")).toContain("graph.instagram.com");
     expect(uploadCheckUrl("instagram_fb")).toContain("graph.facebook.com");
     expect(uploadCheckUrl("https://evil.example")).toBeNull();
+  });
+});
+
+describe("tiktok", () => {
+  const ok = { code: "abc", code_verifier: "a".repeat(64), redirect_uri: "http://127.0.0.1:51234/callback/" };
+  it("nhận yêu cầu đổi mã hợp lệ", () => {
+    expect(tiktokTokenRequest(ok)).toEqual(ok);
+  });
+  it("chặn redirect không phải máy người dùng, verifier sai", () => {
+    expect(tiktokTokenRequest({ ...ok, redirect_uri: "https://evil.example/callback/" })).toBeNull();
+    expect(tiktokTokenRequest({ ...ok, redirect_uri: "http://127.0.0.1:80/callback/" })).toBeNull();
+    expect(tiktokTokenRequest({ ...ok, code_verifier: "short" })).toBeNull();
+    expect(tiktokTokenRequest({ ...ok, code: "" })).toBeNull();
+    expect(tiktokTokenRequest(undefined)).toBeNull();
+  });
+  it("chỉ trả các trường cần", () => {
+    const t = tiktokTokens({ open_id: "o", access_token: "a", refresh_token: "r", expires_in: 86400, refresh_expires_in: 1, extra: "x" });
+    expect(t).toEqual({ open_id: "o", access_token: "a", refresh_token: "r", expires_in: 86400, refresh_expires_in: 1, scope: "" });
+    expect(() => tiktokTokens({ error: "invalid_grant", error_description: "bad" })).toThrow("bad");
   });
 });

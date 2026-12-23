@@ -137,6 +137,12 @@ export type Attempt<T> =
   | { kind: "wrong"; attempts_left: number; blocked_until: string | null }
   | { kind: "blocked"; until: string };
 
+/** TikTok (gửi vào hộp thư). Không có token: token chỉ ở Windows Credential Manager. */
+export type TikTokAccount = { open_id: string; name: string; connected_at: string };
+export type TikTokSendStatus = "uploading" | "sent" | "posted" | "failed";
+export type TikTokSend = { id: string; post_id: string; status: TikTokSendStatus; error: string | null; publish_id: string | null; updated_at: string };
+export type TikTokInfo = { account: TikTokAccount | null; sends: TikTokSend[]; daily_limit: number };
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   openPostUrl: (url: string) => invoke<null>("open_post_url", { url }),
@@ -189,6 +195,12 @@ export const api = {
   connectThreads: () => invoke<Account>("account_connect_threads"),
   connectInstagram: () => invoke<Account>("account_connect_instagram"),
   disconnectAccount: (id: string) => invoke<unknown>("account_disconnect", { id }),
+  tiktokGet: () => invoke<TikTokInfo>("tiktok_get"),
+  tiktokConnect: () => invoke<TikTokAccount>("tiktok_connect"),
+  tiktokDisconnect: () => invoke<null>("tiktok_disconnect"),
+  /** Trả caption của bài để chép sẵn (TikTok không nhận caption khi gửi vào hộp thư). */
+  tiktokSend: (postId: string) => invoke<string>("tiktok_send", { postId }),
+  tiktokRefreshStatus: () => invoke<null>("tiktok_refresh_status"),
   calendarRange: (from: string, to: string) => invoke<CalPost[]>("calendar_range", { from, to }),
   calendarSettings: () => invoke<CalSettings>("calendar_settings"),
   calendarSetSettings: (slots: string[], youtubePrivacy: Privacy) => invoke<CalSettings>("calendar_set_settings", { slots, youtubePrivacy }),

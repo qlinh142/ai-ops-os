@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { TikTokAccountCard } from "../tiktok/TikTok";
 import { PLATFORMS, PLATFORM_NAME, api, errorText, shortTime, type AccountsView, type PageView, type Platform } from "../lib/api";
 
 type Health = "bad" | "soon" | "ok" | "none";
@@ -269,6 +270,7 @@ export function AccountsScreen() {
           );
         })}
       </ul>
+      <TikTokAccountCard />
     </section>
   );
 }

@@ -23,6 +23,7 @@ pub mod scheduler;
 pub mod sheet_auto;
 pub mod sync_base;
 pub mod targets;
+pub mod tiktok;
 pub mod update_file;
 pub mod update_guard;
 

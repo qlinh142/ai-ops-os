@@ -55,6 +55,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0013_login_name",
         include_str!("../migrations/0013_login_name.sql"),
     ),
+    ("0014_tiktok", include_str!("../migrations/0014_tiktok.sql")),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

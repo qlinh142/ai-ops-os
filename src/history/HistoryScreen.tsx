@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { DAY, VN, WEEKDAY, dm, hhmm, monday, vnDay } from "../calendar/week";
 import { PLATFORMS, PLATFORM_NAME, api, errorText, prettyName, shortTime, type CalPost, type PostView, type HistoryEntry, type HistoryPage, type Platform } from "../lib/api";
 import { PostLink } from "../lib/PostLink";
+import { TikTokProvider, TikTokSendButton } from "../tiktok/TikTok";
 
 type Load = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; page: HistoryPage };
 
@@ -205,7 +206,12 @@ function HistoryWeek({ query, platform }: { query: string; platform: Platform | 
     );
   }
 
-  if (open) return <PostDetail postId={open} onClose={() => setOpen(null)} />;
+  if (open)
+    return (
+      <TikTokProvider>
+        <PostDetail postId={open} onClose={() => setOpen(null)} />
+      </TikTokProvider>
+    );
 
   const q = fold(query.trim());
   const posts = load.posts
@@ -364,6 +370,7 @@ function PostDetail({ postId, onClose }: { postId: string; onClose: () => void }
               ))}
             </ul>
           </div>
+          <TikTokSendButton postId={postId} />
         </div>
       )}
     </div>
