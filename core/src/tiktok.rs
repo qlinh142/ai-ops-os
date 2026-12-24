@@ -194,6 +194,15 @@ pub fn finish_send(
     Ok(())
 }
 
+/// Ghi tiến độ tải lên (dùng cột `error` khi còn 'uploading'; `finish_send` ghi đè khi xong). Chỉ để hiển thị.
+pub fn set_progress(conn: &Connection, send_id: &str, text: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE tiktok_sends SET error = ?2 WHERE id = ?1 AND status = 'uploading'",
+        (send_id, text.chars().take(300).collect::<String>()),
+    )?;
+    Ok(())
+}
+
 /// Cập nhật theo trạng thái TikTok trả về (chỉ cho dòng "sent"): đã đăng, hoặc TikTok báo lỗi sau khi nhận.
 pub fn mark_status(
     conn: &Connection,

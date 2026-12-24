@@ -120,3 +120,20 @@ fn interrupted_upload_is_retryable_after_restart() {
     let v = tiktok::latest_sends(&conn).unwrap();
     assert_eq!(v[0].status, "uploading");
 }
+
+#[test]
+fn progress_shows_while_uploading_and_is_cleared_when_done() {
+    let conn = common::mem();
+    tiktok::set_account(&conn, "open-1", "A", NOW).unwrap();
+    let p = post(&conn, 6_000_000);
+    let job = tiktok::begin_send(&conn, &p, NOW).unwrap();
+    tiktok::set_progress(&conn, &job.send_id, "Đã tải 3/21 phần.").unwrap();
+    let v = tiktok::latest_sends(&conn).unwrap();
+    assert_eq!(v[0].error.as_deref(), Some("Đã tải 3/21 phần."));
+    tiktok::finish_send(&conn, &job.send_id, Ok("pub-1"), NOW).unwrap();
+    // Xong rồi thì tiến độ không ghi đè được nữa.
+    tiktok::set_progress(&conn, &job.send_id, "Đã tải 4/21 phần.").unwrap();
+    let v = tiktok::latest_sends(&conn).unwrap();
+    assert_eq!(v[0].status, "sent");
+    assert_eq!(v[0].error, None);
+}
