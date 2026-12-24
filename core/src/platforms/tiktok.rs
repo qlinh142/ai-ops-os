@@ -281,8 +281,10 @@ pub fn send_to_inbox(
     path: &str,
     size: u64,
     content_type: &str,
+    progress: &mut dyn FnMut(String),
 ) -> Result<String, PublishError> {
     let (chunk, count) = chunk_plan(size)?;
+    progress(format!("Đang xin TikTok chỗ tải lên ({count} phần)…"));
     let a = agent(None);
     let v = read(
         a.post(&format!("{API}/v2/post/publish/inbox/video/init/"))
@@ -315,7 +317,8 @@ pub fn send_to_inbox(
             "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi gửi lại.",
         ));
     }
-    let up = agent(Some(Duration::from_secs(300)));
+    // Mỗi phần tối đa 10 MB (phần cuối dưới 20 MB): 120 giây là dư cho mạng chậm 2 Mbps.
+    let up = agent(Some(Duration::from_secs(120)));
     // Tổng thời gian tối đa: 30 phút, hoặc hơn nếu video rất lớn (tính 100 KB/giây). Quá hạn thì báo lỗi, không chờ mãi.
     let deadline = std::time::Instant::now() + Duration::from_secs((size / 100_000).max(1800));
     for i in 0..count {
@@ -331,6 +334,10 @@ pub fn send_to_inbox(
         loop {
             tries += 1;
             if tries > 1 {
+                progress(format!(
+                    "Đã tải {i}/{count} phần. Mất kết nối ở phần {}, đang thử lại (lần {tries}/{UPLOAD_TRIES})…",
+                    i + 1
+                ));
                 std::thread::sleep(Duration::from_secs(3 << (tries - 2).min(3)));
             }
             if std::time::Instant::now() > deadline {
@@ -345,7 +352,10 @@ pub fn send_to_inbox(
                 .header("Content-Range", &format!("bytes {first}-{last}/{size}"))
                 .send(&buf[..]);
             match resp {
-                Ok(r) if matches!(r.status().as_u16(), 200 | 201 | 206) => break,
+                Ok(r) if matches!(r.status().as_u16(), 200 | 201 | 206) => {
+                    progress(format!("Đã tải {}/{count} phần.", i + 1));
+                    break;
+                }
                 Ok(r) if r.status().as_u16() >= 500 && tries < UPLOAD_TRIES => continue,
                 Ok(mut r) => {
                     let status = r.status().as_u16();

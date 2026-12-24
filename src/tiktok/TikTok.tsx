@@ -60,8 +60,13 @@ export function TikTokSendButton({ postId }: { postId: string }) {
   useEffect(() => {
     if (!busy) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [busy]);
+    // Đọc tiến độ tải lên (đã tải mấy phần) mỗi 3 giây.
+    const p = setInterval(() => void reload(), 3000);
+    return () => {
+      clearInterval(t);
+      clearInterval(p);
+    };
+  }, [busy, reload]);
   if (!info?.account) return null;
   const last = info.sends.find((s) => s.post_id === postId) ?? null;
   const canSend = !busy && (!last || last.status === "failed");
@@ -129,6 +134,9 @@ export function TikTokSendButton({ postId }: { postId: string }) {
           </button>
         )}
       </div>
+      {busy && last?.status === "uploading" && last.error && (
+        <p className="text-mute">{last.error}</p>
+      )}
       {!busy && last?.status === "failed" && last.error && !msg && (
         <p className="text-bad">{last.error}</p>
       )}

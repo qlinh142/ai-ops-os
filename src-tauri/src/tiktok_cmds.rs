@@ -161,8 +161,19 @@ fn send(db: &Mutex<Connection>, store: &dyn SecretStore, post_id: &str) -> Resul
             .map_err(|e| e.to_string())?
     };
     let result = fresh_token(store, &job.open_id).and_then(|tok| {
-        api::send_to_inbox(&tok, &job.video_path, job.video_size, "video/mp4")
-            .map_err(|e| e.message)
+        let mut progress = |text: String| {
+            if let Ok(conn) = db.lock() {
+                let _ = tiktok::set_progress(&conn, &job.send_id, &text);
+            }
+        };
+        api::send_to_inbox(
+            &tok,
+            &job.video_path,
+            job.video_size,
+            "video/mp4",
+            &mut progress,
+        )
+        .map_err(|e| e.message)
     });
     let conn = db.lock().map_err(|_| db_err())?;
     let now = time::OffsetDateTime::now_utc();
