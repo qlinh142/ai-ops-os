@@ -273,6 +273,9 @@ pub fn chunk_range(size: u64, chunk: u64, count: u64, i: u64) -> (u64, u64) {
 
 /// Gửi video vào hộp thư TikTok. Trả `publish_id` để hỏi trạng thái. Không có caption: TikTok không nhận
 /// caption ở chế độ này, người dùng thêm trong app TikTok.
+/// Số lần thử mỗi phần khi tải video lên TikTok.
+const UPLOAD_TRIES: u32 = 5;
+
 pub fn send_to_inbox(
     token: &str,
     path: &str,
@@ -312,7 +315,9 @@ pub fn send_to_inbox(
             "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi gửi lại.",
         ));
     }
-    let up = agent(Some(Duration::from_secs(600)));
+    let up = agent(Some(Duration::from_secs(300)));
+    // Tổng thời gian tối đa: 30 phút, hoặc hơn nếu video rất lớn (tính 100 KB/giây). Quá hạn thì báo lỗi, không chờ mãi.
+    let deadline = std::time::Instant::now() + Duration::from_secs((size / 100_000).max(1800));
     for i in 0..count {
         let (first, last) = chunk_range(size, chunk, count, i);
         let len = last - first + 1;
@@ -320,10 +325,20 @@ pub fn send_to_inbox(
         file.seek(SeekFrom::Start(first))
             .and_then(|_| file.read_exact(&mut buf))
             .map_err(|_| PublishError::rejected("file_read", "Không đọc được file video."))?;
-        // Lỗi 5xx: thử lại phần này tối đa 3 lần (chưa có bài nào được đăng ở bước tải).
+        // Lỗi 5xx hoặc mất kết nối giữa chừng: thử lại phần này tối đa 5 lần, nghỉ 3, 6, 12, 24 giây giữa các lần
+        // (chưa có bài nào được đăng ở bước tải nên thử lại an toàn).
         let mut tries = 0;
         loop {
             tries += 1;
+            if tries > 1 {
+                std::thread::sleep(Duration::from_secs(3 << (tries - 2).min(3)));
+            }
+            if std::time::Instant::now() > deadline {
+                return Err(PublishError::transient(
+                    "upload_timeout",
+                    &format!("Tải lên TikTok quá lâu (mới xong {i}/{count} phần). Kiểm tra mạng rồi bấm Gửi lại."),
+                ));
+            }
             let resp = up
                 .put(&upload_url)
                 .header("Content-Type", content_type)
@@ -331,14 +346,22 @@ pub fn send_to_inbox(
                 .send(&buf[..]);
             match resp {
                 Ok(r) if matches!(r.status().as_u16(), 200 | 201 | 206) => break,
-                Ok(r) if r.status().as_u16() >= 500 && tries < 3 => continue,
+                Ok(r) if r.status().as_u16() >= 500 && tries < UPLOAD_TRIES => continue,
                 Ok(mut r) => {
                     let status = r.status().as_u16();
                     let body = r.body_mut().read_to_string().unwrap_or_default();
                     return Err(classify(status, &body));
                 }
-                Err(_) if tries < 3 => continue,
-                Err(e) => return Err(net(e)),
+                Err(_) if tries < UPLOAD_TRIES => continue,
+                Err(e) => {
+                    return Err(PublishError::transient(
+                        "upload_network",
+                        &format!(
+                            "Mạng bị ngắt khi đang tải video lên TikTok (mới xong {i}/{count} phần, đã thử {UPLOAD_TRIES} lần). \
+                             Kiểm tra mạng rồi bấm Gửi lại. Chi tiết: {e}"
+                        ),
+                    ))
+                }
             }
         }
     }

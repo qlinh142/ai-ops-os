@@ -106,3 +106,17 @@ fn at_most_five_pending_per_day() {
     assert!(tiktok::clear_account(&conn).unwrap().is_some());
     assert!(tiktok::account(&conn).unwrap().is_none());
 }
+
+#[test]
+fn interrupted_upload_is_retryable_after_restart() {
+    let conn = common::mem();
+    tiktok::set_account(&conn, "open-1", "A", NOW).unwrap();
+    let p = post(&conn, 6_000_000);
+    let job = tiktok::begin_send(&conn, &p, NOW).unwrap();
+    assert!(tiktok::begin_send(&conn, &p, NOW).is_err(), "đang gửi");
+    assert_eq!(tiktok::fail_interrupted(&conn, NOW).unwrap(), 1);
+    let again = tiktok::begin_send(&conn, &p, NOW).unwrap();
+    assert_ne!(job.send_id, again.send_id);
+    let v = tiktok::latest_sends(&conn).unwrap();
+    assert_eq!(v[0].status, "uploading");
+}
