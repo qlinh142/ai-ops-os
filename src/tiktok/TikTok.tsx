@@ -56,9 +56,12 @@ export function TikTokSendButton({ postId }: { postId: string }) {
   const [caption, setCaption] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [now, setNow] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const last = info?.sends.find((s) => s.post_id === postId) ?? null;
+  // Đang gửi: do bấm ở màn này, hoặc lần gửi trước vẫn chạy ngầm khi người dùng sang màn khác rồi quay lại.
+  const uploading = busy || last?.status === "uploading";
   useEffect(() => {
-    if (!busy) return;
+    if (!uploading) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     // Đọc tiến độ tải lên (đã tải mấy phần) mỗi 3 giây.
     const p = setInterval(() => void reload(), 3000);
@@ -66,9 +69,10 @@ export function TikTokSendButton({ postId }: { postId: string }) {
       clearInterval(t);
       clearInterval(p);
     };
-  }, [busy, reload]);
+  }, [uploading, reload]);
   if (!info?.account) return null;
-  const last = info.sends.find((s) => s.post_id === postId) ?? null;
+  const since =
+    startedAt ?? (last?.status === "uploading" ? Date.parse(last.updated_at) : null);
   const canSend = !busy && (!last || last.status === "failed");
 
   async function send() {
@@ -88,6 +92,7 @@ export function TikTokSendButton({ postId }: { postId: string }) {
       setMsg({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
+      setStartedAt(null);
       await reload();
     }
   }
@@ -112,12 +117,12 @@ export function TikTokSendButton({ postId }: { postId: string }) {
               : "Gửi vào TikTok"}
           </button>
         )}
-        {busy && (
+        {uploading && (
           <span role="status">
-            Đang gửi video vào TikTok… {startedAt ? `${Math.max(0, Math.floor((now - startedAt) / 1000))} giây. ` : ""}Video lớn có thể mất vài phút; quá lâu phần mềm tự báo lỗi.
+            Đang gửi video vào TikTok… {since && !Number.isNaN(since) ? `${Math.max(0, Math.floor((now - since) / 1000))} giây. ` : ""}Video lớn có thể mất vài phút; quá lâu phần mềm tự báo lỗi.
           </span>
         )}
-        {!busy && last && (
+        {!uploading && last && (
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-semibold ${LABEL[last.status][0]}`}
             title={shortTime(last.updated_at)}
@@ -134,7 +139,7 @@ export function TikTokSendButton({ postId }: { postId: string }) {
           </button>
         )}
       </div>
-      {busy && last?.status === "uploading" && last.error && (
+      {uploading && last?.status === "uploading" && last.error && (
         <p className="text-mute">{last.error}</p>
       )}
       {!busy && last?.status === "failed" && last.error && !msg && (
