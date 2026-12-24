@@ -165,6 +165,10 @@ pub fn run() {
             spawn_daily_backup(db.clone(), dir.join("backups"));
             spawn_excel_watch(db.clone());
             let secrets = secrets::store();
+            if let Ok(conn) = db.lock() {
+                let _ =
+                    ai_ops_core::tiktok::fail_interrupted(&conn, time::OffsetDateTime::now_utc());
+            }
             publishing::spawn_scheduler(db.clone(), secrets.clone());
             app.manage(AppState {
                 db,

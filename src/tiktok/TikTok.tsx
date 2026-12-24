@@ -55,12 +55,21 @@ export function TikTokSendButton({ postId }: { postId: string }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [caption, setCaption] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
   if (!info?.account) return null;
   const last = info.sends.find((s) => s.post_id === postId) ?? null;
   const canSend = !busy && (!last || last.status === "failed");
 
   async function send() {
     setBusy(true);
+    setStartedAt(Date.now());
+    setNow(Date.now());
     setMsg(null);
     setCopied(false);
     try {
@@ -100,7 +109,7 @@ export function TikTokSendButton({ postId }: { postId: string }) {
         )}
         {busy && (
           <span role="status">
-            Đang gửi video vào TikTok… (video lớn có thể mất vài phút)
+            Đang gửi video vào TikTok… {startedAt ? `${Math.max(0, Math.floor((now - startedAt) / 1000))} giây. ` : ""}Video lớn có thể mất vài phút; quá lâu phần mềm tự báo lỗi.
           </span>
         )}
         {!busy && last && (

@@ -17,7 +17,7 @@ pub fn credential_key(open_id: &str) -> String {
 /// TikTok cho tối đa 5 video chờ trong hộp thư mỗi 24 giờ.
 pub const MAX_PENDING_PER_DAY: i64 = 5;
 /// Lần gửi kẹt ở "đang tải" lâu hơn chừng này (phần mềm bị tắt giữa chừng) coi như lỗi, gửi lại được.
-const STALE_UPLOAD_MIN: i64 = 120;
+const STALE_UPLOAD_MIN: i64 = 45;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Account {
@@ -88,6 +88,15 @@ fn expire_stale(conn: &Connection, now: OffsetDateTime) -> Result<()> {
         (&cutoff, to_iso(now)),
     )?;
     Ok(())
+}
+
+/// Lúc mở phần mềm: không lần gửi nào còn chạy được, nên mọi dòng "đang tải" coi là lỗi để gửi lại ngay.
+pub fn fail_interrupted(conn: &Connection, now: OffsetDateTime) -> Result<usize> {
+    Ok(conn.execute(
+        "UPDATE tiktok_sends SET status = 'failed', error = 'Phần mềm bị tắt khi đang gửi. Bấm Gửi lại vào TikTok.', updated_at = ?1
+         WHERE status = 'uploading'",
+        [to_iso(now)],
+    )?)
 }
 
 /// Bắt đầu gửi video của bài `post_id`: kiểm tài khoản, chống gửi trùng (cùng video hoặc bản chép cùng nội dung
@@ -222,8 +231,9 @@ pub struct SendView {
 pub fn latest_sends(conn: &Connection) -> Result<Vec<SendView>> {
     let mut st = conn.prepare(
         "SELECT s.id, s.post_id, s.status, s.error, s.publish_id, s.updated_at FROM tiktok_sends s
-         WHERE s.post_id IS NOT NULL AND s.created_at = (
-           SELECT MAX(x.created_at) FROM tiktok_sends x WHERE x.post_id = s.post_id)
+         WHERE s.post_id IS NOT NULL AND s.rowid = (
+           SELECT x.rowid FROM tiktok_sends x WHERE x.post_id = s.post_id
+           ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1)
          ORDER BY s.updated_at DESC LIMIT 500",
     )?;
     let out = st

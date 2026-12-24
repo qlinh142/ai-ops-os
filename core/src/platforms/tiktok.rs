@@ -312,7 +312,9 @@ pub fn send_to_inbox(
             "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi gửi lại.",
         ));
     }
-    let up = agent(Some(Duration::from_secs(600)));
+    let up = agent(Some(Duration::from_secs(300)));
+    // Tổng thời gian tối đa: 30 phút, hoặc hơn nếu video rất lớn (tính 100 KB/giây). Quá hạn thì báo lỗi, không chờ mãi.
+    let deadline = std::time::Instant::now() + Duration::from_secs((size / 100_000).max(1800));
     for i in 0..count {
         let (first, last) = chunk_range(size, chunk, count, i);
         let len = last - first + 1;
@@ -324,6 +326,12 @@ pub fn send_to_inbox(
         let mut tries = 0;
         loop {
             tries += 1;
+            if std::time::Instant::now() > deadline {
+                return Err(PublishError::transient(
+                    "upload_timeout",
+                    &format!("Tải lên TikTok quá lâu (mới xong {i}/{count} phần). Kiểm tra mạng rồi bấm Gửi lại."),
+                ));
+            }
             let resp = up
                 .put(&upload_url)
                 .header("Content-Type", content_type)
