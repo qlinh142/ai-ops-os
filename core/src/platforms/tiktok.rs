@@ -16,6 +16,8 @@ use std::time::Duration;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use ureq::config::IpFamily;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
 
 use super::youtube::{agent, enc};
@@ -273,6 +275,31 @@ pub fn chunk_range(size: u64, chunk: u64, count: u64, i: u64) -> (u64, u64) {
 
 /// Gửi video vào hộp thư TikTok. Trả `publish_id` để hỏi trạng thái. Không có caption: TikTok không nhận
 /// caption ở chế độ này, người dùng thêm trong app TikTok.
+/// Agent tải file lên TikTok. `ipv4_only`: chỉ dùng IPv4 — đường IPv6 tới máy chủ tải lên của TikTok có thể nghẽn gói lớn
+/// (kết nối mở được, gửi file thì treo rồi bị ngắt, os error 10054) trong khi IPv4 bình thường.
+fn upload_agent(ipv4_only: bool) -> Agent {
+    Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .http_status_as_error(false)
+        .ip_family(if ipv4_only {
+            IpFamily::Ipv4Only
+        } else {
+            IpFamily::Any
+        })
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(120)))
+        .timeout_recv_body(Some(Duration::from_secs(60)))
+        // Mỗi phần tối đa 10 MB (phần cuối dưới 20 MB): 120 giây là dư cho mạng chậm 2 Mbps.
+        .timeout_send_body(Some(Duration::from_secs(120)))
+        .build()
+        .into()
+}
+
 /// Số lần thử mỗi phần khi tải video lên TikTok.
 const UPLOAD_TRIES: u32 = 5;
 
@@ -317,8 +344,9 @@ pub fn send_to_inbox(
             "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi gửi lại.",
         ));
     }
-    // Mỗi phần tối đa 10 MB (phần cuối dưới 20 MB): 120 giây là dư cho mạng chậm 2 Mbps.
-    let up = agent(Some(Duration::from_secs(120)));
+    // Thử bằng IPv4 trước (3 lần đầu), rồi để hệ điều hành tự chọn (2 lần cuối) cho máy chỉ có IPv6.
+    let up_v4 = upload_agent(true);
+    let up_any = upload_agent(false);
     // Tổng thời gian tối đa: 30 phút, hoặc hơn nếu video rất lớn (tính 100 KB/giây). Quá hạn thì báo lỗi, không chờ mãi.
     let deadline = std::time::Instant::now() + Duration::from_secs((size / 100_000).max(1800));
     for i in 0..count {
@@ -346,6 +374,7 @@ pub fn send_to_inbox(
                     &format!("Tải lên TikTok quá lâu (mới xong {i}/{count} phần). Kiểm tra mạng rồi bấm Gửi lại."),
                 ));
             }
+            let up = if tries <= 3 { &up_v4 } else { &up_any };
             let resp = up
                 .put(&upload_url)
                 .header("Content-Type", content_type)
