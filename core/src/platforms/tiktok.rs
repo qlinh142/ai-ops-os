@@ -16,8 +16,6 @@ use std::time::Duration;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use ureq::config::IpFamily;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
 
 use super::youtube::{agent, enc};
@@ -275,29 +273,101 @@ pub fn chunk_range(size: u64, chunk: u64, count: u64, i: u64) -> (u64, u64) {
 
 /// Gửi video vào hộp thư TikTok. Trả `publish_id` để hỏi trạng thái. Không có caption: TikTok không nhận
 /// caption ở chế độ này, người dùng thêm trong app TikTok.
-/// Agent tải file lên TikTok. `ipv4_only`: chỉ dùng IPv4 — đường IPv6 tới máy chủ tải lên của TikTok có thể nghẽn gói lớn
-/// (kết nối mở được, gửi file thì treo rồi bị ngắt, os error 10054) trong khi IPv4 bình thường.
-fn upload_agent(ipv4_only: bool) -> Agent {
-    Agent::config_builder()
-        .tls_config(
-            TlsConfig::builder()
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .http_status_as_error(false)
-        .ip_family(if ipv4_only {
-            IpFamily::Ipv4Only
-        } else {
-            IpFamily::Any
-        })
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_recv_response(Some(Duration::from_secs(120)))
-        .timeout_recv_body(Some(Duration::from_secs(60)))
-        // Mỗi phần tối đa 10 MB (phần cuối dưới 20 MB): 120 giây là dư cho mạng chậm 2 Mbps.
-        .timeout_send_body(Some(Duration::from_secs(120)))
-        .build()
-        .into()
+/// Kết quả một lần PUT tự viết: mã HTTP và thân trả về, hoặc lỗi kèm số byte đã gửi được.
+struct RawFail {
+    sent: usize,
+    detail: String,
+}
+
+/// PUT một phần video bằng kết nối tự viết (TCP + TLS của hệ điều hành) thay vì ureq, để biết máy chủ có trả lời sớm
+/// (từ chối ngay sau khi nhận header) hay ngừng nhận giữa chừng: ureq gửi hết thân rồi mới đọc trả lời nên không thấy.
+fn put_raw(
+    url: &str,
+    headers: &[(&str, String)],
+    body: &[u8],
+    ipv4_only: bool,
+) -> Result<(u16, String), RawFail> {
+    use std::io::Write;
+    use std::net::{TcpStream, ToSocketAddrs};
+    let fail = |sent: usize, detail: String| RawFail { sent, detail };
+    let rest = url
+        .strip_prefix("https://")
+        .ok_or_else(|| fail(0, "địa chỉ không phải https".into()))?;
+    let (host, path) = match rest.find('/') {
+        Some(k) => (&rest[..k], &rest[k..]),
+        None => (rest, "/"),
+    };
+    let (name, port) = match host.rsplit_once(':') {
+        Some((h, p)) if p.parse::<u16>().is_ok() => (h, p.parse::<u16>().unwrap_or(443)),
+        _ => (host, 443),
+    };
+    let addrs: Vec<_> = (name, port)
+        .to_socket_addrs()
+        .map_err(|e| fail(0, format!("không tìm được máy chủ {name}: {e}")))?
+        .filter(|a| !ipv4_only || a.is_ipv4())
+        .collect();
+    let addr = addrs
+        .first()
+        .ok_or_else(|| fail(0, format!("{name} không có địa chỉ phù hợp")))?;
+    let tcp = TcpStream::connect_timeout(addr, Duration::from_secs(30))
+        .map_err(|e| fail(0, format!("không kết nối được {addr}: {e}")))?;
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(60)));
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(120)));
+    let tls = native_tls::TlsConnector::new().map_err(|e| fail(0, format!("TLS: {e}")))?;
+    let mut s = tls
+        .connect(name, tcp)
+        .map_err(|e| fail(0, format!("bắt tay TLS với {addr} lỗi: {e}")))?;
+    let mut head = format!(
+        "PUT {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: ContentPublisher/{}\r\nAccept: */*\r\nConnection: close\r\nContent-Length: {}\r\n",
+        env!("CARGO_PKG_VERSION"),
+        body.len()
+    );
+    for (k, v) in headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str("\r\n");
+    s.write_all(head.as_bytes())
+        .map_err(|e| fail(0, format!("gửi header lỗi: {e}")))?;
+    let mut sent = 0usize;
+    for piece in body.chunks(64 * 1024) {
+        if let Err(e) = s.write_all(piece) {
+            // Máy chủ có thể đã trả lời (từ chối) rồi ngừng nhận: thử đọc câu trả lời đó.
+            let _ = s.get_ref().set_read_timeout(Some(Duration::from_secs(5)));
+            let mut raw = Vec::new();
+            let _ = s.read_to_end(&mut raw);
+            if let Some(r) = parse_http(&raw) {
+                return Ok(r);
+            }
+            return Err(fail(sent, format!("{e}")));
+        }
+        sent += piece.len();
+    }
+    let _ = s.flush();
+    let mut raw = Vec::new();
+    if let Err(e) = s.read_to_end(&mut raw) {
+        if raw.is_empty() {
+            return Err(fail(
+                sent,
+                format!("gửi xong nhưng không nhận được trả lời: {e}"),
+            ));
+        }
+    }
+    parse_http(&raw).ok_or_else(|| fail(sent, "trả lời không đọc được".into()))
+}
+
+/// Tách mã HTTP và thân từ câu trả lời thô (đủ để hiện lỗi; không giải mã chunked).
+fn parse_http(raw: &[u8]) -> Option<(u16, String)> {
+    let text = String::from_utf8_lossy(raw);
+    let line = text.lines().next()?;
+    if !line.starts_with("HTTP/") {
+        return None;
+    }
+    let status = line.split_whitespace().nth(1)?.parse::<u16>().ok()?;
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_string())
+        .unwrap_or_default();
+    Some((status, body))
 }
 
 /// Số lần thử mỗi phần khi tải video lên TikTok.
@@ -344,9 +414,6 @@ pub fn send_to_inbox(
             "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi gửi lại.",
         ));
     }
-    // Thử bằng IPv4 trước (3 lần đầu), rồi để hệ điều hành tự chọn (2 lần cuối) cho máy chỉ có IPv6.
-    let up_v4 = upload_agent(true);
-    let up_any = upload_agent(false);
     // Tổng thời gian tối đa: 30 phút, hoặc hơn nếu video rất lớn (tính 100 KB/giây). Quá hạn thì báo lỗi, không chờ mãi.
     let deadline = std::time::Instant::now() + Duration::from_secs((size / 100_000).max(1800));
     for i in 0..count {
@@ -359,6 +426,7 @@ pub fn send_to_inbox(
         // Lỗi 5xx hoặc mất kết nối giữa chừng: thử lại phần này tối đa 5 lần, nghỉ 3, 6, 12, 24 giây giữa các lần
         // (chưa có bài nào được đăng ở bước tải nên thử lại an toàn).
         let mut tries = 0;
+        let mut last_fail = String::new();
         loop {
             tries += 1;
             if tries > 1 {
@@ -374,32 +442,57 @@ pub fn send_to_inbox(
                     &format!("Tải lên TikTok quá lâu (mới xong {i}/{count} phần). Kiểm tra mạng rồi bấm Gửi lại."),
                 ));
             }
-            let up = if tries <= 3 { &up_v4 } else { &up_any };
-            let resp = up
-                .put(&upload_url)
-                .header("Content-Type", content_type)
-                .header("Content-Range", &format!("bytes {first}-{last}/{size}"))
-                .send(&buf[..]);
+            // Thử bằng IPv4 trước (3 lần đầu), rồi để hệ điều hành tự chọn (2 lần cuối) cho máy chỉ có IPv6.
+            let resp = put_raw(
+                &upload_url,
+                &[
+                    ("Content-Type", content_type.to_string()),
+                    ("Content-Range", format!("bytes {first}-{last}/{size}")),
+                ],
+                &buf,
+                tries <= 3,
+            );
             match resp {
-                Ok(r) if matches!(r.status().as_u16(), 200 | 201 | 206) => {
+                Ok((200 | 201 | 206, _)) => {
                     progress(format!("Đã tải {}/{count} phần.", i + 1));
                     break;
                 }
-                Ok(r) if r.status().as_u16() >= 500 && tries < UPLOAD_TRIES => continue,
-                Ok(mut r) => {
-                    let status = r.status().as_u16();
-                    let body = r.body_mut().read_to_string().unwrap_or_default();
-                    return Err(classify(status, &body));
+                Ok((status, _)) if status >= 500 && tries < UPLOAD_TRIES => continue,
+                Ok((status, body)) => {
+                    let mut e = classify(status, &body);
+                    let snippet: String = body.chars().take(200).collect();
+                    e.message = format!(
+                        "{} (TikTok trả mã {status} ở phần {}: {snippet})",
+                        e.message,
+                        i + 1
+                    );
+                    return Err(e);
                 }
-                Err(_) if tries < UPLOAD_TRIES => continue,
-                Err(e) => {
+                Err(f) if tries < UPLOAD_TRIES => {
+                    last_fail = format!(
+                        "đã gửi {} KB/{} KB của phần {} thì {}",
+                        f.sent / 1024,
+                        len / 1024,
+                        i + 1,
+                        f.detail
+                    );
+                    continue;
+                }
+                Err(f) => {
+                    let e = format!(
+                        "đã gửi {} KB/{} KB của phần {} thì {}",
+                        f.sent / 1024,
+                        len / 1024,
+                        i + 1,
+                        f.detail
+                    );
                     return Err(PublishError::transient(
                         "upload_network",
                         &format!(
                             "Mạng bị ngắt khi đang tải video lên TikTok (mới xong {i}/{count} phần, đã thử {UPLOAD_TRIES} lần). \
-                             Kiểm tra mạng rồi bấm Gửi lại. Chi tiết: {e}"
+                             Kiểm tra mạng rồi bấm Gửi lại. Chi tiết: {e}. Lần trước: {last_fail}"
                         ),
-                    ))
+                    ));
                 }
             }
         }
@@ -542,5 +635,38 @@ mod tests {
         };
         assert!(!format!("{t:?}").contains("secret"));
         assert!(t.needs_refresh(0));
+    }
+
+    #[test]
+    fn parse_http_reads_status_and_body() {
+        let raw =
+            b"HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n{\"error\":\"x\"}";
+        assert_eq!(
+            parse_http(raw),
+            Some((403, "{\"error\":\"x\"}".to_string()))
+        );
+        assert_eq!(parse_http(b"garbage"), None);
+    }
+
+    /// Chạy tay khi có mạng: `cargo test -p ai-ops-core put_raw_live -- --ignored`.
+    #[test]
+    #[ignore]
+    fn put_raw_live() {
+        let r = put_raw(
+            "https://api.github.com/zen",
+            &[
+                ("Content-Type", "video/mp4".into()),
+                ("Content-Range", "bytes 0-1048575/2097152".into()),
+            ],
+            &vec![1u8; 1024 * 1024],
+            true,
+        );
+        match r {
+            Ok((status, body)) => println!(
+                "status {status} body {}",
+                body.chars().take(120).collect::<String>()
+            ),
+            Err(f) => panic!("sent {} {}", f.sent, f.detail),
+        }
     }
 }
