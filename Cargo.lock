@@ -29,7 +29,7 @@ dependencies = [
 
 [[package]]
 name = "ai-ops-core"
-version = "0.0.50"
+version = "0.0.51"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "ai-ops-desktop"
-version = "0.0.50"
+version = "0.0.51"
 dependencies = [
  "ai-ops-core",
  "keyring",

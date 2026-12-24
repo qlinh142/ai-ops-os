@@ -30,7 +30,9 @@ pub const CALLBACK_PATH: &str = "/callback/";
 const MIB: u64 = 1024 * 1024;
 /// Mỗi phần 5–64 MB (trừ phần cuối, tối đa 128 MB); file dưới 5 MB gửi một lần; tối đa 1000 phần.
 const MIN_CHUNK: u64 = 5 * MIB;
-const CHUNK: u64 = 10 * MIB;
+/// Phần nhỏ nhất TikTok cho phép: đường tới máy chủ nhận file có thể rất chậm (đo được ~60 KB/giây), phần nhỏ
+/// thì mỗi lần gửi xong sớm, lỗi thì chỉ gửi lại ít.
+const CHUNK: u64 = 5 * MIB;
 const MAX_CHUNKS: u64 = 1000;
 
 /// Địa chỉ nhận mã cho cổng `port`.
@@ -247,7 +249,7 @@ pub fn chunk_plan(size: u64) -> Result<(u64, u64), PublishError> {
         return Ok((size, 1));
     }
     let count = size / CHUNK;
-    if count == 0 {
+    if count <= 1 {
         // 5–10 MB: một phần.
         return Ok((size, 1));
     }
@@ -414,8 +416,9 @@ pub fn send_to_inbox(
             "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi gửi lại.",
         ));
     }
-    // Tổng thời gian tối đa: 30 phút, hoặc hơn nếu video rất lớn (tính 100 KB/giây). Quá hạn thì báo lỗi, không chờ mãi.
-    let deadline = std::time::Instant::now() + Duration::from_secs((size / 100_000).max(1800));
+    // Tổng thời gian tối đa: 1 giờ, hoặc hơn nếu video lớn (tính 30 KB/giây). Quá hạn thì báo lỗi, không chờ mãi.
+    let started = std::time::Instant::now();
+    let deadline = started + Duration::from_secs((size / 30_000).max(3600));
     for i in 0..count {
         let (first, last) = chunk_range(size, chunk, count, i);
         let len = last - first + 1;
@@ -454,7 +457,15 @@ pub fn send_to_inbox(
             );
             match resp {
                 Ok((200 | 201 | 206, _)) => {
-                    progress(format!("Đã tải {}/{count} phần.", i + 1));
+                    let done = last + 1;
+                    let secs = started.elapsed().as_secs().max(1);
+                    let rate = done / secs; // byte/giây
+                    let left_min = (size - done).checked_div(rate).unwrap_or(0) / 60;
+                    progress(format!(
+                        "Đã tải {}/{count} phần (~{} KB/giây, còn khoảng {left_min} phút).",
+                        i + 1,
+                        rate / 1024
+                    ));
                     break;
                 }
                 Ok((status, _)) if status >= 500 && tries < UPLOAD_TRIES => continue,
@@ -572,13 +583,18 @@ mod tests {
     fn chunks_follow_media_transfer_guide() {
         assert_eq!(chunk_plan(3 * MIB).unwrap(), (3 * MIB, 1));
         assert_eq!(chunk_plan(7 * MIB).unwrap(), (7 * MIB, 1));
-        // Ví dụ: 25 MB + 123 byte → 2 phần 10 MB, phần dư gộp vào phần cuối.
-        let size = 25 * MIB + 123;
+        // Ví dụ: 12 MB + 123 byte → 2 phần 5 MB, phần dư gộp vào phần cuối.
+        let size = 12 * MIB + 123;
         let (c, n) = chunk_plan(size).unwrap();
         assert_eq!((c, n), (CHUNK, 2));
         assert_eq!(chunk_range(size, c, n, 0), (0, CHUNK - 1));
         assert_eq!(chunk_range(size, c, n, 1), (CHUNK, size - 1));
         assert!(size - CHUNK <= 128 * MIB);
+        // 219 MB → 43 phần, đúng công thức làm tròn xuống.
+        let size = 229_638_144;
+        let (c, n) = chunk_plan(size).unwrap();
+        assert_eq!((c, n), (CHUNK, size / CHUNK));
+        assert!(chunk_range(size, c, n, n - 1).1 == size - 1);
         assert!(chunk_plan(0).is_err());
     }
 
