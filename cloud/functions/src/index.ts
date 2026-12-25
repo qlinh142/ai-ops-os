@@ -8,7 +8,9 @@
  *                        redirect_uri} lên đây để đổi token (Client secret chỉ ở đây). Trả JSON token.
  *  POST /tiktok-refresh  Làm mới token TikTok (24 giờ). Thân {refresh_token}.
  *  POST /threads-upload  Cấp địa chỉ ký tạm để tải video lên kho cloud, vì Threads và Instagram Login chỉ nhận
- *                        video có địa chỉ công khai. Thân {size, platform: "threads" | "instagram" | "instagram_fb"}.
+ *                        video có địa chỉ công khai. Thân {size, platform: "threads" | "instagram" | "instagram_fb" | "tiktok"}.
+ *                        TikTok: file nằm ở kho riêng `<project>-tiktok` (đã xác minh với TikTok), video_url là địa chỉ
+ *                        công khai không ký vì TikTok chỉ kéo từ địa chỉ có tiền tố đã xác minh.
  * Nền tảng nào chưa điền mã app (để trống) thì đường của nó báo chưa thiết lập; các đường khác vẫn chạy.
  * Không lưu token, không có cơ sở dữ liệu. App Secret nằm trong Secret Manager (defineSecret).
  */
@@ -25,6 +27,7 @@ import {
   igShort,
   parseState,
   sealedRedirect,
+  tiktokBucket,
   tiktokTokenRequest,
   tiktokTokens,
   uploadCheckUrl,
@@ -211,14 +214,24 @@ export const doima = onRequest(
         res.status(401).json({ error: "unauthorized" });
         return;
       }
-      const file = getStorage().bucket().file(`threads-tam/${randomUUID()}.mp4`);
+      const tiktok = body?.platform === "tiktok";
+      const tiktokName = tiktok ? tiktokBucket(process.env.GCLOUD_PROJECT) : null;
+      if (tiktok && !tiktokName) {
+        res.status(500).json({ error: "not_configured" });
+        return;
+      }
+      const file = tiktokName
+        ? getStorage().bucket(tiktokName).file(`tam/${randomUUID()}.mp4`)
+        : getStorage().bucket().file(`threads-tam/${randomUUID()}.mp4`);
       const [uploadUrl] = await file.getSignedUrl({
         version: "v4",
         action: "write",
         expires: Date.now() + 60 * 60 * 1000,
         contentType: "video/mp4",
       });
-      const [videoUrl] = await file.getSignedUrl({ version: "v4", action: "read", expires: Date.now() + 3 * 60 * 60 * 1000 });
+      const videoUrl = tiktokName
+        ? `https://storage.googleapis.com/${tiktokName}/${file.name}`
+        : (await file.getSignedUrl({ version: "v4", action: "read", expires: Date.now() + 3 * 60 * 60 * 1000 }))[0];
       // Phần mềm xóa ngay khi nền tảng đã nhận xong video; quy tắc tự xóa sau 1 ngày vẫn dọn nếu lỡ.
       const [deleteUrl] = await file.getSignedUrl({ version: "v4", action: "delete", expires: Date.now() + 3 * 60 * 60 * 1000 });
       res.json({ upload_url: uploadUrl, video_url: videoUrl, delete_url: deleteUrl });

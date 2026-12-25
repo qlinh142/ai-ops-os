@@ -1,7 +1,7 @@
 import nacl from "tweetnacl";
 import { describe, expect, it } from "vitest";
 
-import { b64urlDecode, b64urlEncode, igShort, parseState, sealedRedirect, tiktokTokenRequest, tiktokTokens, uploadCheckUrl } from "./core";
+import { b64urlDecode, b64urlEncode, igShort, parseState, sealedRedirect, tiktokBucket, tiktokTokenRequest, tiktokTokens, uploadCheckUrl } from "./core";
 
 function state(p: unknown, k: Uint8Array, n = "abcdefghijklmnopqrstuv") {
   return Buffer.from(JSON.stringify({ p, k: b64urlEncode(k), n })).toString("base64url");
@@ -47,7 +47,13 @@ describe("Instagram", () => {
     expect(uploadCheckUrl(undefined)).toContain("graph.threads.net");
     expect(uploadCheckUrl("instagram")).toContain("graph.instagram.com");
     expect(uploadCheckUrl("instagram_fb")).toContain("graph.facebook.com");
+    expect(uploadCheckUrl("tiktok")).toContain("open.tiktokapis.com");
     expect(uploadCheckUrl("https://evil.example")).toBeNull();
+  });
+  it("kho TikTok theo tên project", () => {
+    expect(tiktokBucket("content-publisher-4a54f")).toBe("content-publisher-4a54f-tiktok");
+    expect(tiktokBucket(undefined)).toBeNull();
+    expect(tiktokBucket("../x")).toBeNull();
   });
 });
 

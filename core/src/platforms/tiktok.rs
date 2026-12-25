@@ -375,7 +375,181 @@ fn parse_http(raw: &[u8]) -> Option<(u16, String)> {
 /// Số lần thử mỗi phần khi tải video lên TikTok.
 const UPLOAD_TRIES: u32 = 5;
 
+/// Gửi video vào hộp thư TikTok. Có hàm cloud (`cloud` = địa chỉ hàm) thì đi đường nhanh: tải lên kho riêng đã
+/// xác minh với TikTok rồi để TikTok tự kéo về (PULL_FROM_URL). Hàm chưa hỗ trợ, hoặc app chưa xác minh địa chỉ kho
+/// (bản Production chưa khai báo URL properties) thì gửi thẳng từng phần (FILE_UPLOAD), chậm hơn trên một số mạng.
 pub fn send_to_inbox(
+    token: &str,
+    path: &str,
+    size: u64,
+    content_type: &str,
+    cloud: Option<&str>,
+    progress: &mut dyn FnMut(String),
+) -> Result<String, PublishError> {
+    if let Some(base) = cloud {
+        if let Some(pid) = send_via_cloud(token, base, path, size, progress)? {
+            return Ok(pid);
+        }
+        progress("Kho cloud chưa sẵn sàng cho TikTok, gửi thẳng (chậm hơn)…".into());
+    }
+    send_file_upload(token, path, size, content_type, progress)
+}
+
+/// Đếm byte đã gửi để hiện tiến độ tải lên kho cloud (mỗi 2 giây một lần).
+struct Counting<'a, R: Read> {
+    inner: R,
+    sent: u64,
+    total: u64,
+    started: std::time::Instant,
+    last: std::time::Instant,
+    progress: &'a mut dyn FnMut(String),
+}
+
+impl<R: Read> Read for Counting<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.sent += n as u64;
+        if self.last.elapsed() >= Duration::from_secs(2) {
+            self.last = std::time::Instant::now();
+            let secs = self.started.elapsed().as_secs().max(1);
+            let pct = (self.sent * 100).checked_div(self.total).unwrap_or(0);
+            (self.progress)(format!(
+                "Đang tải video lên kho cloud: {pct}% (~{} KB/giây)…",
+                self.sent / secs / 1024
+            ));
+        }
+        Ok(n)
+    }
+}
+
+/// Đường nhanh qua kho cloud. `Ok(None)`: chưa dùng được (hàm cũ, hoặc TikTok chưa nhận địa chỉ kho), gọi bên gửi
+/// thẳng. Bản tạm trên kho được xóa khi TikTok đã kéo xong; lỡ còn thì kho tự xóa sau 1 ngày.
+fn send_via_cloud(
+    token: &str,
+    base: &str,
+    path: &str,
+    size: u64,
+    progress: &mut dyn FnMut(String),
+) -> Result<Option<String>, PublishError> {
+    progress("Đang xin chỗ tải video lên kho cloud…".into());
+    let a = agent(None);
+    let resp = a
+        .post(&format!("{}/threads-upload", base.trim_end_matches('/')))
+        .header("Authorization", &format!("Bearer {token}"))
+        .send_json(serde_json::json!({ "size": size, "platform": "tiktok" }));
+    let Ok(mut resp) = resp else {
+        return Ok(None);
+    };
+    if resp.status().as_u16() != 200 {
+        return Ok(None);
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(&resp.body_mut().read_to_string().unwrap_or_default())
+            .unwrap_or_default();
+    let field = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let (put, video_url, del) = (field("upload_url"), field("video_url"), field("delete_url"));
+    if !put.starts_with("https://") || !video_url.starts_with("https://") {
+        return Ok(None);
+    }
+    let drop_copy = || {
+        if del.starts_with("https://") {
+            let _ = agent(None).delete(&del).call();
+        }
+    };
+    let file = File::open(path).map_err(|_| {
+        PublishError::rejected("file_missing", "Không mở được file video trên máy.")
+    })?;
+    if file.metadata().map(|m| m.len()).unwrap_or(0) != size {
+        return Err(PublishError::rejected(
+            "file_changed",
+            "File video đã đổi từ lúc quét kho. Quét lại Kho video rồi gửi lại.",
+        ));
+    }
+    let now = std::time::Instant::now();
+    let mut body = Counting {
+        inner: file,
+        sent: 0,
+        total: size,
+        started: now,
+        last: now,
+        progress,
+    };
+    let up = agent(Some(Duration::from_secs((size / 50_000).max(600))))
+        .put(&put)
+        .header("Content-Type", "video/mp4")
+        .send(ureq::SendBody::from_reader(&mut body));
+    let progress = body.progress;
+    match up {
+        Ok(r) if r.status().is_success() => {}
+        Ok(r) => {
+            return Err(PublishError::transient(
+                "cloud_upload",
+                &format!("Kho cloud báo lỗi HTTP {} khi tải video. Bấm Gửi lại.", r.status().as_u16()),
+            ))
+        }
+        Err(e) => {
+            return Err(PublishError::transient(
+                "cloud_upload",
+                &format!("Mất kết nối khi tải video lên kho cloud: {e}. Bấm Gửi lại."),
+            ))
+        }
+    }
+    progress("Đã tải lên kho cloud. Đang nhờ TikTok kéo video về…".into());
+    let mut resp = a
+        .post(&format!("{API}/v2/post/publish/inbox/video/init/"))
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("Content-Type", "application/json; charset=UTF-8")
+        .send_json(serde_json::json!({
+            "source_info": { "source": "PULL_FROM_URL", "video_url": video_url }
+        }))
+        .map_err(|e| {
+            drop_copy();
+            net(e)
+        })?;
+    let status = resp.status().as_u16();
+    let text = resp.body_mut().read_to_string().unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let code = v["error"]["code"].as_str().unwrap_or("");
+    if code == "url_ownership_unverified" {
+        drop_copy();
+        return Ok(None);
+    }
+    if !(200..300).contains(&status) || code != "ok" && !code.is_empty() {
+        drop_copy();
+        return Err(classify(status, &text));
+    }
+    let publish_id = v["data"]["publish_id"].as_str().unwrap_or("").to_string();
+    if publish_id.is_empty() {
+        drop_copy();
+        return Err(PublishError::unknown(
+            "tiktok_init",
+            "TikTok không trả mã gửi.",
+        ));
+    }
+    // Chờ TikTok kéo xong (tối đa 30 phút) để xóa bản tạm. Quá hạn thì để kho tự xóa; video vẫn đang được gửi.
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_secs(30 * 60) {
+        std::thread::sleep(Duration::from_secs(3));
+        match fetch_status(token, &publish_id) {
+            Ok(SendStatus::Processing) | Err(_) => {
+                progress(format!(
+                    "TikTok đang kéo và xử lý video ({} giây)…",
+                    started.elapsed().as_secs()
+                ));
+            }
+            Ok(SendStatus::Failed(m)) => {
+                drop_copy();
+                return Err(PublishError::rejected("tiktok_failed", &m));
+            }
+            Ok(_) => break,
+        }
+    }
+    drop_copy();
+    Ok(Some(publish_id))
+}
+
+/// Gửi thẳng từng phần lên TikTok (FILE_UPLOAD).
+fn send_file_upload(
     token: &str,
     path: &str,
     size: u64,
@@ -617,6 +791,25 @@ mod tests {
             r#"{"error":"invalid_grant","error_description":"bad"}"#,
         );
         assert!(e.message.contains("kết nối lại"));
+    }
+
+    #[test]
+    fn old_cloud_function_falls_back_to_direct_upload() {
+        // Hàm cloud cũ chưa có đường cho TikTok (trả 400): không lỗi, để bên gọi gửi thẳng.
+        use std::io::Write;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let srv = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            let _ = c.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        });
+        let mut seen = Vec::new();
+        let r = send_via_cloud("tok", &base, "/khong-co", 10, &mut |t| seen.push(t));
+        srv.join().unwrap();
+        assert!(matches!(r, Ok(None)));
+        assert!(seen[0].contains("kho cloud"));
     }
 
     #[test]
