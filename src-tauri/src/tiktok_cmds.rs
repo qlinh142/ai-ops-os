@@ -166,11 +166,13 @@ fn send(db: &Mutex<Connection>, store: &dyn SecretStore, post_id: &str) -> Resul
                 let _ = tiktok::set_progress(&conn, &job.send_id, &text);
             }
         };
+        let cloud = exchange_base().ok();
         api::send_to_inbox(
             &tok,
             &job.video_path,
             job.video_size,
             "video/mp4",
+            cloud.as_deref(),
             &mut progress,
         )
         .map_err(|e| e.message)

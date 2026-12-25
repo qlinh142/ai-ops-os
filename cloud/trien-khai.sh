@@ -73,6 +73,14 @@ if [ -z "$BUCKET" ]; then
   echo "Chưa có kho Firebase Storage. Mở Firebase Console > Storage > Get started, rồi chạy lại lệnh này."; exit 1
 fi
 gcloud storage buckets update "gs://$BUCKET" --lifecycle-file=functions/lifecycle.json
+# Kho riêng cho TikTok kéo video (PULL_FROM_URL): đọc công khai từng file (không liệt kê được), video tạm tự xóa sau 1 ngày.
+# Địa chỉ https://storage.googleapis.com/$PROJECT-tiktok/ phải được xác minh trong TikTok for Developers (URL properties).
+TT="$PROJECT-tiktok"
+gcloud storage buckets describe "gs://$TT" >/dev/null 2>&1 || \
+  gcloud storage buckets create "gs://$TT" --location="$REGION" --uniform-bucket-level-access
+gcloud storage buckets add-iam-policy-binding "gs://$TT" --member=allUsers \
+  --role=roles/storage.legacyObjectReader >/dev/null
+gcloud storage buckets update "gs://$TT" --lifecycle-file=functions/lifecycle-tiktok.json
 NUM=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
 SA="${NUM}-compute@developer.gserviceaccount.com"
 # Cho hàm tự ký địa chỉ tạm (signBlob) bằng chính tài khoản dịch vụ của nó.

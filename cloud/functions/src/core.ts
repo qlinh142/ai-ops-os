@@ -71,7 +71,15 @@ export function uploadCheckUrl(platform: unknown): string | null {
   if (platform === "instagram") return "https://graph.instagram.com/v27.0/me?fields=user_id";
   // Instagram qua Facebook (Unified login hoặc gắn Page): token người dùng hệ thống hoặc token Page.
   if (platform === "instagram_fb") return "https://graph.facebook.com/v27.0/me?fields=id";
+  // TikTok kéo video từ kho riêng đã xác minh với TikTok (PULL_FROM_URL).
+  if (platform === "tiktok") return "https://open.tiktokapis.com/v2/user/info/?fields=open_id";
   return null;
+}
+
+/** Kho riêng cho TikTok: `<project>-tiktok`, đọc công khai từng file (không liệt kê được), địa chỉ đã xác minh với TikTok. */
+export function tiktokBucket(project: string | undefined): string | null {
+  const p = (project ?? "").trim();
+  return /^[a-z0-9][a-z0-9-]{4,61}$/.test(p) ? `${p}-tiktok` : null;
 }
 
 /** Thân yêu cầu /tiktok-token (đã kiểm) hoặc null. Redirect phải là địa chỉ trên máy người dùng như app khai báo. */
