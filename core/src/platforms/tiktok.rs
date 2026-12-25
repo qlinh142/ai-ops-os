@@ -484,7 +484,10 @@ fn send_via_cloud(
         Ok(r) => {
             return Err(PublishError::transient(
                 "cloud_upload",
-                &format!("Kho cloud báo lỗi HTTP {} khi tải video. Bấm Gửi lại.", r.status().as_u16()),
+                &format!(
+                    "Kho cloud báo lỗi HTTP {} khi tải video. Bấm Gửi lại.",
+                    r.status().as_u16()
+                ),
             ))
         }
         Err(e) => {
@@ -803,7 +806,9 @@ mod tests {
             let (mut c, _) = l.accept().unwrap();
             let mut buf = [0u8; 4096];
             let _ = c.read(&mut buf);
-            let _ = c.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+            let _ = c.write_all(
+                b"HTTP/1.1 400 Bad Request\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+            );
         });
         let mut seen = Vec::new();
         let r = send_via_cloud("tok", &base, "/khong-co", 10, &mut |t| seen.push(t));
