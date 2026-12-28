@@ -8,11 +8,22 @@
       ]
     }
   ],
-  "hosting": {
-    "public": "site",
-    "ignore": [
-      "firebase.json",
-      "**/.*"
-    ]
-  }
+  "hosting": [
+    {
+      "site": "content-publisher-4a54f",
+      "public": "site",
+      "ignore": [
+        "firebase.json",
+        "**/.*"
+      ]
+    },
+    {
+      "site": "content-publisher-2026",
+      "public": "site",
+      "ignore": [
+        "firebase.json",
+        "**/.*"
+      ]
+    }
+  ]
 }
