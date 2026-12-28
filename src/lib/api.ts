@@ -53,7 +53,7 @@ export type DriveSyncReport = {
   /** Chế độ tự động theo cột Trạng thái; null khi tắt. */
   auto?: AutoReport | null;
 };
-export type AutoReport = { posted_now: string[]; planned: string[]; moved?: number; errors: string[]; written?: number; write_error?: string | null; stuck?: string[] };
+export type AutoReport = { posted_now: string[]; planned: string[]; moved?: number; errors: string[]; written?: number; write_error?: string | null; stuck?: string[]; tiktok_queued?: string[] };
 export type DriveView = {
   sheet_id: string | null;
   folder_id: string | null;

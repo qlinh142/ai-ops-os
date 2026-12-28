@@ -10,9 +10,10 @@ use ai_ops_core::clock::parse_iso;
 use ai_ops_core::compat::Platform;
 use ai_ops_core::compose;
 use ai_ops_core::drive_sync::{self, DriveApi};
-use ai_ops_core::excel::{row_state, RowState};
+use ai_ops_core::excel::{row_state, wants_tiktok, RowState};
 use ai_ops_core::platforms::gdrive::{Cell, CellWrite, DriveFile, Tab};
 use ai_ops_core::sheet_auto;
+use ai_ops_core::tiktok;
 use ai_ops_core::{CoreError, Result};
 
 const MP4: &str = concat!(
@@ -381,4 +382,101 @@ fn post_now_row_with_a_failed_platform_is_reported_not_reposted() {
         )
         .unwrap();
     assert_eq!(open, 0, "không đăng lại bài đã đăng");
+}
+
+/// 0.0.53: chưa kết nối TikTok thì dòng "Đăng ngay" chỉ đăng các nền tảng khác; ô ghi TikTok không bị báo lỗi.
+#[test]
+fn post_now_row_skips_tiktok_when_not_connected() {
+    let (db, dir, _) = setup();
+    let api = Fake {
+        platform_cell: Some("Threads, TikTok"),
+        ..Default::default()
+    };
+    sheet_auto::set_enabled(&db.lock().unwrap(), true).unwrap();
+    // Chưa kết nối TikTok: không đưa vào danh sách.
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto = r.auto.unwrap();
+    assert_eq!(auto.posted_now.len(), 1, "{auto:?}");
+    assert!(auto.tiktok_post_ids.is_empty(), "{auto:?}");
+    assert!(
+        !r.import.notes.iter().any(|n| n.message.contains("TikTok")),
+        "TikTok không bị báo là nền tảng không rõ: {:?}",
+        r.import.notes
+    );
+}
+
+#[test]
+fn post_now_row_goes_to_tiktok_when_connected() {
+    let (db, dir, _) = setup();
+    let api = Fake {
+        platform_cell: Some("Threads + TikTok"),
+        ..Default::default()
+    };
+    {
+        let conn = db.lock().unwrap();
+        sheet_auto::set_enabled(&conn, true).unwrap();
+        tiktok::set_account(
+            &conn,
+            "open-1",
+            "Kênh TikTok",
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+    }
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto = r.auto.unwrap();
+    assert_eq!(auto.tiktok_post_ids.len(), 1, "{auto:?}");
+    assert_eq!(auto.tiktok_queued, auto.posted_now, "{auto:?}");
+    // Lớp ứng dụng gửi qua begin_send như nút bấm tay; lần quét sau không đưa lại (đã có lần gửi).
+    {
+        let conn = db.lock().unwrap();
+        let job = tiktok::begin_send(
+            &conn,
+            &auto.tiktok_post_ids[0],
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        tiktok::finish_send(
+            &conn,
+            &job.send_id,
+            Err("mạng lỗi"),
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+    }
+    let r2 = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto2 = r2.auto.unwrap();
+    assert!(
+        auto2.tiktok_post_ids.is_empty(),
+        "lần gửi lỗi không tự gửi lại: {auto2:?}"
+    );
+}
+
+#[test]
+fn post_now_row_without_tiktok_in_platform_cell_is_not_sent() {
+    let (db, dir, api) = setup(); // ô Nền tảng: "Threads"
+    {
+        let conn = db.lock().unwrap();
+        sheet_auto::set_enabled(&conn, true).unwrap();
+        tiktok::set_account(
+            &conn,
+            "open-1",
+            "Kênh TikTok",
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+    }
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto = r.auto.unwrap();
+    assert_eq!(auto.posted_now.len(), 1, "{auto:?}");
+    assert!(auto.tiktok_post_ids.is_empty(), "{auto:?}");
+}
+
+#[test]
+fn platform_cell_decides_tiktok() {
+    assert!(wants_tiktok(""));
+    assert!(wants_tiktok("TikTok"));
+    assert!(wants_tiktok("Facebook, tik tok"));
+    assert!(wants_tiktok("YouTube + TT"));
+    assert!(!wants_tiktok("Facebook, Instagram"));
 }

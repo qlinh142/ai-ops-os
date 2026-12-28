@@ -59,12 +59,16 @@ export function ReportView({ report, title = true }: { report: ImportReport; tit
 /** Kết quả chế độ tự động: bài đăng ngay, bài tự xếp, ô "Đã đăng" đã ghi. */
 export function AutoView({ auto }: { auto: AutoReport }) {
   const stuck = auto.stuck ?? [];
+  const tiktok = auto.tiktok_queued ?? [];
   const nothing = auto.posted_now.length === 0 && auto.planned.length === 0 && !auto.moved && !auto.written && auto.errors.length === 0 && !auto.write_error && stuck.length === 0;
   return (
     <div className="mt-2 rounded-lg bg-info-soft p-3">
       <p className="font-semibold">Tự động theo cột Trạng thái</p>
       {nothing && <p className="text-mute">Không có bài mới cần đăng hay xếp lịch.</p>}
       {auto.posted_now.length > 0 && <p className="text-ok">Đăng ngay {auto.posted_now.length} bài: {auto.posted_now.join(", ")}.</p>}
+      {tiktok.length > 0 && (
+        <p>Đang gửi {tiktok.length} bài vào hộp thư TikTok: {tiktok.join(", ")}. Xem tiến độ ở Hàng đợi.</p>
+      )}
       {auto.planned.length > 0 && (
         <details>
           <summary className="cursor-pointer underline">Tự xếp lịch {auto.planned.length} bài</summary>

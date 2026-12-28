@@ -315,7 +315,15 @@ fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
         *slot = None;
     }
     state.drive_running.store(false, Ordering::SeqCst);
-    result.map_err(|e| CommandError(drive_sync::plain(&e)))
+    let report = result.map_err(|e| CommandError(drive_sync::plain(&e)))?;
+    if let Some(auto) = &report.auto {
+        crate::tiktok_cmds::auto_send(
+            state.db.clone(),
+            state.secrets.clone(),
+            auto.tiktok_post_ids.clone(),
+        );
+    }
+    Ok(report)
 }
 
 /// Bật/tắt chế độ tự động theo cột Trạng thái (đăng "Đăng ngay", tự xếp bài trống, ghi "Đã đăng").
