@@ -4,6 +4,9 @@
 //! - Dòng "Đăng ngay": bài nháp được đặt đăng ngay; bài từ file đã lên lịch (chưa đăng) được dời về bây giờ.
 //! - Dòng "Lên lịch": bài nháp được tự xếp vào khung giờ đăng, tối đa `PER_DAY` bài mỗi ngày, cách mọi bài khác
 //!   ít nhất `GAP`. Bài "Lên lịch" đã hẹn quá gần bài "Đăng ngay" vừa đặt được dời sang ô sau.
+//! - 0.0.53: dòng "Đăng ngay" vừa được đặt đăng (cột Nền tảng trống hoặc có TikTok) còn được đưa vào danh sách
+//!   gửi vào hộp thư TikTok (`AutoReport::tiktok_post_ids`), nếu đã kết nối TikTok và video chưa từng gửi. Phần
+//!   gửi (gọi mạng, token) do lớp ứng dụng làm sau khi đồng bộ xong, qua `tiktok::begin_send` như nút bấm tay.
 //! - Bài đăng xong trên mọi nền tảng đã chọn: trả về ô cần ghi "Đã đăng" (`done_cells`).
 //!
 //! Mọi bước đặt lịch đi qua `queue::schedule` và `calendar::move_post`, nên luật chống đăng trùng, kiểm nội
@@ -26,7 +29,7 @@ pub const PER_DAY: usize = 2;
 /// Chữ ghi vào cột Trạng thái khi bài đã đăng xong.
 pub const DONE_TEXT: &str = "Đã đăng";
 /// Nền tảng mặc định cho dòng "Đăng ngay" khi cột Nền tảng để trống (quy ước người dùng, 21/12/2026).
-/// TikTok chưa hỗ trợ (ngoài phạm vi v0.0).
+/// TikTok không nằm ở đây vì không phải target đăng: dòng "Đăng ngay" được gửi vào hộp thư TikTok riêng.
 pub const NOW_PLATFORMS: [Platform; 3] =
     [Platform::Facebook, Platform::Instagram, Platform::Youtube];
 /// Nền tảng mặc định cho dòng "Lên lịch" khi cột Nền tảng để trống.
@@ -56,6 +59,12 @@ pub struct AutoReport {
     /// ("tên video: Facebook lỗi, ..."), để người dùng biết vì sao chưa có "Đã đăng" và vào Hàng đợi xử lý.
     #[serde(default)]
     pub stuck: Vec<String>,
+    /// 0.0.53: tên video sẽ được gửi vào hộp thư TikTok sau lần đồng bộ này.
+    #[serde(default)]
+    pub tiktok_queued: Vec<String>,
+    /// Bài (post id) cần gửi vào hộp thư TikTok, theo thứ tự dòng trong file. Không gửi ra giao diện.
+    #[serde(skip)]
+    pub tiktok_post_ids: Vec<String>,
 }
 
 pub fn enabled(conn: &Connection) -> Result<bool> {
@@ -168,6 +177,24 @@ fn scheduled_at(conn: &Connection, post_id: &str) -> Result<Option<OffsetDateTim
 }
 
 /// Đăng và xếp lịch theo cột Trạng thái. Lỗi từng bài ghi vào báo cáo, không dừng các bài khác.
+/// Đưa bài vừa được đặt "Đăng ngay" vào danh sách gửi TikTok khi dòng muốn TikTok và video chưa từng gửi.
+/// Chỉ bài vừa đặt trong lần này: bài "Đăng ngay" cũ đã đăng xong không bị gửi sang TikTok hàng loạt.
+fn queue_tiktok(
+    conn: &Connection,
+    report: &mut AutoReport,
+    r: &SheetRow,
+    post_id: &str,
+) -> Result<()> {
+    if r.tiktok
+        && !report.tiktok_post_ids.iter().any(|p| p == post_id)
+        && crate::tiktok::auto_ready(conn, &r.video_id)?
+    {
+        report.tiktok_post_ids.push(post_id.to_string());
+        report.tiktok_queued.push(name_of(conn, post_id));
+    }
+    Ok(())
+}
+
 pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Result<AutoReport> {
     let mut report = AutoReport::default();
     let privacy = calendar::settings(conn)?.youtube_privacy;
@@ -189,6 +216,7 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
                 Ok(_) => {
                     now_count += 1;
                     report.posted_now.push(name_of(conn, &id));
+                    queue_tiktok(conn, &mut report, r, &id)?;
                 }
                 Err(e) => fail(&mut report, name_of(conn, &id), e),
             }
@@ -199,6 +227,7 @@ pub fn run(conn: &mut Connection, rows: &[SheetRow], now: OffsetDateTime) -> Res
                     Ok(_) => {
                         now_count += 1;
                         report.posted_now.push(name_of(conn, &id));
+                        queue_tiktok(conn, &mut report, r, &id)?;
                     }
                     Err(e) => fail(&mut report, name_of(conn, &id), e),
                 }

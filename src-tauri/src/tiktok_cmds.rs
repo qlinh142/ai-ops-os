@@ -187,6 +187,23 @@ fn send(db: &Mutex<Connection>, store: &dyn SecretStore, post_id: &str) -> Resul
     result.map(|_| job.caption)
 }
 
+/// Chế độ tự động (0.0.53): gửi lần lượt các bài "Đăng ngay" vào hộp thư TikTok, trên luồng riêng để không
+/// giữ lần đồng bộ. Mỗi bài đi qua `send` như nút bấm tay, nên chống gửi trùng và giới hạn 24 giờ giữ nguyên.
+/// Lỗi được ghi ở dòng gửi (thẻ bài trong Hàng đợi hiện lý do, người dùng bấm gửi lại); không tự gửi lại.
+pub fn auto_send(db: Arc<Mutex<Connection>>, store: Arc<dyn SecretStore>, post_ids: Vec<String>) {
+    if post_ids.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for id in post_ids {
+            match send(&db, store.as_ref(), &id) {
+                Ok(_) => eprintln!("tự gửi TikTok: đã vào hộp thư"),
+                Err(e) => eprintln!("tự gửi TikTok thất bại: {e}"),
+            }
+        }
+    });
+}
+
 #[tauri::command]
 pub async fn tiktok_send(state: State<'_, AppState>, post_id: String) -> CmdResult<String> {
     require_unlocked(&state)?;

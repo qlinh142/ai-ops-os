@@ -158,7 +158,8 @@ fn excel_import_creates_then_updates_without_duplicates() {
     assert_eq!(r.rows, 5, "{r:?}");
     assert_eq!(r.created, 3);
     assert_eq!(r.missing_videos, vec!["khong-co-video".to_string()]);
-    assert!(r.notes.iter().any(|n| n.message.contains("tiktok")));
+    // 0.0.53: ô Nền tảng ghi "tiktok" không còn bị báo "nền tảng không rõ" (TikTok gửi vào hộp thư riêng).
+    assert!(!r.notes.iter().any(|n| n.message.contains("tiktok")));
     assert!(r.notes.iter().any(|n| n.message.contains("Giờ đăng")));
     assert!(r
         .notes

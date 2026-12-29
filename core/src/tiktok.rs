@@ -272,6 +272,24 @@ pub fn open_sends(conn: &Connection, now: OffsetDateTime) -> Result<Vec<(String,
     Ok(out)
 }
 
+/// Chế độ tự động có được gửi video này vào hộp thư TikTok không: đã kết nối TikTok và video (hoặc bản chép
+/// cùng nội dung) chưa từng được gửi, kể cả lần gửi lỗi. Lần lỗi không tự gửi lại; người dùng bấm "Gửi vào TikTok".
+pub fn auto_ready(conn: &Connection, video_id: &str) -> Result<bool> {
+    if account(conn)?.is_none() {
+        return Ok(false);
+    }
+    let sent: i64 = conn.query_row(
+        &format!(
+            "SELECT COUNT(*) FROM tiktok_sends s JOIN videos v ON v.id = s.video_id JOIN videos me ON me.id = ?1
+             WHERE {}",
+            crate::queue::SAME_CONTENT
+        ),
+        [video_id],
+        |r| r.get(0),
+    )?;
+    Ok(sent == 0)
+}
+
 /// Ngày giờ (UTC) của lần gửi; dùng cho test.
 pub fn created_at(conn: &Connection, send_id: &str) -> Result<Option<OffsetDateTime>> {
     let s: Option<String> = conn

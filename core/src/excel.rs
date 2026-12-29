@@ -108,6 +108,8 @@ pub struct SheetRow {
     pub state: RowState,
     /// Cột "Nền tảng" của dòng có ghi nền tảng hợp lệ: chế độ tự động giữ nguyên, không dùng bộ mặc định.
     pub explicit_platforms: bool,
+    /// Dòng cũng gửi vào hộp thư TikTok khi "Đăng ngay": cột "Nền tảng" để trống hoặc có ghi TikTok.
+    pub tiktok: bool,
 }
 
 /// Bỏ dấu tiếng Việt, viết thường, chỉ giữ chữ và số: "Tên Video" → "tenvideo".
@@ -226,6 +228,22 @@ fn cell_time(d: &Data) -> std::result::Result<Option<OffsetDateTime>, ()> {
     }
 }
 
+/// Ô "Nền tảng" có ghi TikTok ("TikTok", "tik tok", "tt").
+fn is_tiktok(part: &str) -> bool {
+    matches!(fold(part).as_str(), "tiktok" | "tt")
+}
+
+/// Dòng "Đăng ngay" có gửi vào hộp thư TikTok không: ô "Nền tảng" để trống (mặc định gồm TikTok)
+/// hoặc có ghi TikTok. Ô chỉ ghi nền tảng khác thì không gửi.
+pub fn wants_tiktok(cell: &str) -> bool {
+    let parts: Vec<&str> = cell
+        .split([',', ';', '/', '\n', '+'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.is_empty() || parts.iter().any(|p| is_tiktok(p))
+}
+
 fn parse_platforms(s: &str) -> (Vec<Platform>, Vec<String>) {
     let mut ok = Vec::new();
     let mut bad = Vec::new();
@@ -237,6 +255,8 @@ fn parse_platforms(s: &str) -> (Vec<Platform>, Vec<String>) {
         match Platform::parse_loose(p) {
             Some(x) if !ok.contains(&x) => ok.push(x),
             Some(_) => {}
+            // TikTok không phải nền tảng đăng của bài (gửi vào hộp thư riêng), không báo "không rõ".
+            None if is_tiktok(p) => {}
             None => bad.push(p.to_string()),
         }
     }
@@ -408,6 +428,7 @@ pub fn status_rows(conn: &Connection, grids: &[Grid]) -> Result<Vec<SheetRow>> {
                     video_id: v.id,
                     state,
                     explicit_platforms: false,
+                    tiktok: false,
                 });
             }
         }
@@ -608,6 +629,7 @@ pub fn import_grids(
                 video_id: video.id.clone(),
                 state,
                 explicit_platforms: !parse_platforms(&cell_text(get(h.platforms))).0.is_empty(),
+                tiktok: wants_tiktok(&cell_text(get(h.platforms))),
             });
             first_content
                 .entry(video.size_bytes)
@@ -1074,11 +1096,12 @@ mod tests {
 
     #[test]
     fn platform_list() {
-        let (ok, bad) = parse_platforms("Facebook, IG; tiktok / youtube");
+        let (ok, bad) = parse_platforms("Facebook, IG; tiktok / youtube + Myspace");
         assert_eq!(
             ok,
             vec![Platform::Facebook, Platform::Instagram, Platform::Youtube]
         );
-        assert_eq!(bad, vec!["tiktok".to_string()]);
+        // 0.0.53: TikTok được hiểu (gửi vào hộp thư riêng), không còn là "nền tảng không rõ".
+        assert_eq!(bad, vec!["Myspace".to_string()]);
     }
 }
