@@ -24,6 +24,11 @@ use super::PublishError;
 pub const AUTH_URL: &str = "https://www.tiktok.com/v2/auth/authorize/";
 pub const API: &str = "https://open.tiktokapis.com";
 pub const SCOPES: &str = "user.info.basic,video.upload";
+/// Thêm quyền đăng thẳng (Direct Post). Chỉ xin khi app đã được TikTok duyệt `video.publish`, nếu không trang đăng
+/// nhập báo lỗi scope.
+pub const SCOPES_DIRECT: &str = "user.info.basic,video.upload,video.publish";
+/// Tối đa ký tự caption khi đăng thẳng (TikTok đếm theo UTF-16).
+pub const MAX_TITLE_UTF16: usize = 2200;
 /// Đường dẫn nhận mã trên máy; phải khớp Redirect URI khai báo trong app TikTok: `http://127.0.0.1:*/callback/`.
 pub const CALLBACK_PATH: &str = "/callback/";
 
@@ -65,11 +70,17 @@ pub fn new_state() -> String {
     random_token(32)
 }
 
-pub fn auth_url(client_key: &str, redirect: &str, challenge: &str, state: &str) -> String {
+pub fn auth_url(
+    client_key: &str,
+    redirect: &str,
+    challenge: &str,
+    state: &str,
+    direct: bool,
+) -> String {
     format!(
         "{AUTH_URL}?client_key={}&response_type=code&scope={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256",
         enc(client_key),
-        enc(SCOPES),
+        enc(if direct { SCOPES_DIRECT } else { SCOPES }),
         enc(redirect),
         enc(state),
         enc(challenge)
@@ -85,6 +96,12 @@ pub struct Tokens {
     /// Unix giây.
     pub expires_at: i64,
     pub refresh_expires_at: i64,
+    /// Các quyền người dùng đã cho, ngăn bởi dấu phẩy (token cũ trước 0.0.55 không có).
+    #[serde(default)]
+    pub scope: String,
+    /// Token của app Sandbox (chỉ để quay video nộp duyệt); làm mới phải dùng cùng app.
+    #[serde(default)]
+    pub sandbox: bool,
 }
 
 impl std::fmt::Debug for Tokens {
@@ -97,6 +114,11 @@ impl Tokens {
     /// Còn dưới 10 phút thì làm mới trước khi gọi API.
     pub fn needs_refresh(&self, now: i64) -> bool {
         self.expires_at - now < 600
+    }
+
+    /// Người dùng đã cho quyền đăng thẳng chưa.
+    pub fn can_direct_post(&self) -> bool {
+        self.scope.split(',').any(|s| s.trim() == "video.publish")
     }
 }
 
@@ -139,6 +161,18 @@ pub fn classify(status: u16, body: &str) -> PublishError {
             "TikTok đang chặn tài khoản này đăng bài.".to_string()
         }
         "rate_limit_exceeded" => "TikTok báo gọi quá nhanh. Thử lại sau một phút.".to_string(),
+        "unaudited_client_can_only_post_to_private_accounts" => {
+            "App chưa qua kiểm tra (audit) của TikTok nên chỉ đăng được lên tài khoản để chế độ riêng tư. Trong app TikTok: Hồ sơ → ☰ → Cài đặt và quyền riêng tư → Quyền riêng tư → bật Tài khoản riêng tư, rồi đăng lại.".to_string()
+        }
+        "privacy_level_option_mismatch" => {
+            "Chế độ xem đã chọn không còn hợp với tài khoản. Mở lại hộp đăng và chọn lại.".to_string()
+        }
+        "spam_risk_too_many_posts" => {
+            "Tài khoản đã đăng quá nhiều bài hôm nay theo giới hạn của TikTok. Thử lại ngày mai.".to_string()
+        }
+        "reached_active_user_cap" => {
+            "App đã đủ số người dùng đăng thẳng trong ngày theo giới hạn của TikTok. Thử lại ngày mai.".to_string()
+        }
         "not_configured" => {
             "Hàm đổi mã chưa thiết lập TikTok. Chạy lại trien-khai.sh và nhập Client secret.".to_string()
         }
@@ -173,6 +207,8 @@ fn tokens_from(v: &serde_json::Value, now: i64) -> Result<Tokens, PublishError> 
         refresh_token: s("refresh_token"),
         expires_at: now + v["expires_in"].as_i64().unwrap_or(0),
         refresh_expires_at: now + v["refresh_expires_in"].as_i64().unwrap_or(0),
+        scope: s("scope"),
+        sandbox: false,
     };
     if t.access_token.is_empty() || t.open_id.is_empty() {
         return Err(PublishError::rejected(
@@ -195,15 +231,18 @@ pub fn exchange(
     verifier: &str,
     redirect: &str,
     now: i64,
+    sandbox: bool,
 ) -> Result<Tokens, PublishError> {
     let v = read(
         a.post(&cloud(exchange_base, "/tiktok-token"))
             .send_json(serde_json::json!({
-                "code": code, "code_verifier": verifier, "redirect_uri": redirect
+                "code": code, "code_verifier": verifier, "redirect_uri": redirect, "sandbox": sandbox
             }))
             .map_err(net)?,
     )?;
-    tokens_from(&v, now)
+    let mut t = tokens_from(&v, now)?;
+    t.sandbox = sandbox;
+    Ok(t)
 }
 
 /// Làm mới token (24 giờ); refresh token sống 365 ngày, TikTok có thể trả refresh token mới.
@@ -215,10 +254,16 @@ pub fn refresh(
 ) -> Result<Tokens, PublishError> {
     let v = read(
         a.post(&cloud(exchange_base, "/tiktok-refresh"))
-            .send_json(serde_json::json!({ "refresh_token": t.refresh_token }))
+            .send_json(
+                serde_json::json!({ "refresh_token": t.refresh_token, "sandbox": t.sandbox }),
+            )
             .map_err(net)?,
     )?;
     let mut n = tokens_from(&v, now)?;
+    n.sandbox = t.sandbox;
+    if n.scope.is_empty() {
+        n.scope = t.scope.clone();
+    }
     if n.refresh_token.is_empty() {
         n.refresh_token = t.refresh_token.clone();
         n.refresh_expires_at = t.refresh_expires_at;
@@ -372,6 +417,124 @@ fn parse_http(raw: &[u8]) -> Option<(u16, String)> {
     Some((status, body))
 }
 
+/// Cách TikTok nhận video: vào hộp thư (nháp), hoặc đăng thẳng lên kênh kèm caption (Direct Post).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostInfo {
+    pub title: String,
+    /// Một trong `privacy_level_options` của `creator_info`; người dùng tự chọn, không có mặc định.
+    pub privacy_level: String,
+    pub allow_comment: bool,
+    pub allow_duet: bool,
+    pub allow_stitch: bool,
+    /// Nội dung quảng bá thương hiệu của chính mình.
+    pub brand_organic: bool,
+    /// Nội dung hợp tác trả phí (không được để chế độ "chỉ mình tôi").
+    pub brand_content: bool,
+}
+
+impl PostInfo {
+    pub fn validate(&self, creator: &CreatorInfo) -> Result<(), PublishError> {
+        let bad = |m: &str| Err(PublishError::rejected("post_info", m));
+        if self.title.encode_utf16().count() > MAX_TITLE_UTF16 {
+            return bad("Caption dài quá 2.200 ký tự.");
+        }
+        if !creator.privacy_level_options.contains(&self.privacy_level) {
+            return bad("Chưa chọn chế độ xem, hoặc chế độ này tài khoản không dùng được.");
+        }
+        if self.brand_content && self.privacy_level == "SELF_ONLY" {
+            return bad("Nội dung hợp tác trả phí không được để chế độ Chỉ mình tôi.");
+        }
+        if (self.allow_comment && creator.comment_disabled)
+            || (self.allow_duet && creator.duet_disabled)
+            || (self.allow_stitch && creator.stitch_disabled)
+        {
+            return bad("Tài khoản đang tắt bình luận, duet hoặc stitch trong TikTok.");
+        }
+        Ok(())
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "title": self.title,
+            "privacy_level": self.privacy_level,
+            "disable_comment": !self.allow_comment,
+            "disable_duet": !self.allow_duet,
+            "disable_stitch": !self.allow_stitch,
+            "brand_content_toggle": self.brand_content,
+            "brand_organic_toggle": self.brand_organic,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Inbox,
+    Direct(PostInfo),
+}
+
+impl Target {
+    pub fn init_url(&self) -> String {
+        match self {
+            Target::Inbox => format!("{API}/v2/post/publish/inbox/video/init/"),
+            Target::Direct(_) => format!("{API}/v2/post/publish/video/init/"),
+        }
+    }
+
+    pub fn body(&self, source_info: serde_json::Value) -> serde_json::Value {
+        match self {
+            Target::Inbox => serde_json::json!({ "source_info": source_info }),
+            Target::Direct(p) => {
+                serde_json::json!({ "post_info": p.json(), "source_info": source_info })
+            }
+        }
+    }
+}
+
+/// Thông tin kênh TikTok cho hộp đăng thẳng (phải hỏi lại mỗi lần mở hộp đăng, theo luật của TikTok).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CreatorInfo {
+    pub nickname: String,
+    pub username: String,
+    pub privacy_level_options: Vec<String>,
+    pub comment_disabled: bool,
+    pub duet_disabled: bool,
+    pub stitch_disabled: bool,
+    pub max_video_post_duration_sec: i64,
+}
+
+pub fn parse_creator_info(v: &serde_json::Value) -> CreatorInfo {
+    let d = &v["data"];
+    CreatorInfo {
+        nickname: d["creator_nickname"].as_str().unwrap_or("").to_string(),
+        username: d["creator_username"].as_str().unwrap_or("").to_string(),
+        privacy_level_options: d["privacy_level_options"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        comment_disabled: d["comment_disabled"].as_bool().unwrap_or(false),
+        duet_disabled: d["duet_disabled"].as_bool().unwrap_or(false),
+        stitch_disabled: d["stitch_disabled"].as_bool().unwrap_or(false),
+        max_video_post_duration_sec: d["max_video_post_duration_sec"].as_i64().unwrap_or(0),
+    }
+}
+
+/// Hỏi TikTok kênh nào sẽ nhận bài và được chọn những chế độ nào (quyền video.publish).
+pub fn creator_info(token: &str) -> Result<CreatorInfo, PublishError> {
+    let v = read(
+        agent(None)
+            .post(&format!("{API}/v2/post/publish/creator_info/query/"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json; charset=UTF-8")
+            .send_json(serde_json::json!({}))
+            .map_err(net)?,
+    )?;
+    Ok(parse_creator_info(&v))
+}
+
 /// Số lần thử mỗi phần khi tải video lên TikTok.
 const UPLOAD_TRIES: u32 = 5;
 
@@ -386,13 +549,35 @@ pub fn send_to_inbox(
     cloud: Option<&str>,
     progress: &mut dyn FnMut(String),
 ) -> Result<String, PublishError> {
+    send(
+        token,
+        &Target::Inbox,
+        path,
+        size,
+        content_type,
+        cloud,
+        progress,
+    )
+}
+
+/// Như `send_to_inbox`, với đích là hộp thư hoặc đăng thẳng. Lỗi ở bước xin chỗ (init) thì TikTok chưa tạo bài;
+/// sau init chỉ còn tải file, TikTok chỉ tạo bài khi nhận đủ file.
+pub fn send(
+    token: &str,
+    target: &Target,
+    path: &str,
+    size: u64,
+    content_type: &str,
+    cloud: Option<&str>,
+    progress: &mut dyn FnMut(String),
+) -> Result<String, PublishError> {
     if let Some(base) = cloud {
-        if let Some(pid) = send_via_cloud(token, base, path, size, progress)? {
+        if let Some(pid) = send_via_cloud(token, target, base, path, size, progress)? {
             return Ok(pid);
         }
         progress("Kho cloud chưa sẵn sàng cho TikTok, gửi thẳng (chậm hơn)…".into());
     }
-    send_file_upload(token, path, size, content_type, progress)
+    send_file_upload(token, target, path, size, content_type, progress)
 }
 
 /// Đếm byte đã gửi để hiện tiến độ tải lên kho cloud (mỗi 2 giây một lần).
@@ -426,6 +611,7 @@ impl<R: Read> Read for Counting<'_, R> {
 /// thẳng. Bản tạm trên kho được xóa khi TikTok đã kéo xong; lỡ còn thì kho tự xóa sau 1 ngày.
 fn send_via_cloud(
     token: &str,
+    target: &Target,
     base: &str,
     path: &str,
     size: u64,
@@ -499,12 +685,12 @@ fn send_via_cloud(
     }
     progress("Đã tải lên kho cloud. Đang nhờ TikTok kéo video về…".into());
     let mut resp = a
-        .post(&format!("{API}/v2/post/publish/inbox/video/init/"))
+        .post(&target.init_url())
         .header("Authorization", &format!("Bearer {token}"))
         .header("Content-Type", "application/json; charset=UTF-8")
-        .send_json(serde_json::json!({
-            "source_info": { "source": "PULL_FROM_URL", "video_url": video_url }
-        }))
+        .send_json(target.body(serde_json::json!({
+            "source": "PULL_FROM_URL", "video_url": video_url
+        })))
         .map_err(|e| {
             drop_copy();
             net(e)
@@ -554,6 +740,7 @@ fn send_via_cloud(
 /// Gửi thẳng từng phần lên TikTok (FILE_UPLOAD).
 fn send_file_upload(
     token: &str,
+    target: &Target,
     path: &str,
     size: u64,
     content_type: &str,
@@ -563,17 +750,15 @@ fn send_file_upload(
     progress(format!("Đang xin TikTok chỗ tải lên ({count} phần)…"));
     let a = agent(None);
     let v = read(
-        a.post(&format!("{API}/v2/post/publish/inbox/video/init/"))
+        a.post(&target.init_url())
             .header("Authorization", &format!("Bearer {token}"))
             .header("Content-Type", "application/json; charset=UTF-8")
-            .send_json(serde_json::json!({
-                "source_info": {
-                    "source": "FILE_UPLOAD",
-                    "video_size": size,
-                    "chunk_size": chunk,
-                    "total_chunk_count": count
-                }
-            }))
+            .send_json(target.body(serde_json::json!({
+                "source": "FILE_UPLOAD",
+                "video_size": size,
+                "chunk_size": chunk,
+                "total_chunk_count": count
+            })))
             .map_err(net)?,
     )?;
     let publish_id = v["data"]["publish_id"].as_str().unwrap_or("").to_string();
@@ -694,7 +879,7 @@ pub enum SendStatus {
     Processing,
     /// Đã vào hộp thư, chờ người dùng mở TikTok.
     InInbox,
-    /// Người dùng đã đăng từ hộp thư.
+    /// Đã đăng (người dùng đăng từ hộp thư, hoặc đăng thẳng đã xong).
     Posted,
     Failed(String),
 }
@@ -748,12 +933,127 @@ mod tests {
 
     #[test]
     fn auth_url_has_desktop_params() {
-        let u = auth_url("sbkey", &redirect_uri(51234), "abc", "st");
+        let u = auth_url("sbkey", &redirect_uri(51234), "abc", "st", false);
         assert!(u.starts_with(AUTH_URL));
         assert!(u.contains("client_key=sbkey"));
-        assert!(u.contains("scope=user.info.basic%2Cvideo.upload"));
+        assert!(u.contains("scope=user.info.basic%2Cvideo.upload&"));
+        let d = auth_url("sbkey", &redirect_uri(51234), "abc", "st", true);
+        assert!(d.contains("scope=user.info.basic%2Cvideo.upload%2Cvideo.publish&"));
         assert!(u.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A51234%2Fcallback%2F"));
         assert!(u.contains("code_challenge=abc&code_challenge_method=S256"));
+    }
+
+    fn creator() -> CreatorInfo {
+        parse_creator_info(&serde_json::json!({ "data": {
+            "creator_nickname": "Linh", "creator_username": "linh",
+            "privacy_level_options": ["SELF_ONLY"],
+            "comment_disabled": false, "duet_disabled": true, "stitch_disabled": false,
+            "max_video_post_duration_sec": 600
+        }, "error": { "code": "ok" } }))
+    }
+
+    fn info() -> PostInfo {
+        PostInfo {
+            title: "Món mới #food".into(),
+            privacy_level: "SELF_ONLY".into(),
+            allow_comment: true,
+            allow_duet: false,
+            allow_stitch: false,
+            brand_organic: false,
+            brand_content: false,
+        }
+    }
+
+    #[test]
+    fn creator_info_parses() {
+        let c = creator();
+        assert_eq!(c.nickname, "Linh");
+        assert_eq!(c.privacy_level_options, vec!["SELF_ONLY".to_string()]);
+        assert!(c.duet_disabled && !c.comment_disabled);
+        assert_eq!(c.max_video_post_duration_sec, 600);
+    }
+
+    #[test]
+    fn post_info_follows_sharing_guidelines() {
+        let c = creator();
+        assert!(info().validate(&c).is_ok());
+        // Không chọn chế độ xem (không có mặc định) hoặc chọn chế độ tài khoản không có.
+        assert!(PostInfo {
+            privacy_level: String::new(),
+            ..info()
+        }
+        .validate(&c)
+        .is_err());
+        assert!(PostInfo {
+            privacy_level: "PUBLIC_TO_EVERYONE".into(),
+            ..info()
+        }
+        .validate(&c)
+        .is_err());
+        // Duet đang bị tắt trong TikTok thì không bật được.
+        assert!(PostInfo {
+            allow_duet: true,
+            ..info()
+        }
+        .validate(&c)
+        .is_err());
+        // Hợp tác trả phí không để "chỉ mình tôi".
+        assert!(PostInfo {
+            brand_content: true,
+            ..info()
+        }
+        .validate(&c)
+        .is_err());
+        let long = "a".repeat(MAX_TITLE_UTF16 + 1);
+        assert!(PostInfo {
+            title: long,
+            ..info()
+        }
+        .validate(&c)
+        .is_err());
+    }
+
+    #[test]
+    fn targets_pick_endpoint_and_body() {
+        let src = serde_json::json!({ "source": "PULL_FROM_URL", "video_url": "https://x/v.mp4" });
+        assert!(Target::Inbox
+            .init_url()
+            .ends_with("/v2/post/publish/inbox/video/init/"));
+        assert_eq!(
+            Target::Inbox.body(src.clone()),
+            serde_json::json!({ "source_info": src })
+        );
+        let d = Target::Direct(info());
+        assert!(d.init_url().ends_with("/v2/post/publish/video/init/"));
+        let b = d.body(src.clone());
+        assert_eq!(b["source_info"], src);
+        assert_eq!(b["post_info"]["title"], "Món mới #food");
+        assert_eq!(b["post_info"]["privacy_level"], "SELF_ONLY");
+        assert_eq!(b["post_info"]["disable_comment"], false);
+        assert_eq!(b["post_info"]["disable_duet"], true);
+        assert_eq!(b["post_info"]["brand_content_toggle"], false);
+    }
+
+    #[test]
+    fn scope_decides_direct_post() {
+        let v = serde_json::json!({ "open_id": "o", "access_token": "a", "refresh_token": "r",
+            "expires_in": 86400, "refresh_expires_in": 100, "scope": "user.info.basic,video.publish,video.upload" });
+        assert!(tokens_from(&v, 0).unwrap().can_direct_post());
+        let old: Tokens = serde_json::from_str(
+            r#"{"open_id":"o","access_token":"a","refresh_token":"r","expires_at":1,"refresh_expires_at":2}"#,
+        )
+        .unwrap();
+        assert!(!old.can_direct_post());
+        assert!(!old.sandbox, "token cũ là app Production");
+    }
+
+    #[test]
+    fn unaudited_error_explains_private_account() {
+        let e = classify(
+            403,
+            r#"{"error":{"code":"unaudited_client_can_only_post_to_private_accounts","message":"x"}}"#,
+        );
+        assert!(e.message.contains("Tài khoản riêng tư"));
     }
 
     #[test]
@@ -811,7 +1111,9 @@ mod tests {
             );
         });
         let mut seen = Vec::new();
-        let r = send_via_cloud("tok", &base, "/khong-co", 10, &mut |t| seen.push(t));
+        let r = send_via_cloud("tok", &Target::Inbox, &base, "/khong-co", 10, &mut |t| {
+            seen.push(t)
+        });
         srv.join().unwrap();
         assert!(matches!(r, Ok(None)));
         assert!(seen[0].contains("kho cloud"));
@@ -846,6 +1148,8 @@ mod tests {
             refresh_token: "rft.secret".into(),
             expires_at: 0,
             refresh_expires_at: 0,
+            scope: String::new(),
+            sandbox: false,
         };
         assert!(!format!("{t:?}").contains("secret"));
         assert!(t.needs_refresh(0));

@@ -7,6 +7,7 @@
  *  POST /tiktok-token   TikTok Login Kit (Desktop) trả mã về máy người dùng; phần mềm gửi {code, code_verifier,
  *                        redirect_uri} lên đây để đổi token (Client secret chỉ ở đây). Trả JSON token.
  *  POST /tiktok-refresh  Làm mới token TikTok (24 giờ). Thân {refresh_token}.
+ *                        Hai đường TikTok nhận thêm `sandbox: true` để dùng app Sandbox (chỉ để quay video nộp duyệt).
  *  POST /threads-upload  Cấp địa chỉ ký tạm để tải video lên kho cloud, vì Threads và Instagram Login chỉ nhận
  *                        video có địa chỉ công khai. Thân {size, platform: "threads" | "instagram" | "instagram_fb" | "tiktok"}.
  *                        TikTok: file nằm ở kho riêng `<project>-tiktok` (đã xác minh với TikTok), video_url là địa chỉ
@@ -50,12 +51,15 @@ const THREADS_APP_SECRET = defineSecret("THREADS_APP_SECRET");
 const INSTAGRAM_APP_SECRET = defineSecret("INSTAGRAM_APP_SECRET");
 const TIKTOK_CLIENT_KEY = defineString("TIKTOK_CLIENT_KEY", { default: "" });
 const TIKTOK_CLIENT_SECRET = defineSecret("TIKTOK_CLIENT_SECRET");
+/** App Sandbox của TikTok, dùng khi quay video nộp duyệt quyền mới. Bỏ trống thì `sandbox: true` báo chưa thiết lập. */
+const TIKTOK_SANDBOX_CLIENT_KEY = defineString("TIKTOK_SANDBOX_CLIENT_KEY", { default: "" });
+const TIKTOK_SANDBOX_CLIENT_SECRET = defineSecret("TIKTOK_SANDBOX_CLIENT_SECRET");
 const TIKTOK_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/";
 
 /** Gọi máy chủ token của TikTok với Client key/secret của hàm. Lỗi: ném Error có `code` (not_configured, invalid_grant...). */
-async function tiktokToken(params: Record<string, string>): Promise<Record<string, unknown>> {
-  const key = TIKTOK_CLIENT_KEY.value().trim();
-  const secret = TIKTOK_CLIENT_SECRET.value().trim();
+async function tiktokToken(params: Record<string, string>, sandbox: boolean): Promise<Record<string, unknown>> {
+  const key = (sandbox ? TIKTOK_SANDBOX_CLIENT_KEY : TIKTOK_CLIENT_KEY).value().trim();
+  const secret = (sandbox ? TIKTOK_SANDBOX_CLIENT_SECRET : TIKTOK_CLIENT_SECRET).value().trim();
   if (!key || !secret || secret === "-") {
     throw Object.assign(new Error("Hàm chưa thiết lập TikTok. Chạy lại trien-khai.sh."), { code: "not_configured" });
   }
@@ -140,7 +144,7 @@ async function threadsExchange(code: string, redirectUri: string): Promise<Deliv
 }
 
 export const doima = onRequest(
-  { region: "asia-southeast1", secrets: [META_APP_SECRET, THREADS_APP_SECRET, INSTAGRAM_APP_SECRET, TIKTOK_CLIENT_SECRET], maxInstances: 3, timeoutSeconds: 60, cors: false },
+  { region: "asia-southeast1", secrets: [META_APP_SECRET, THREADS_APP_SECRET, INSTAGRAM_APP_SECRET, TIKTOK_CLIENT_SECRET, TIKTOK_SANDBOX_CLIENT_SECRET], maxInstances: 3, timeoutSeconds: 60, cors: false },
   async (req, res) => {
     res.set("Cache-Control", "no-store");
     res.set("Referrer-Policy", "no-referrer");
@@ -187,7 +191,8 @@ export const doima = onRequest(
         return;
       }
       try {
-        res.json(await tiktokToken(params));
+        const sandbox = (req.body as { sandbox?: unknown } | undefined)?.sandbox === true;
+        res.json(await tiktokToken(params, sandbox));
       } catch (e) {
         const code = (e as { code?: unknown }).code;
         res.status(400).json({ error: typeof code === "string" ? code : "tiktok", error_description: errorText(e) });

@@ -31,10 +31,12 @@ ask() {
 ask INSTAGRAM_APP_ID "Instagram app ID, mục Instagram > API setup with Instagram login"
 ask THREADS_APP_ID "Threads App ID trong mục Threads của Meta App"
 ask META_APP_ID "App ID chính của Meta App, dùng cho Facebook và Instagram Unified login"
-ask TIKTOK_CLIENT_KEY "Client key của app TikTok, tab Sandbox khi đang thử, Production khi đã duyệt"
+ask TIKTOK_CLIENT_KEY "Client key của app TikTok, tab Production"
+ask TIKTOK_SANDBOX_CLIENT_KEY "Client key tab Sandbox của app TikTok (để quay video nộp duyệt; không dùng thì gõ -)"
+[ "$TIKTOK_SANDBOX_CLIENT_KEY" = "-" ] && TIKTOK_SANDBOX_CLIENT_KEY=""
 EXCHANGE_URL="https://${REGION}-${PROJECT}.cloudfunctions.net/doima"
-printf 'META_APP_ID=%s\nINSTAGRAM_APP_ID=%s\nTHREADS_APP_ID=%s\nTIKTOK_CLIENT_KEY=%s\nEXCHANGE_URL=%s\n' \
-  "$META_APP_ID" "$INSTAGRAM_APP_ID" "$THREADS_APP_ID" "$TIKTOK_CLIENT_KEY" "$EXCHANGE_URL" > functions/.env
+printf 'META_APP_ID=%s\nINSTAGRAM_APP_ID=%s\nTHREADS_APP_ID=%s\nTIKTOK_CLIENT_KEY=%s\nTIKTOK_SANDBOX_CLIENT_KEY=%s\nEXCHANGE_URL=%s\n' \
+  "$META_APP_ID" "$INSTAGRAM_APP_ID" "$THREADS_APP_ID" "$TIKTOK_CLIENT_KEY" "$TIKTOK_SANDBOX_CLIENT_KEY" "$EXCHANGE_URL" > functions/.env
 
 echo "== 3. Khóa bí mật (dán khi được hỏi, màn hình không hiện ký tự)"
 # Nền tảng bỏ trống: đặt khóa là "-" (hàm hiểu là chưa thiết lập), để triển khai không đòi khóa.
@@ -66,6 +68,7 @@ secret INSTAGRAM_APP_SECRET "$INSTAGRAM_APP_ID"
 secret THREADS_APP_SECRET "$THREADS_APP_ID"
 secret META_APP_SECRET "$META_APP_ID"
 secret TIKTOK_CLIENT_SECRET "$TIKTOK_CLIENT_KEY"
+secret TIKTOK_SANDBOX_CLIENT_SECRET "$TIKTOK_SANDBOX_CLIENT_KEY"
 
 echo "== 4. Kho tạm cho video Threads và Instagram: tự xóa sau 1 ngày"
 BUCKET=$(gcloud storage buckets list --format='value(name)' | grep -E 'firebasestorage\.app$|appspot\.com$' | head -n1 || true)

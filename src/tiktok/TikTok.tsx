@@ -14,6 +14,7 @@ import {
   type TikTokInfo,
   type TikTokSend,
 } from "../lib/api";
+import { DirectPostPanel } from "./DirectPost";
 
 /** 0.0.44 TikTok gửi vào hộp thư. Thông tin tải một lần cho cả màn, các thẻ bài dùng chung. */
 type Ctx = { info: TikTokInfo | null; reload: () => Promise<void> };
@@ -49,13 +50,22 @@ const LABEL: Record<TikTokSend["status"], [string, string]> = {
 };
 
 /** Nút "Gửi vào TikTok" của một bài, kèm trạng thái lần gửi gần nhất và nút chép caption. Ẩn khi chưa kết nối TikTok. */
-export function TikTokSendButton({ postId }: { postId: string }) {
+export function TikTokSendButton({
+  postId,
+  caption: postCaption = "",
+  fileName,
+}: {
+  postId: string;
+  caption?: string;
+  fileName?: string;
+}) {
   const { info, reload } = useContext(TikTokCtx);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [caption, setCaption] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [direct, setDirect] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const last = info?.sends.find((s) => s.post_id === postId) ?? null;
   // Đang gửi: do bấm ở màn này, hoặc lần gửi trước vẫn chạy ngầm khi người dùng sang màn khác rồi quay lại.
@@ -72,8 +82,15 @@ export function TikTokSendButton({ postId }: { postId: string }) {
   }, [uploading, reload]);
   if (!info?.account) return null;
   const since =
-    startedAt ?? (last?.status === "uploading" ? Date.parse(last.updated_at) : null);
-  const canSend = !busy && (!last || last.status === "failed");
+    startedAt ??
+    (last?.status === "uploading" ? Date.parse(last.updated_at) : null);
+  const canSend = !busy && !direct && (!last || last.status === "failed");
+  const badge =
+    last?.mode === "direct" && last.status === "sent"
+      ? (["bg-info-soft text-ink", "Đã đăng thẳng, TikTok đang xử lý"] as const)
+      : last
+        ? LABEL[last.status]
+        : null;
 
   async function send() {
     setBusy(true);
@@ -117,17 +134,32 @@ export function TikTokSendButton({ postId }: { postId: string }) {
               : "Gửi vào TikTok"}
           </button>
         )}
+        {canSend && info.can_direct && (
+          <button
+            className="min-h-11 rounded-lg border border-line px-3 font-semibold"
+            onClick={() => {
+              setMsg(null);
+              setDirect(true);
+            }}
+          >
+            Đăng thẳng lên TikTok
+          </button>
+        )}
         {uploading && (
           <span role="status">
-            Đang gửi video vào TikTok… {since && !Number.isNaN(since) ? `${Math.max(0, Math.floor((now - since) / 1000))} giây. ` : ""}Video lớn có thể mất vài phút; quá lâu phần mềm tự báo lỗi.
+            Đang gửi video vào TikTok…{" "}
+            {since && !Number.isNaN(since)
+              ? `${Math.max(0, Math.floor((now - since) / 1000))} giây. `
+              : ""}
+            Video lớn có thể mất vài phút; quá lâu phần mềm tự báo lỗi.
           </span>
         )}
-        {!uploading && last && (
+        {!uploading && last && badge && (
           <span
-            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${LABEL[last.status][0]}`}
+            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge[0]}`}
             title={shortTime(last.updated_at)}
           >
-            {LABEL[last.status][1]}
+            {badge[1]}
           </span>
         )}
         {caption && (
@@ -144,6 +176,22 @@ export function TikTokSendButton({ postId }: { postId: string }) {
       )}
       {!busy && last?.status === "failed" && last.error && !msg && (
         <p className="text-bad">{last.error}</p>
+      )}
+      {direct && (
+        <DirectPostPanel
+          postId={postId}
+          caption={postCaption}
+          fileName={fileName}
+          onCancel={() => setDirect(false)}
+          onDone={() => {
+            setDirect(false);
+            setMsg({
+              ok: true,
+              text: "Đã gửi lên TikTok. TikTok cần vài phút xử lý trước khi video hiện trên kênh.",
+            });
+            void reload();
+          }}
+        />
       )}
       {msg && (
         <p
@@ -164,6 +212,8 @@ export function TikTokAccountCard() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [wantDirect, setWantDirect] = useState(false);
+  const [sandbox, setSandbox] = useState(false);
   const reload = useCallback(
     () =>
       api.tiktokGet().then(
@@ -183,7 +233,7 @@ export function TikTokAccountCard() {
     setBusy(true);
     setMsg(null);
     try {
-      const a = await api.tiktokConnect();
+      const a = await api.tiktokConnect(wantDirect, sandbox);
       setMsg({ ok: true, text: `Đã kết nối TikTok ${a.name}.` });
       await reload();
     } catch (e) {
@@ -262,6 +312,8 @@ export function TikTokAccountCard() {
           </p>
           <p className="text-xs text-mute">
             Kết nối lúc {shortTime(acc.connected_at)}
+            {info.can_direct ? " · Có quyền đăng thẳng" : ""}
+            {info.sandbox ? " · App thử (Sandbox)" : ""}
           </p>
           {confirm ? (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -300,6 +352,32 @@ export function TikTokAccountCard() {
             Gửi video: mở Hàng đợi hoặc Lịch sử, bấm "Gửi vào TikTok" trên bài.
           </p>
         </>
+      )}
+      {info && !confirm && (
+        <label className="mt-3 flex min-h-9 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={wantDirect}
+            onChange={(e) => setWantDirect(e.target.checked)}
+          />
+          Xin thêm quyền đăng thẳng (chỉ bật khi app đã được TikTok duyệt Direct
+          Post)
+        </label>
+      )}
+      {info && !confirm && (
+        <label className="flex min-h-9 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={sandbox}
+            onChange={(e) => setSandbox(e.target.checked)}
+          />
+          Dùng app thử (Sandbox), chỉ để quay video nộp TikTok duyệt
+        </label>
+      )}
+      {info && acc && wantDirect && !info.can_direct && (
+        <p className="mt-1 text-xs text-mute">
+          Bấm "Đổi tài khoản" để kết nối lại với quyền đăng thẳng.
+        </p>
       )}
       {info && !acc && (
         <button

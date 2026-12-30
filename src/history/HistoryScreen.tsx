@@ -370,7 +370,7 @@ function PostDetail({ postId, onClose }: { postId: string; onClose: () => void }
               ))}
             </ul>
           </div>
-          <TikTokSendButton postId={postId} />
+          <TikTokSendButton postId={postId} caption={load.view.draft.caption} fileName={load.view.draft.video_file_name} />
         </div>
       )}
     </div>

@@ -4,7 +4,9 @@
 use std::sync::{Arc, Mutex};
 
 use ai_ops_core::db::Connection;
-use ai_ops_core::platforms::tiktok::{self as api, SendStatus, Tokens};
+use ai_ops_core::platforms::tiktok::{
+    self as api, CreatorInfo, PostInfo, SendStatus, Target, Tokens,
+};
 use ai_ops_core::platforms::youtube::agent;
 use ai_ops_core::platforms::SecretStore;
 use ai_ops_core::tiktok::{self, Account, SendView};
@@ -20,6 +22,8 @@ use crate::AppState;
 /// Client key Production (TikTok duyệt 30/12/2026). Không bí mật. Muốn dựng bản thử Sandbox thì đặt
 /// CP_TIKTOK_CLIENT_KEY lúc build; hàm đổi mã trên cloud phải dùng cùng key và secret.
 const PRODUCTION_CLIENT_KEY: &str = "aw9yffzavzkhc3m5";
+/// Client key Sandbox: chỉ dùng khi người dùng chọn "app thử" để quay video nộp TikTok duyệt quyền mới.
+const SANDBOX_CLIENT_KEY: &str = "sbawtodv9h17lin6kp";
 
 fn client_key() -> &'static str {
     option_env!("CP_TIKTOK_CLIENT_KEY")
@@ -47,27 +51,55 @@ pub struct TikTokInfo {
     pub account: Option<Account>,
     pub sends: Vec<SendView>,
     pub daily_limit: i64,
+    /// Người dùng đã cho quyền đăng thẳng (video.publish) khi kết nối. Không trả token, chỉ trả có hay không.
+    pub can_direct: bool,
+    /// Đang kết nối qua app Sandbox (để quay video nộp duyệt).
+    pub sandbox: bool,
 }
 
 #[tauri::command]
 pub fn tiktok_get(state: State<'_, AppState>) -> CmdResult<TikTokInfo> {
     require_unlocked(&state)?;
     let conn = lock(&state)?;
+    let account = tiktok::account(&conn)?;
+    let tokens = account
+        .as_ref()
+        .and_then(|a| {
+            state
+                .secrets
+                .get(&tiktok::credential_key(&a.open_id))
+                .ok()
+                .flatten()
+        })
+        .and_then(|raw| serde_json::from_str::<Tokens>(&raw).ok());
     Ok(TikTokInfo {
-        account: tiktok::account(&conn)?,
+        account,
         sends: tiktok::latest_sends(&conn)?,
         daily_limit: tiktok::MAX_PENDING_PER_DAY,
+        can_direct: tokens.as_ref().is_some_and(Tokens::can_direct_post),
+        sandbox: tokens.as_ref().is_some_and(|t| t.sandbox),
     })
 }
 
 /// Đăng nhập TikTok trên trình duyệt (PKCE), đổi mã qua cloud, lưu token vào kho bí mật.
-fn connect(db: &Mutex<Connection>, store: &dyn SecretStore) -> Result<Account, String> {
+/// `direct`: xin thêm quyền đăng thẳng (chỉ dùng khi app đã được TikTok duyệt Direct Post).
+fn connect(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+    direct: bool,
+    sandbox: bool,
+) -> Result<Account, String> {
     let base = exchange_base()?;
     let (listener, port) = bind()?;
     let redirect = api::redirect_uri(port);
     let (verifier, challenge) = api::pkce();
     let state = api::new_state();
-    let url = api::auth_url(client_key(), &redirect, &challenge, &state);
+    let key = if sandbox {
+        SANDBOX_CLIENT_KEY
+    } else {
+        client_key()
+    };
+    let url = api::auth_url(key, &redirect, &challenge, &state, direct);
     let code = wait_callback(listener, api::CALLBACK_PATH, &url, |q| {
         if query_param(q, "state").as_deref() != Some(state.as_str()) {
             return (
@@ -87,8 +119,16 @@ fn connect(db: &Mutex<Connection>, store: &dyn SecretStore) -> Result<Account, S
     })?;
     let a = agent(None);
     let now = time::OffsetDateTime::now_utc();
-    let tokens = api::exchange(&a, &base, &code, &verifier, &redirect, now.unix_timestamp())
-        .map_err(|e| e.message)?;
+    let tokens = api::exchange(
+        &a,
+        &base,
+        &code,
+        &verifier,
+        &redirect,
+        now.unix_timestamp(),
+        sandbox,
+    )
+    .map_err(|e| e.message)?;
     let name = api::display_name(&a, &tokens.access_token).unwrap_or_default();
     let json = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
     store
@@ -107,11 +147,17 @@ fn connect(db: &Mutex<Connection>, store: &dyn SecretStore) -> Result<Account, S
 }
 
 #[tauri::command]
-pub async fn tiktok_connect(state: State<'_, AppState>) -> CmdResult<Account> {
+pub async fn tiktok_connect(
+    state: State<'_, AppState>,
+    direct: Option<bool>,
+    sandbox: Option<bool>,
+) -> CmdResult<Account> {
     require_unlocked(&state)?;
     let db = state.db.clone();
     let secrets = state.secrets.clone();
-    tauri::async_runtime::spawn_blocking(move || connect(&db, secrets.as_ref()))
+    let direct = direct.unwrap_or(false);
+    let sandbox = sandbox.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || connect(&db, secrets.as_ref(), direct, sandbox))
         .await
         .map_err(|_| gone())?
         .map_err(CommandError)
@@ -132,6 +178,10 @@ pub fn tiktok_disconnect(state: State<'_, AppState>) -> CmdResult<()> {
 
 /// Token còn hạn (tự làm mới và lưu lại khi gần hết hạn).
 fn fresh_token(store: &dyn SecretStore, open_id: &str) -> Result<String, String> {
+    fresh_tokens(store, open_id).map(|t| t.access_token)
+}
+
+fn fresh_tokens(store: &dyn SecretStore, open_id: &str) -> Result<Tokens, String> {
     let key = tiktok::credential_key(open_id);
     let raw = store
         .get(&key)
@@ -141,7 +191,7 @@ fn fresh_token(store: &dyn SecretStore, open_id: &str) -> Result<String, String>
         serde_json::from_str(&raw).map_err(|_| "Token TikTok hỏng. Kết nối lại.".to_string())?;
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     if !t.needs_refresh(now) {
-        return Ok(t.access_token);
+        return Ok(t);
     }
     if t.refresh_expires_at <= now {
         return Err(
@@ -151,7 +201,7 @@ fn fresh_token(store: &dyn SecretStore, open_id: &str) -> Result<String, String>
     let n = api::refresh(&agent(None), &exchange_base()?, &t, now).map_err(|e| e.message)?;
     let json = serde_json::to_string(&n).map_err(|e| e.to_string())?;
     store.set(&key, &json).map_err(|e| e.to_string())?;
-    Ok(n.access_token)
+    Ok(n)
 }
 
 /// Gửi video của bài vào hộp thư TikTok. Trả caption để giao diện chép sẵn cho người dùng dán trong TikTok.
@@ -203,6 +253,146 @@ pub fn auto_send(db: Arc<Mutex<Connection>>, store: Arc<dyn SecretStore>, post_i
             }
         }
     });
+}
+
+/// Token có quyền đăng thẳng của tài khoản đang kết nối.
+fn direct_token(db: &Mutex<Connection>, store: &dyn SecretStore) -> Result<String, String> {
+    let acc = {
+        let conn = db.lock().map_err(|_| db_err())?;
+        tiktok::account(&conn).map_err(|e| e.to_string())?
+    }
+    .ok_or_else(|| "Chưa kết nối TikTok (vào Tài khoản → Kết nối TikTok).".to_string())?;
+    let t = fresh_tokens(store, &acc.open_id)?;
+    if !t.can_direct_post() {
+        return Err(
+            "Kết nối TikTok hiện tại chưa có quyền đăng thẳng. Vào Tài khoản → TikTok → Kết nối lại (có quyền đăng thẳng)."
+                .into(),
+        );
+    }
+    Ok(t.access_token)
+}
+
+/// Kênh TikTok sẽ nhận bài và các lựa chọn được phép; giao diện hỏi lại mỗi lần mở hộp đăng thẳng.
+#[tauri::command]
+pub async fn tiktok_creator_info(state: State<'_, AppState>) -> CmdResult<CreatorInfo> {
+    require_unlocked(&state)?;
+    let db = state.db.clone();
+    let secrets = state.secrets.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let tok = direct_token(&db, secrets.as_ref())?;
+        api::creator_info(&tok).map_err(|e| e.message)
+    })
+    .await
+    .map_err(|_| gone())?
+    .map_err(CommandError)
+}
+
+/// Đăng thẳng video của bài lên kênh TikTok với caption và lựa chọn người dùng vừa xác nhận trong hộp đăng.
+/// Kiểm lại với thông tin kênh mới nhất trước khi gửi; chống trùng như gửi hộp thư. Không tự gửi lại.
+fn direct_post(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+    post_id: &str,
+    info: PostInfo,
+) -> Result<(), String> {
+    let tok = direct_token(db, store)?;
+    let creator = api::creator_info(&tok).map_err(|e| e.message)?;
+    info.validate(&creator).map_err(|e| e.message)?;
+    let job = {
+        let conn = db.lock().map_err(|_| db_err())?;
+        tiktok::begin_send_mode(
+            &conn,
+            post_id,
+            time::OffsetDateTime::now_utc(),
+            tiktok::Mode::Direct,
+        )
+        .map_err(|e| e.to_string())?
+    };
+    let too_long = match (job.duration_ms, creator.max_video_post_duration_sec) {
+        (Some(ms), max) if max > 0 && ms > max * 1000 => Some(format!(
+            "Video dài hơn {} phút, kênh này chỉ đăng được video tối đa {} giây.",
+            ms / 60_000,
+            max
+        )),
+        _ => None,
+    };
+    let result = match too_long {
+        Some(m) => Err(m),
+        None => {
+            let mut progress = |text: String| {
+                if let Ok(conn) = db.lock() {
+                    let _ = tiktok::set_progress(&conn, &job.send_id, &text);
+                }
+            };
+            let cloud = exchange_base().ok();
+            api::send(
+                &tok,
+                &Target::Direct(info),
+                &job.video_path,
+                job.video_size,
+                "video/mp4",
+                cloud.as_deref(),
+                &mut progress,
+            )
+            .map_err(|e| e.message)
+        }
+    };
+    let conn = db.lock().map_err(|_| db_err())?;
+    let now = time::OffsetDateTime::now_utc();
+    match &result {
+        Ok(pid) => tiktok::finish_send(&conn, &job.send_id, Ok(pid), now),
+        Err(e) => tiktok::finish_send(&conn, &job.send_id, Err(e), now),
+    }
+    .map_err(|e| e.to_string())?;
+    result.map(|_| ())
+}
+
+#[tauri::command]
+pub async fn tiktok_direct_post(
+    state: State<'_, AppState>,
+    post_id: String,
+    info: PostInfo,
+) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    let db = state.db.clone();
+    let secrets = state.secrets.clone();
+    tauri::async_runtime::spawn_blocking(move || direct_post(&db, secrets.as_ref(), &post_id, info))
+        .await
+        .map_err(|_| gone())?
+        .map_err(CommandError)
+}
+
+/// Mở trang chính sách của TikTok nêu trong câu đồng ý của hộp đăng thẳng (địa chỉ cố định).
+#[tauri::command]
+pub fn tiktok_open_policy(which: String) -> CmdResult<()> {
+    let url = match which.as_str() {
+        "music" => "https://www.tiktok.com/legal/page/global/music-usage-confirmation/en",
+        "branded" => "https://www.tiktok.com/legal/page/global/bc-policy/en",
+        _ => return Err(CommandError("Trang không hợp lệ.".into())),
+    };
+    open::that_detached(url)
+        .map_err(|_| CommandError(format!("Không mở được trình duyệt. Mở tay: {url}")))
+}
+
+/// Mở video của bài bằng trình phát mặc định để xem lại trước khi đăng thẳng. Đường dẫn lấy từ DB theo mã bài
+/// (không nhận đường dẫn từ giao diện), nên không cần mở thêm quyền trong capabilities.
+#[tauri::command]
+pub fn tiktok_open_video(state: State<'_, AppState>, post_id: String) -> CmdResult<()> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    let path = tiktok::post_video_path(&*lock(&state)?, &post_id)?;
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(&path)
+        .spawn()
+        .map_err(|_| CommandError("Không mở được video.".into()))?;
+    Ok(())
 }
 
 #[tauri::command]
