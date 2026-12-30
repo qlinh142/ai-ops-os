@@ -17,14 +17,15 @@ use crate::publishing::{
 };
 use crate::AppState;
 
-/// Client key Sandbox (đang thử). Khi TikTok duyệt, CI gắn key Production qua CP_TIKTOK_CLIENT_KEY.
-const SANDBOX_CLIENT_KEY: &str = "sbawtodv9h17lin6kp";
+/// Client key Production (TikTok duyệt 30/12/2026). Không bí mật. Muốn dựng bản thử Sandbox thì đặt
+/// CP_TIKTOK_CLIENT_KEY lúc build; hàm đổi mã trên cloud phải dùng cùng key và secret.
+const PRODUCTION_CLIENT_KEY: &str = "aw9yffzavzkhc3m5";
 
 fn client_key() -> &'static str {
     option_env!("CP_TIKTOK_CLIENT_KEY")
         .map(str::trim)
         .filter(|k| !k.is_empty())
-        .unwrap_or(SANDBOX_CLIENT_KEY)
+        .unwrap_or(PRODUCTION_CLIENT_KEY)
 }
 
 fn exchange_base() -> Result<String, String> {
@@ -78,7 +79,7 @@ fn connect(db: &Mutex<Connection>, store: &dyn SecretStore) -> Result<Account, S
         match query_param(q, "code") {
             Some(c) if !c.is_empty() => (Ok(c), OK_TITLE, OK_TEXT),
             _ => (
-                Err("TikTok chưa cho phép (bạn đã bấm Hủy, hoặc tài khoản chưa được thêm vào Sandbox).".into()),
+                Err("TikTok chưa cho phép (bạn đã bấm Hủy trên trang TikTok).".into()),
                 FAIL_TITLE,
                 FAIL_TEXT,
             ),
