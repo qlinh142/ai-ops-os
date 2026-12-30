@@ -99,6 +99,9 @@ pub struct Tokens {
     /// Các quyền người dùng đã cho, ngăn bởi dấu phẩy (token cũ trước 0.0.55 không có).
     #[serde(default)]
     pub scope: String,
+    /// Token của app Sandbox (chỉ để quay video nộp duyệt); làm mới phải dùng cùng app.
+    #[serde(default)]
+    pub sandbox: bool,
 }
 
 impl std::fmt::Debug for Tokens {
@@ -205,6 +208,7 @@ fn tokens_from(v: &serde_json::Value, now: i64) -> Result<Tokens, PublishError> 
         expires_at: now + v["expires_in"].as_i64().unwrap_or(0),
         refresh_expires_at: now + v["refresh_expires_in"].as_i64().unwrap_or(0),
         scope: s("scope"),
+        sandbox: false,
     };
     if t.access_token.is_empty() || t.open_id.is_empty() {
         return Err(PublishError::rejected(
@@ -227,15 +231,18 @@ pub fn exchange(
     verifier: &str,
     redirect: &str,
     now: i64,
+    sandbox: bool,
 ) -> Result<Tokens, PublishError> {
     let v = read(
         a.post(&cloud(exchange_base, "/tiktok-token"))
             .send_json(serde_json::json!({
-                "code": code, "code_verifier": verifier, "redirect_uri": redirect
+                "code": code, "code_verifier": verifier, "redirect_uri": redirect, "sandbox": sandbox
             }))
             .map_err(net)?,
     )?;
-    tokens_from(&v, now)
+    let mut t = tokens_from(&v, now)?;
+    t.sandbox = sandbox;
+    Ok(t)
 }
 
 /// Làm mới token (24 giờ); refresh token sống 365 ngày, TikTok có thể trả refresh token mới.
@@ -247,10 +254,13 @@ pub fn refresh(
 ) -> Result<Tokens, PublishError> {
     let v = read(
         a.post(&cloud(exchange_base, "/tiktok-refresh"))
-            .send_json(serde_json::json!({ "refresh_token": t.refresh_token }))
+            .send_json(
+                serde_json::json!({ "refresh_token": t.refresh_token, "sandbox": t.sandbox }),
+            )
             .map_err(net)?,
     )?;
     let mut n = tokens_from(&v, now)?;
+    n.sandbox = t.sandbox;
     if n.scope.is_empty() {
         n.scope = t.scope.clone();
     }
@@ -1034,6 +1044,7 @@ mod tests {
         )
         .unwrap();
         assert!(!old.can_direct_post());
+        assert!(!old.sandbox, "token cũ là app Production");
     }
 
     #[test]
@@ -1138,6 +1149,7 @@ mod tests {
             expires_at: 0,
             refresh_expires_at: 0,
             scope: String::new(),
+            sandbox: false,
         };
         assert!(!format!("{t:?}").contains("secret"));
         assert!(t.needs_refresh(0));

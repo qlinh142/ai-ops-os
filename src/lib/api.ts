@@ -141,7 +141,7 @@ export type Attempt<T> =
 export type TikTokAccount = { open_id: string; name: string; connected_at: string };
 export type TikTokSendStatus = "uploading" | "sent" | "posted" | "failed";
 export type TikTokSend = { id: string; post_id: string; status: TikTokSendStatus; error: string | null; publish_id: string | null; updated_at: string; mode?: "inbox" | "direct" };
-export type TikTokInfo = { account: TikTokAccount | null; sends: TikTokSend[]; daily_limit: number; can_direct?: boolean };
+export type TikTokInfo = { account: TikTokAccount | null; sends: TikTokSend[]; daily_limit: number; can_direct?: boolean; sandbox?: boolean };
 export type TikTokCreatorInfo = { nickname: string; username: string; privacy_level_options: string[]; comment_disabled: boolean; duet_disabled: boolean; stitch_disabled: boolean; max_video_post_duration_sec: number };
 export type TikTokPostInfo = { title: string; privacy_level: string; allow_comment: boolean; allow_duet: boolean; allow_stitch: boolean; brand_organic: boolean; brand_content: boolean };
 
@@ -200,7 +200,7 @@ export const api = {
   connectInstagram: () => invoke<Account>("account_connect_instagram"),
   disconnectAccount: (id: string) => invoke<unknown>("account_disconnect", { id }),
   tiktokGet: () => invoke<TikTokInfo>("tiktok_get"),
-  tiktokConnect: (direct = false) => invoke<TikTokAccount>("tiktok_connect", { direct }),
+  tiktokConnect: (direct = false, sandbox = false) => invoke<TikTokAccount>("tiktok_connect", { direct, sandbox }),
   tiktokOpenVideo: (postId: string) => invoke<null>("tiktok_open_video", { postId }),
   tiktokOpenPolicy: (which: "music" | "branded") => invoke<null>("tiktok_open_policy", { which }),
   tiktokCreatorInfo: () => invoke<TikTokCreatorInfo>("tiktok_creator_info"),

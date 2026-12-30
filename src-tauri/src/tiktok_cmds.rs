@@ -22,6 +22,8 @@ use crate::AppState;
 /// Client key Production (TikTok duyệt 30/12/2026). Không bí mật. Muốn dựng bản thử Sandbox thì đặt
 /// CP_TIKTOK_CLIENT_KEY lúc build; hàm đổi mã trên cloud phải dùng cùng key và secret.
 const PRODUCTION_CLIENT_KEY: &str = "aw9yffzavzkhc3m5";
+/// Client key Sandbox: chỉ dùng khi người dùng chọn "app thử" để quay video nộp TikTok duyệt quyền mới.
+const SANDBOX_CLIENT_KEY: &str = "sbawtodv9h17lin6kp";
 
 fn client_key() -> &'static str {
     option_env!("CP_TIKTOK_CLIENT_KEY")
@@ -51,6 +53,8 @@ pub struct TikTokInfo {
     pub daily_limit: i64,
     /// Người dùng đã cho quyền đăng thẳng (video.publish) khi kết nối. Không trả token, chỉ trả có hay không.
     pub can_direct: bool,
+    /// Đang kết nối qua app Sandbox (để quay video nộp duyệt).
+    pub sandbox: bool,
 }
 
 #[tauri::command]
@@ -58,7 +62,7 @@ pub fn tiktok_get(state: State<'_, AppState>) -> CmdResult<TikTokInfo> {
     require_unlocked(&state)?;
     let conn = lock(&state)?;
     let account = tiktok::account(&conn)?;
-    let can_direct = account
+    let tokens = account
         .as_ref()
         .and_then(|a| {
             state
@@ -67,13 +71,13 @@ pub fn tiktok_get(state: State<'_, AppState>) -> CmdResult<TikTokInfo> {
                 .ok()
                 .flatten()
         })
-        .and_then(|raw| serde_json::from_str::<Tokens>(&raw).ok())
-        .is_some_and(|t| t.can_direct_post());
+        .and_then(|raw| serde_json::from_str::<Tokens>(&raw).ok());
     Ok(TikTokInfo {
         account,
         sends: tiktok::latest_sends(&conn)?,
         daily_limit: tiktok::MAX_PENDING_PER_DAY,
-        can_direct,
+        can_direct: tokens.as_ref().is_some_and(Tokens::can_direct_post),
+        sandbox: tokens.as_ref().is_some_and(|t| t.sandbox),
     })
 }
 
@@ -83,13 +87,19 @@ fn connect(
     db: &Mutex<Connection>,
     store: &dyn SecretStore,
     direct: bool,
+    sandbox: bool,
 ) -> Result<Account, String> {
     let base = exchange_base()?;
     let (listener, port) = bind()?;
     let redirect = api::redirect_uri(port);
     let (verifier, challenge) = api::pkce();
     let state = api::new_state();
-    let url = api::auth_url(client_key(), &redirect, &challenge, &state, direct);
+    let key = if sandbox {
+        SANDBOX_CLIENT_KEY
+    } else {
+        client_key()
+    };
+    let url = api::auth_url(key, &redirect, &challenge, &state, direct);
     let code = wait_callback(listener, api::CALLBACK_PATH, &url, |q| {
         if query_param(q, "state").as_deref() != Some(state.as_str()) {
             return (
@@ -109,8 +119,16 @@ fn connect(
     })?;
     let a = agent(None);
     let now = time::OffsetDateTime::now_utc();
-    let tokens = api::exchange(&a, &base, &code, &verifier, &redirect, now.unix_timestamp())
-        .map_err(|e| e.message)?;
+    let tokens = api::exchange(
+        &a,
+        &base,
+        &code,
+        &verifier,
+        &redirect,
+        now.unix_timestamp(),
+        sandbox,
+    )
+    .map_err(|e| e.message)?;
     let name = api::display_name(&a, &tokens.access_token).unwrap_or_default();
     let json = serde_json::to_string(&tokens).map_err(|e| e.to_string())?;
     store
@@ -132,12 +150,14 @@ fn connect(
 pub async fn tiktok_connect(
     state: State<'_, AppState>,
     direct: Option<bool>,
+    sandbox: Option<bool>,
 ) -> CmdResult<Account> {
     require_unlocked(&state)?;
     let db = state.db.clone();
     let secrets = state.secrets.clone();
     let direct = direct.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || connect(&db, secrets.as_ref(), direct))
+    let sandbox = sandbox.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || connect(&db, secrets.as_ref(), direct, sandbox))
         .await
         .map_err(|_| gone())?
         .map_err(CommandError)

@@ -213,6 +213,7 @@ export function TikTokAccountCard() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [wantDirect, setWantDirect] = useState(false);
+  const [sandbox, setSandbox] = useState(false);
   const reload = useCallback(
     () =>
       api.tiktokGet().then(
@@ -232,7 +233,7 @@ export function TikTokAccountCard() {
     setBusy(true);
     setMsg(null);
     try {
-      const a = await api.tiktokConnect(wantDirect);
+      const a = await api.tiktokConnect(wantDirect, sandbox);
       setMsg({ ok: true, text: `Đã kết nối TikTok ${a.name}.` });
       await reload();
     } catch (e) {
@@ -312,6 +313,7 @@ export function TikTokAccountCard() {
           <p className="text-xs text-mute">
             Kết nối lúc {shortTime(acc.connected_at)}
             {info.can_direct ? " · Có quyền đăng thẳng" : ""}
+            {info.sandbox ? " · App thử (Sandbox)" : ""}
           </p>
           {confirm ? (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -360,6 +362,16 @@ export function TikTokAccountCard() {
           />
           Xin thêm quyền đăng thẳng (chỉ bật khi app đã được TikTok duyệt Direct
           Post)
+        </label>
+      )}
+      {info && !confirm && (
+        <label className="flex min-h-9 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={sandbox}
+            onChange={(e) => setSandbox(e.target.checked)}
+          />
+          Dùng app thử (Sandbox), chỉ để quay video nộp TikTok duyệt
         </label>
       )}
       {info && acc && wantDirect && !info.can_direct && (
