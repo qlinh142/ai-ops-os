@@ -239,7 +239,7 @@ export function PostCard({ targets, act, onEdit }: { targets: QueueItem[]; act: 
           </button>
         </div>
       )}
-      <TikTokSendButton postId={first.post_id} />
+      <TikTokSendButton postId={first.post_id} caption={first.caption} fileName={first.video_file_name} />
       {open.size > 0 && (
         <ul className="mt-2 flex flex-col gap-2">
           {targets

@@ -137,3 +137,30 @@ fn progress_shows_while_uploading_and_is_cleared_when_done() {
     assert_eq!(v[0].status, "sent");
     assert_eq!(v[0].error, None);
 }
+
+#[test]
+fn direct_post_skips_inbox_limit_but_still_blocks_duplicates() {
+    let conn = common::mem();
+    tiktok::set_account(&conn, "open-1", "A", NOW).unwrap();
+    for i in 0..5 {
+        let p = post(&conn, 7_000_000 + i);
+        let j = tiktok::begin_send(&conn, &p, NOW).unwrap();
+        tiktok::finish_send(&conn, &j.send_id, Ok("id"), NOW).unwrap();
+    }
+    // Hộp thư đã đủ 5 video chờ, nhưng đăng thẳng không qua hộp thư nên vẫn được.
+    let p = post(&conn, 8_000_000);
+    let j = tiktok::begin_send_mode(&conn, &p, NOW, tiktok::Mode::Direct).unwrap();
+    assert_eq!(j.caption, "Caption TikTok");
+    tiktok::finish_send(&conn, &j.send_id, Ok("v_pub~1"), NOW).unwrap();
+    let v = tiktok::latest_sends(&conn).unwrap();
+    let mine = v.iter().find(|s| s.post_id == p).unwrap();
+    assert_eq!(mine.mode, "direct");
+    // Đã đăng thẳng thì không gửi lại, kể cả vào hộp thư.
+    assert!(tiktok::begin_send(&conn, &p, NOW + Duration::days(2)).is_err());
+    assert!(tiktok::begin_send_mode(&conn, &p, NOW, tiktok::Mode::Direct).is_err());
+    // Dòng cũ (gửi hộp thư) mang mode inbox.
+    assert!(v
+        .iter()
+        .filter(|s| s.post_id != p)
+        .all(|s| s.mode == "inbox"));
+}

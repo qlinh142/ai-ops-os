@@ -282,7 +282,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.54: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.55: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -426,7 +426,15 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
         return a;
       }
       case "account_disconnect": accounts = accounts.filter((a) => a.id !== args.id); return null;
-      case "tiktok_get": return { account: tiktok, sends: tiktokSends, daily_limit: 5 };
+      case "tiktok_get": return { account: tiktok, sends: tiktokSends, daily_limit: 5, can_direct: tiktok !== null };
+      case "tiktok_creator_info": return { nickname: "Nàng thử & thích", username: "nangthuvathich", privacy_level_options: ["SELF_ONLY"], comment_disabled: false, duet_disabled: false, stitch_disabled: true, max_video_post_duration_sec: 600 };
+      case "tiktok_open_video": return null;
+      case "tiktok_open_policy": return null;
+      case "tiktok_direct_post": {
+        const id = String(args.postId);
+        tiktokSends = [{ id: crypto.randomUUID(), post_id: id, status: "sent", error: null, publish_id: "v_pub~demo", updated_at: new Date().toISOString(), mode: "direct" } as (typeof tiktokSends)[number], ...tiktokSends.filter((x) => x.post_id !== id)];
+        return null;
+      }
       case "tiktok_connect": tiktok = { open_id: "tt1", name: "Nàng thử & thích", connected_at: new Date().toISOString() }; return tiktok;
       case "tiktok_disconnect": tiktok = null; return null;
       case "tiktok_refresh_status": return null;

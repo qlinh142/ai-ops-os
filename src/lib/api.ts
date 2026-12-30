@@ -140,8 +140,10 @@ export type Attempt<T> =
 /** TikTok (gửi vào hộp thư). Không có token: token chỉ ở Windows Credential Manager. */
 export type TikTokAccount = { open_id: string; name: string; connected_at: string };
 export type TikTokSendStatus = "uploading" | "sent" | "posted" | "failed";
-export type TikTokSend = { id: string; post_id: string; status: TikTokSendStatus; error: string | null; publish_id: string | null; updated_at: string };
-export type TikTokInfo = { account: TikTokAccount | null; sends: TikTokSend[]; daily_limit: number };
+export type TikTokSend = { id: string; post_id: string; status: TikTokSendStatus; error: string | null; publish_id: string | null; updated_at: string; mode?: "inbox" | "direct" };
+export type TikTokInfo = { account: TikTokAccount | null; sends: TikTokSend[]; daily_limit: number; can_direct?: boolean };
+export type TikTokCreatorInfo = { nickname: string; username: string; privacy_level_options: string[]; comment_disabled: boolean; duet_disabled: boolean; stitch_disabled: boolean; max_video_post_duration_sec: number };
+export type TikTokPostInfo = { title: string; privacy_level: string; allow_comment: boolean; allow_duet: boolean; allow_stitch: boolean; brand_organic: boolean; brand_content: boolean };
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -198,7 +200,11 @@ export const api = {
   connectInstagram: () => invoke<Account>("account_connect_instagram"),
   disconnectAccount: (id: string) => invoke<unknown>("account_disconnect", { id }),
   tiktokGet: () => invoke<TikTokInfo>("tiktok_get"),
-  tiktokConnect: () => invoke<TikTokAccount>("tiktok_connect"),
+  tiktokConnect: (direct = false) => invoke<TikTokAccount>("tiktok_connect", { direct }),
+  tiktokOpenVideo: (postId: string) => invoke<null>("tiktok_open_video", { postId }),
+  tiktokOpenPolicy: (which: "music" | "branded") => invoke<null>("tiktok_open_policy", { which }),
+  tiktokCreatorInfo: () => invoke<TikTokCreatorInfo>("tiktok_creator_info"),
+  tiktokDirectPost: (postId: string, info: TikTokPostInfo) => invoke<null>("tiktok_direct_post", { postId, info }),
   tiktokDisconnect: () => invoke<null>("tiktok_disconnect"),
   /** Trả caption của bài để chép sẵn (TikTok không nhận caption khi gửi vào hộp thư). */
   tiktokSend: (postId: string) => invoke<string>("tiktok_send", { postId }),

@@ -56,6 +56,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../migrations/0013_login_name.sql"),
     ),
     ("0014_tiktok", include_str!("../migrations/0014_tiktok.sql")),
+    (
+        "0015_tiktok_direct",
+        include_str!("../migrations/0015_tiktok_direct.sql"),
+    ),
 ];
 
 fn configure(conn: &Connection) -> Result<()> {

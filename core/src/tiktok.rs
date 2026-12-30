@@ -78,6 +78,8 @@ pub struct SendJob {
     pub video_path: String,
     pub video_size: u64,
     pub caption: String,
+    /// Thời lượng video (ms), để so với giới hạn đăng thẳng của kênh.
+    pub duration_ms: Option<i64>,
 }
 
 fn expire_stale(conn: &Connection, now: OffsetDateTime) -> Result<()> {
@@ -101,17 +103,61 @@ pub fn fail_interrupted(conn: &Connection, now: OffsetDateTime) -> Result<usize>
 
 /// Bắt đầu gửi video của bài `post_id`: kiểm tài khoản, chống gửi trùng (cùng video hoặc bản chép cùng nội dung
 /// đã gửi hoặc đang gửi), giới hạn 24 giờ; ghi dòng "uploading". Lỗi thì không ghi gì.
+/// Đích của một lần gửi: hộp thư TikTok (nháp) hoặc đăng thẳng lên kênh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Inbox,
+    Direct,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Inbox => "inbox",
+            Mode::Direct => "direct",
+        }
+    }
+}
+
 pub fn begin_send(conn: &Connection, post_id: &str, now: OffsetDateTime) -> Result<SendJob> {
+    begin_send_mode(conn, post_id, now, Mode::Inbox)
+}
+
+/// Mở một lần gửi. Chống trùng như nhau cho cả hai đích: video (hoặc bản chép cùng nội dung) đang gửi, đã vào
+/// hộp thư hay đã đăng thì không gửi nữa. Giới hạn 5 video chờ mỗi 24 giờ chỉ áp cho hộp thư.
+pub fn begin_send_mode(
+    conn: &Connection,
+    post_id: &str,
+    now: OffsetDateTime,
+    mode: Mode,
+) -> Result<SendJob> {
     let acc = account(conn)?.ok_or_else(|| {
         CoreError::Invalid("chưa kết nối TikTok (vào Tài khoản → Kết nối TikTok)".into())
     })?;
     expire_stale(conn, now)?;
-    let (video_id, path, size, caption, status): (String, String, i64, String, String) = conn
+    #[allow(clippy::type_complexity)]
+    let (video_id, path, size, caption, status, duration_ms): (
+        String,
+        String,
+        i64,
+        String,
+        String,
+        Option<i64>,
+    ) = conn
         .query_row(
-            "SELECT v.id, v.source_path, v.size_bytes, p.base_caption, v.status
+            "SELECT v.id, v.source_path, v.size_bytes, p.base_caption, v.status, v.duration_ms
              FROM posts p JOIN videos v ON v.id = p.video_id WHERE p.id = ?1",
             [post_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .optional()?
         .ok_or_else(|| CoreError::NotFound("bài".into()))?;
@@ -143,11 +189,11 @@ pub fn begin_send(conn: &Connection, post_id: &str, now: OffsetDateTime) -> Resu
     }
     let since = to_iso(now - Duration::hours(24));
     let pending: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM tiktok_sends WHERE status IN ('uploading', 'sent') AND created_at >= ?1",
+        "SELECT COUNT(*) FROM tiktok_sends WHERE mode = 'inbox' AND status IN ('uploading', 'sent') AND created_at >= ?1",
         [&since],
         |r| r.get(0),
     )?;
-    if pending >= MAX_PENDING_PER_DAY {
+    if mode == Mode::Inbox && pending >= MAX_PENDING_PER_DAY {
         return Err(CoreError::Invalid(format!(
             "TikTok chỉ cho {MAX_PENDING_PER_DAY} video chờ trong hộp thư mỗi 24 giờ; mở TikTok đăng bớt rồi gửi tiếp"
         )));
@@ -155,9 +201,9 @@ pub fn begin_send(conn: &Connection, post_id: &str, now: OffsetDateTime) -> Resu
     let id = crate::db::new_id();
     let ts = to_iso(now);
     conn.execute(
-        "INSERT INTO tiktok_sends (id, video_id, post_id, status, created_at, updated_at)
-         VALUES (?1, ?2, ?3, 'uploading', ?4, ?4)",
-        (&id, &video_id, post_id, &ts),
+        "INSERT INTO tiktok_sends (id, video_id, post_id, status, created_at, updated_at, mode)
+         VALUES (?1, ?2, ?3, 'uploading', ?4, ?4, ?5)",
+        (&id, &video_id, post_id, &ts, mode.as_str()),
     )?;
     Ok(SendJob {
         send_id: id,
@@ -165,6 +211,7 @@ pub fn begin_send(conn: &Connection, post_id: &str, now: OffsetDateTime) -> Resu
         video_path: path,
         video_size: size as u64,
         caption,
+        duration_ms,
     })
 }
 
@@ -235,11 +282,13 @@ pub struct SendView {
     pub error: Option<String>,
     pub publish_id: Option<String>,
     pub updated_at: String,
+    /// "inbox" hoặc "direct".
+    pub mode: String,
 }
 
 pub fn latest_sends(conn: &Connection) -> Result<Vec<SendView>> {
     let mut st = conn.prepare(
-        "SELECT s.id, s.post_id, s.status, s.error, s.publish_id, s.updated_at FROM tiktok_sends s
+        "SELECT s.id, s.post_id, s.status, s.error, s.publish_id, s.updated_at, s.mode FROM tiktok_sends s
          WHERE s.post_id IS NOT NULL AND s.rowid = (
            SELECT x.rowid FROM tiktok_sends x WHERE x.post_id = s.post_id
            ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1)
@@ -254,6 +303,7 @@ pub fn latest_sends(conn: &Connection) -> Result<Vec<SendView>> {
                 error: r.get(3)?,
                 publish_id: r.get(4)?,
                 updated_at: r.get(5)?,
+                mode: r.get(6)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -300,4 +350,22 @@ pub fn created_at(conn: &Connection, send_id: &str) -> Result<Option<OffsetDateT
         )
         .optional()?;
     Ok(s.as_deref().and_then(parse_iso))
+}
+
+/// Đường dẫn file video của bài (để mở xem trước khi đăng thẳng). Chỉ trả khi file còn trên máy.
+pub fn post_video_path(conn: &Connection, post_id: &str) -> Result<String> {
+    let (path, status): (String, String) = conn
+        .query_row(
+            "SELECT v.source_path, v.status FROM posts p JOIN videos v ON v.id = p.video_id WHERE p.id = ?1",
+            [post_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound("bài".into()))?;
+    if status != "ready" {
+        return Err(CoreError::Invalid(
+            "không thấy file video trên máy (quét lại Kho video)".into(),
+        ));
+    }
+    Ok(path)
 }
