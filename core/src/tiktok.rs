@@ -131,6 +131,22 @@ pub fn begin_send_mode(
     now: OffsetDateTime,
     mode: Mode,
 ) -> Result<SendJob> {
+    begin(conn, post_id, now, mode, false)
+}
+
+/// 0.0.56: người dùng bấm "Gửi lại vào TikTok" và đã xác nhận, cho bài đã vào hộp thư hoặc đã đăng (vd. video
+/// lỗi bên TikTok). Vẫn chặn khi video đang gửi, vẫn giữ giới hạn 24 giờ. Chế độ tự động không dùng hàm này.
+pub fn begin_send_again(conn: &Connection, post_id: &str, now: OffsetDateTime) -> Result<SendJob> {
+    begin(conn, post_id, now, Mode::Inbox, true)
+}
+
+fn begin(
+    conn: &Connection,
+    post_id: &str,
+    now: OffsetDateTime,
+    mode: Mode,
+    again: bool,
+) -> Result<SendJob> {
     let acc = account(conn)?.ok_or_else(|| {
         CoreError::Invalid("chưa kết nối TikTok (vào Tài khoản → Kết nối TikTok)".into())
     })?;
@@ -166,6 +182,9 @@ pub fn begin_send_mode(
             "không thấy file video trên máy (quét lại Kho video)".into(),
         ));
     }
+    if let Some(problem) = crate::mp4info::tiktok_problem(std::path::Path::new(&path)) {
+        return Err(CoreError::Invalid(problem));
+    }
     let dup: Option<String> = conn
         .query_row(
             &format!(
@@ -177,7 +196,7 @@ pub fn begin_send_mode(
             |r| r.get(0),
         )
         .optional()?;
-    if let Some(s) = dup {
+    if let Some(s) = dup.filter(|s| !again || s == "uploading") {
         let what = match s.as_str() {
             "uploading" => "đang được gửi",
             "posted" => "đã đăng trên TikTok",
@@ -308,6 +327,54 @@ pub fn latest_sends(conn: &Connection) -> Result<Vec<SendView>> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(out)
+}
+
+/// Chữ đầu mọi ghi chú TikTok phần mềm ghi vào cột "Ghi chú" của Sheet. Ô trống hoặc bắt đầu bằng chữ này thì
+/// phần mềm được ghi đè; ô người dùng tự viết thì giữ nguyên.
+pub const NOTE_PREFIX: &str = "TikTok";
+
+/// 0.0.56: ghi chú TikTok cho dòng trong Sheet, theo lần gửi mới nhất của video (hoặc bản chép cùng nội dung).
+/// `wants`: dòng "Đăng ngay" có gửi TikTok; khi chưa gửi lần nào, báo trước nếu video TikTok không nhận.
+pub fn sheet_note(conn: &Connection, video_id: &str, wants: bool) -> Result<Option<String>> {
+    let last: Option<(String, Option<String>, String)> = conn
+        .query_row(
+            &format!(
+                "SELECT s.status, s.error, s.mode FROM tiktok_sends s JOIN videos v ON v.id = s.video_id
+                 JOIN videos me ON me.id = ?1 WHERE {} ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
+                crate::queue::SAME_CONTENT
+            ),
+            [video_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let note = match last {
+        Some((status, error, mode)) => match status.as_str() {
+            "uploading" => "TikTok: đang gửi".to_string(),
+            "sent" if mode == "direct" => "TikTok: đã đăng thẳng, TikTok đang xử lý".to_string(),
+            "sent" => "TikTok: đã vào hộp thư, mở app TikTok thêm caption rồi đăng".to_string(),
+            "posted" => "TikTok: đã đăng".to_string(),
+            _ => {
+                let why = error.unwrap_or_else(|| "không rõ lý do".into());
+                let why: String = why.chars().take(200).collect();
+                format!("TikTok lỗi: {why}. Sửa xong bấm Gửi lại vào TikTok trong phần mềm")
+            }
+        },
+        None if wants => {
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT source_path FROM videos WHERE id = ?1",
+                    [video_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match path.and_then(|p| crate::mp4info::tiktok_problem(std::path::Path::new(&p))) {
+                Some(problem) => format!("TikTok: chưa gửi, {problem}"),
+                None => return Ok(None),
+            }
+        }
+        None => return Ok(None),
+    };
+    Ok(Some(note))
 }
 
 /// Các lần gửi đã vào hộp thư trong 7 ngày qua, để hỏi TikTok xem người dùng đã đăng chưa.

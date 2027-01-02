@@ -205,11 +205,22 @@ fn fresh_tokens(store: &dyn SecretStore, open_id: &str) -> Result<Tokens, String
 }
 
 /// Gửi video của bài vào hộp thư TikTok. Trả caption để giao diện chép sẵn cho người dùng dán trong TikTok.
-fn send(db: &Mutex<Connection>, store: &dyn SecretStore, post_id: &str) -> Result<String, String> {
+/// `again`: người dùng đã xác nhận gửi lại bài đã vào hộp thư hoặc đã đăng (`tiktok::begin_send_again`).
+fn send(
+    db: &Mutex<Connection>,
+    store: &dyn SecretStore,
+    post_id: &str,
+    again: bool,
+) -> Result<String, String> {
     let job = {
         let conn = db.lock().map_err(|_| db_err())?;
-        tiktok::begin_send(&conn, post_id, time::OffsetDateTime::now_utc())
-            .map_err(|e| e.to_string())?
+        let now = time::OffsetDateTime::now_utc();
+        if again {
+            tiktok::begin_send_again(&conn, post_id, now)
+        } else {
+            tiktok::begin_send(&conn, post_id, now)
+        }
+        .map_err(|e| e.to_string())?
     };
     let result = fresh_token(store, &job.open_id).and_then(|tok| {
         let mut progress = |text: String| {
@@ -247,11 +258,13 @@ pub fn auto_send(db: Arc<Mutex<Connection>>, store: Arc<dyn SecretStore>, post_i
     }
     std::thread::spawn(move || {
         for id in post_ids {
-            match send(&db, store.as_ref(), &id) {
+            match send(&db, store.as_ref(), &id, false) {
                 Ok(_) => eprintln!("tự gửi TikTok: đã vào hộp thư"),
                 Err(e) => eprintln!("tự gửi TikTok thất bại: {e}"),
             }
         }
+        // 0.0.56: quét lại sớm để ghi kết quả vào cột Ghi chú của Sheet, không chờ đủ 10 phút.
+        crate::drive_cmds::scan_soon();
     });
 }
 
@@ -401,10 +414,26 @@ pub async fn tiktok_send(state: State<'_, AppState>, post_id: String) -> CmdResu
     id_ok(&post_id)?;
     let db = state.db.clone();
     let secrets = state.secrets.clone();
-    tauri::async_runtime::spawn_blocking(move || send(&db, secrets.as_ref(), &post_id))
+    tauri::async_runtime::spawn_blocking(move || send(&db, secrets.as_ref(), &post_id, false))
         .await
         .map_err(|_| gone())?
         .map_err(CommandError)
+}
+
+/// 0.0.56: gửi lại bài đã vào hộp thư hoặc đã đăng (giao diện hỏi xác nhận trước). Vẫn chặn khi đang gửi.
+#[tauri::command]
+pub async fn tiktok_send_again(state: State<'_, AppState>, post_id: String) -> CmdResult<String> {
+    require_unlocked(&state)?;
+    id_ok(&post_id)?;
+    let db = state.db.clone();
+    let secrets = state.secrets.clone();
+    let out =
+        tauri::async_runtime::spawn_blocking(move || send(&db, secrets.as_ref(), &post_id, true))
+            .await
+            .map_err(|_| gone())?
+            .map_err(CommandError);
+    crate::drive_cmds::scan_soon();
+    out
 }
 
 /// Hỏi TikTok các video đã vào hộp thư: người dùng đã đăng chưa, hay TikTok báo lỗi. Lỗi mạng thì bỏ qua lần này.

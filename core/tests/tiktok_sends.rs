@@ -164,3 +164,117 @@ fn direct_post_skips_inbox_limit_but_still_blocks_duplicates() {
         .filter(|s| s.post_id != p)
         .all(|s| s.mode == "inbox"));
 }
+
+/// File MP4 nhỏ chỉ có đầu hộp, track hình dùng chuẩn nén `code` (vd. b"av01").
+fn tiny_mp4(path: &std::path::Path, code: &[u8; 4]) {
+    fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        v.extend_from_slice(kind);
+        v.extend_from_slice(body);
+        v
+    }
+    let mut stsd = vec![0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 16];
+    stsd.extend_from_slice(code);
+    stsd.extend_from_slice(&[0; 8]);
+    let mut b = boxed(b"stsd", &stsd);
+    for k in [b"stbl", b"minf", b"mdia", b"trak", b"moov"] {
+        b = boxed(k, &b);
+    }
+    std::fs::write(path, b).unwrap();
+}
+
+fn point_video_at(conn: &Connection, post_id: &str, path: &std::path::Path) {
+    conn.execute(
+        "UPDATE videos SET source_path = ?2 WHERE id = (SELECT video_id FROM posts WHERE id = ?1)",
+        (post_id, path.to_string_lossy()),
+    )
+    .unwrap();
+}
+
+fn video_of(conn: &Connection, post_id: &str) -> String {
+    conn.query_row("SELECT video_id FROM posts WHERE id = ?1", [post_id], |r| {
+        r.get(0)
+    })
+    .unwrap()
+}
+
+#[test]
+fn av1_video_is_refused_before_anything_is_recorded() {
+    let conn = common::mem();
+    tiktok::set_account(&conn, "open-1", "A", NOW).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let p = post(&conn, 4_000_000);
+    let av1 = dir.path().join("av1.mp4");
+    tiny_mp4(&av1, b"av01");
+    point_video_at(&conn, &p, &av1);
+    let e = tiktok::begin_send(&conn, &p, NOW).unwrap_err().to_string();
+    assert!(e.contains("AV1") && e.contains("H.264"), "{e}");
+    assert!(
+        tiktok::latest_sends(&conn).unwrap().is_empty(),
+        "không ghi lần gửi"
+    );
+    // Ghi chú trong Sheet báo trước cho dòng "Đăng ngay" muốn TikTok.
+    let v = video_of(&conn, &p);
+    let note = tiktok::sheet_note(&conn, &v, true).unwrap().unwrap();
+    assert!(
+        note.starts_with("TikTok: chưa gửi") && note.contains("AV1"),
+        "{note}"
+    );
+    assert_eq!(tiktok::sheet_note(&conn, &v, false).unwrap(), None);
+
+    // Xuất lại bằng H.264: gửi được.
+    tiny_mp4(&av1, b"avc1");
+    assert!(tiktok::begin_send(&conn, &p, NOW).is_ok());
+}
+
+#[test]
+fn send_again_after_confirm_but_never_while_uploading() {
+    let conn = common::mem();
+    tiktok::set_account(&conn, "open-1", "A", NOW).unwrap();
+    let p = post(&conn, 5_000_000);
+    let job = tiktok::begin_send(&conn, &p, NOW).unwrap();
+    // Đang gửi: kể cả gửi lại cũng bị chặn.
+    let e = tiktok::begin_send_again(&conn, &p, NOW)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("đang được gửi"), "{e}");
+    tiktok::finish_send(&conn, &job.send_id, Ok("v_inbox~1"), NOW).unwrap();
+    // Đã vào hộp thư: nút thường chặn, gửi lại (đã xác nhận) được.
+    assert!(tiktok::begin_send(&conn, &p, NOW).is_err());
+    let again = tiktok::begin_send_again(&conn, &p, NOW).unwrap();
+    tiktok::finish_send(&conn, &again.send_id, Ok("v_inbox~2"), NOW).unwrap();
+    let views = tiktok::latest_sends(&conn).unwrap();
+    assert_eq!(views[0].publish_id.as_deref(), Some("v_inbox~2"));
+    // Chế độ tự động không gửi lại video đã gửi.
+    assert!(!tiktok::auto_ready(&conn, &video_of(&conn, &p)).unwrap());
+}
+
+#[test]
+fn sheet_note_follows_latest_send() {
+    let conn = common::mem();
+    tiktok::set_account(&conn, "open-1", "A", NOW).unwrap();
+    let p = post(&conn, 6_000_000);
+    let v = video_of(&conn, &p);
+    assert_eq!(
+        tiktok::sheet_note(&conn, &v, true).unwrap(),
+        None,
+        "chưa gửi, video ổn"
+    );
+    let job = tiktok::begin_send(&conn, &p, NOW).unwrap();
+    assert_eq!(
+        tiktok::sheet_note(&conn, &v, true).unwrap().as_deref(),
+        Some("TikTok: đang gửi")
+    );
+    tiktok::finish_send(&conn, &job.send_id, Err("mạng chập chờn"), NOW).unwrap();
+    let n = tiktok::sheet_note(&conn, &v, true).unwrap().unwrap();
+    assert!(n.starts_with("TikTok lỗi: mạng chập chờn"), "{n}");
+    let job = tiktok::begin_send(&conn, &p, NOW).unwrap();
+    tiktok::finish_send(&conn, &job.send_id, Ok("v_inbox~3"), NOW).unwrap();
+    let n = tiktok::sheet_note(&conn, &v, true).unwrap().unwrap();
+    assert!(n.contains("đã vào hộp thư"), "{n}");
+    tiktok::mark_status(&conn, &job.send_id, true, None, NOW).unwrap();
+    assert_eq!(
+        tiktok::sheet_note(&conn, &v, false).unwrap().as_deref(),
+        Some("TikTok: đã đăng")
+    );
+}

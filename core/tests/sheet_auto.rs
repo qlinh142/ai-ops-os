@@ -40,6 +40,8 @@ fn c(text: &str) -> Cell {
 struct Fake {
     /// Ô "Nền tảng" của mọi dòng; `None` = "Threads".
     platform_cell: Option<&'static str>,
+    /// 0.0.56: có cột "Ghi chú" với chữ sẵn có của 5 dòng.
+    notes: Option<[&'static str; 5]>,
     downloads: RefCell<Vec<String>>,
     writes: RefCell<Vec<(String, String, String)>>,
 }
@@ -48,22 +50,30 @@ impl DriveApi for Fake {
     fn read_sheet(&self, id: &str) -> Result<Vec<Tab>> {
         assert_eq!(id, SHEET);
         let row = |cap: &str, i: usize, st: &str| {
-            vec![
+            let mut r = vec![
                 c(cap),
                 c(&format!("https://drive.google.com/file/d/{}/view", IDS[i])),
                 c(self.platform_cell.unwrap_or("Threads")),
                 c(st),
-            ]
+            ];
+            if let Some(n) = self.notes {
+                r.push(c(n[i]));
+            }
+            r
         };
+        let mut head = vec![
+            c("Caption"),
+            c("Link video"),
+            c("Nền tảng"),
+            c("Trạng thái"),
+        ];
+        if self.notes.is_some() {
+            head.push(c("Ghi chú"));
+        }
         Ok(vec![Tab {
             title: "Bài".into(),
             rows: vec![
-                vec![
-                    c("Caption"),
-                    c("Link video"),
-                    c("Nền tảng"),
-                    c("Trạng thái"),
-                ],
+                head,
                 row("Bài brand vừa duyệt", 0, "Đăng ngay"),
                 row("Bài cũ một", 1, "Lên lịch"),
                 row("Bài cũ hai", 2, "lên lịch"),
@@ -479,4 +489,45 @@ fn platform_cell_decides_tiktok() {
     assert!(wants_tiktok("Facebook, tik tok"));
     assert!(wants_tiktok("YouTube + TT"));
     assert!(!wants_tiktok("Facebook, Instagram"));
+}
+
+#[test]
+fn tiktok_result_goes_to_note_column_without_touching_user_notes() {
+    let (db, dir, _) = setup();
+    let api = Fake {
+        platform_cell: Some("Threads + TikTok"),
+        notes: Some(["", "nhớ tag brand", "", "", ""]),
+        ..Default::default()
+    };
+    {
+        let conn = db.lock().unwrap();
+        sheet_auto::set_enabled(&conn, true).unwrap();
+        tiktok::set_account(&conn, "open-1", "Kênh", time::OffsetDateTime::now_utc()).unwrap();
+    }
+    let r = drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let auto = r.auto.unwrap();
+    assert_eq!(auto.tiktok_post_ids.len(), 1, "{auto:?}");
+    // Chưa gửi, video H.264: chưa có gì để ghi ở cột Ghi chú.
+    assert!(
+        !api.writes.borrow().iter().any(|w| w.1.ends_with(":4")),
+        "{:?}",
+        api.writes.borrow()
+    );
+    {
+        let conn = db.lock().unwrap();
+        let now = time::OffsetDateTime::now_utc();
+        let job = tiktok::begin_send(&conn, &auto.tiktok_post_ids[0], now).unwrap();
+        tiktok::finish_send(&conn, &job.send_id, Err("mạng lỗi"), now).unwrap();
+    }
+    api.writes.borrow_mut().clear();
+    drive_sync::sync(&db, &api, dir.path(), &mut |_| {}).unwrap();
+    let writes = api.writes.borrow();
+    let notes: Vec<_> = writes.iter().filter(|w| w.1.ends_with(":4")).collect();
+    assert_eq!(notes.len(), 1, "{writes:?}");
+    assert_eq!(notes[0].1, "Bài!2:4", "dòng Đăng ngay, cột Ghi chú");
+    assert!(
+        notes[0].2.starts_with("TikTok lỗi: mạng lỗi"),
+        "{:?}",
+        notes[0]
+    );
 }

@@ -16,6 +16,7 @@ pub mod history;
 
 pub mod library;
 pub mod limits;
+pub mod mp4info;
 pub mod platforms;
 pub mod queue;
 pub mod relink;

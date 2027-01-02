@@ -8,6 +8,7 @@
 //!   gửi vào hộp thư TikTok (`AutoReport::tiktok_post_ids`), nếu đã kết nối TikTok và video chưa từng gửi. Phần
 //!   gửi (gọi mạng, token) do lớp ứng dụng làm sau khi đồng bộ xong, qua `tiktok::begin_send` như nút bấm tay.
 //! - Bài đăng xong trên mọi nền tảng đã chọn: trả về ô cần ghi "Đã đăng" (`done_cells`).
+//! - 0.0.56: file có cột "Ghi chú": ghi kết quả gửi TikTok của dòng (`note_cells`), kể cả lý do không gửi được.
 //!
 //! Mọi bước đặt lịch đi qua `queue::schedule` và `calendar::move_post`, nên luật chống đăng trùng, kiểm nội
 //! dung và kiểm tài khoản giữ nguyên. Không đổi trạng thái target trực tiếp.
@@ -49,7 +50,7 @@ pub struct AutoReport {
     pub moved: usize,
     /// "tên video: lý do" cho bài không đặt được. Bài lỗi không chặn bài khác.
     pub errors: Vec<String>,
-    /// Số ô "Đã đăng" đã ghi vào Google Sheet.
+    /// Số ô đã ghi vào Google Sheet ("Đã đăng" ở cột Trạng thái, 0.0.56: ghi chú TikTok ở cột Ghi chú).
     #[serde(default)]
     pub written: usize,
     /// Lý do không ghi được vào Sheet (vd. file Excel trên máy, chưa có quyền).
@@ -320,6 +321,32 @@ fn posted(conn: &Connection, video_id: &str) -> Result<bool> {
         [video_id],
         |r| r.get(0),
     )?)
+}
+
+/// 0.0.56: ô "Ghi chú" cần ghi kết quả gửi TikTok. Chỉ ghi khi chữ mới khác chữ đang có, và ô đang trống hoặc
+/// là ghi chú phần mềm ghi trước đó (bắt đầu bằng "TikTok"); ghi chú người dùng tự viết thì giữ nguyên.
+pub fn note_cells(conn: &Connection, rows: &[SheetRow]) -> Result<Vec<CellWrite>> {
+    let mut out = Vec::new();
+    for r in rows {
+        let Some(col) = r.note_col else { continue };
+        let ours = r.note.is_empty() || r.note.starts_with(crate::tiktok::NOTE_PREFIX);
+        if !ours {
+            continue;
+        }
+        let wants = r.tiktok && r.state == RowState::Now;
+        let Some(note) = crate::tiktok::sheet_note(conn, &r.video_id, wants)? else {
+            continue;
+        };
+        if note != r.note {
+            out.push(CellWrite {
+                tab: r.tab.clone(),
+                row: r.row,
+                col,
+                value: note,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Ô "Trạng thái" cần ghi "Đã đăng": dòng chưa ghi, file có cột Trạng thái, video đã đăng xong.

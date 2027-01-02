@@ -66,6 +66,8 @@ export function TikTokSendButton({
   const [copied, setCopied] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [direct, setDirect] = useState(false);
+  // 0.0.56: bài đã vào hộp thư hoặc đã đăng: bấm "Gửi lại" hiện ô xác nhận trước khi gửi bản mới.
+  const [confirmAgain, setConfirmAgain] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const last = info?.sends.find((s) => s.post_id === postId) ?? null;
   // Đang gửi: do bấm ở màn này, hoặc lần gửi trước vẫn chạy ngầm khi người dùng sang màn khác rồi quay lại.
@@ -85,6 +87,11 @@ export function TikTokSendButton({
     startedAt ??
     (last?.status === "uploading" ? Date.parse(last.updated_at) : null);
   const canSend = !busy && !direct && (!last || last.status === "failed");
+  const canSendAgain =
+    !busy &&
+    !direct &&
+    last?.mode === "inbox" &&
+    (last.status === "sent" || last.status === "posted");
   const badge =
     last?.mode === "direct" && last.status === "sent"
       ? (["bg-info-soft text-ink", "Đã đăng thẳng, TikTok đang xử lý"] as const)
@@ -92,14 +99,17 @@ export function TikTokSendButton({
         ? LABEL[last.status]
         : null;
 
-  async function send() {
+  async function send(again = false) {
+    setConfirmAgain(false);
     setBusy(true);
     setStartedAt(Date.now());
     setNow(Date.now());
     setMsg(null);
     setCopied(false);
     try {
-      const cap = await api.tiktokSend(postId);
+      const cap = again
+        ? await api.tiktokSendAgain(postId)
+        : await api.tiktokSend(postId);
       setCaption(cap);
       setMsg({
         ok: true,
@@ -162,6 +172,17 @@ export function TikTokSendButton({
             {badge[1]}
           </span>
         )}
+        {canSendAgain && !confirmAgain && (
+          <button
+            className="min-h-11 px-2 font-semibold text-brand"
+            onClick={() => {
+              setMsg(null);
+              setConfirmAgain(true);
+            }}
+          >
+            Gửi lại vào TikTok
+          </button>
+        )}
         {caption && (
           <button
             className="min-h-11 px-2 font-semibold text-brand"
@@ -176,6 +197,35 @@ export function TikTokSendButton({
       )}
       {!busy && last?.status === "failed" && last.error && !msg && (
         <p className="text-bad">{last.error}</p>
+      )}
+      {confirmAgain && (
+        <div
+          role="group"
+          aria-label="Xác nhận gửi lại vào TikTok"
+          className="flex flex-col gap-2 rounded-lg border border-line bg-warn-soft p-3"
+        >
+          <p>
+            {last?.status === "posted"
+              ? "Video này đã đăng trên TikTok."
+              : "Video này đã nằm trong hộp thư TikTok."}{" "}
+            Chỉ gửi lại khi bản trước bị lỗi bên TikTok (vd. màn hình đen, không
+            đăng được). Gửi lại sẽ thêm một bản mới vào hộp thư.
+          </p>
+          <div className="flex gap-2">
+            <button
+              className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white"
+              onClick={() => void send(true)}
+            >
+              Gửi lại
+            </button>
+            <button
+              className="min-h-11 rounded-lg border border-line px-3 font-semibold"
+              onClick={() => setConfirmAgain(false)}
+            >
+              Thôi
+            </button>
+          </div>
+        </div>
       )}
       {direct && (
         <DirectPostPanel

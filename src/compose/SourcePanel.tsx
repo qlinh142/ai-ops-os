@@ -513,7 +513,7 @@ export function SourcePanel({ onImported }: { onImported: () => void }) {
             </div>
             <p className="text-mute">
               Cột cần có: <b>Caption</b> và <b>Link video</b> (link Google Drive mà tài khoản Google đã đăng nhập xem được; nếu dùng khóa API thì file phải để “Bất kỳ ai có đường liên kết”). Cột thêm nếu muốn: Tên video, Hashtag, Tiêu đề YouTube,
-              Nền tảng, Giờ đăng (dạng 07/12/2026 08:30), Trạng thái (“Đăng ngay”, “Lên lịch”, “Đã đăng” hoặc để trống; dùng với chế độ tự đăng ở bước 4). Dòng tiêu đề là dòng đầu có chữ “Caption”.
+              Nền tảng, Giờ đăng (dạng 07/12/2026 08:30), Trạng thái (“Đăng ngay”, “Lên lịch”, “Đã đăng” hoặc để trống; dùng với chế độ tự đăng ở bước 4). Ghi chú (không bắt buộc; phần mềm ghi kết quả gửi TikTok vào đây, không đè chữ bạn tự viết). Dòng tiêu đề là dòng đầu có chữ “Caption”.
             </p>
             <details>
               <summary className="cursor-pointer text-mute underline">Quy tắc để không đăng trùng</summary>
