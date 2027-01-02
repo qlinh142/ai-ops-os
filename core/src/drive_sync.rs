@@ -551,6 +551,40 @@ pub fn mark_posted(db: &Mutex<Connection>, api: &dyn DriveApi, tmp_dir: &Path) -
     Ok(cells.len())
 }
 
+/// 0.0.57: tải một video theo link Drive (dùng khi gửi lại TikTok với video mới) vào `dest_dir`, thêm vào kho
+/// và trả mã video. Video đã có trong kho (theo mã Drive) thì không tải lại. Không đụng bài hay file caption.
+pub fn fetch_video(
+    db: &Mutex<Connection>,
+    api: &dyn DriveApi,
+    dest_dir: &Path,
+    link: &str,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<String> {
+    let id = gdrive::file_id(link).ok_or_else(|| {
+        CoreError::Invalid("link video không hợp lệ (dán link Google Drive của file video)".into())
+    })?;
+    if let Some(v) = library::find_by_drive_id(&lock(db), &id)? {
+        return Ok(v.id);
+    }
+    let file = api.file_info(&id)?;
+    if !library::is_mp4_name(&file.name) && file.mime_type != "video/mp4" {
+        return Err(CoreError::Invalid(format!(
+            "{}: không phải video .mp4",
+            file.name
+        )));
+    }
+    std::fs::create_dir_all(dest_dir)?;
+    let dest = dest_dir.join(library::drive_file_name(&file.name, &file.id));
+    if !dest.exists() {
+        api.download(&file, &dest, on_progress)?;
+    }
+    let folder = library::add_folder(&lock(db), &dest_dir.to_string_lossy())?;
+    library::scan(&mut lock(db), &folder.id)?;
+    library::find_by_drive_id(&lock(db), &id)?
+        .map(|v| v.id)
+        .ok_or_else(|| CoreError::Invalid("tải xong nhưng không đọc được video".into()))
+}
+
 /// Một lần đồng bộ. `dest_dir`: thư mục trên máy chứa video tải về (được thêm vào kho nếu chưa có).
 pub fn sync(
     db: &Mutex<Connection>,
