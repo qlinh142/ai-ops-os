@@ -278,3 +278,44 @@ fn sheet_note_follows_latest_send() {
         Some("TikTok: đã đăng")
     );
 }
+
+#[test]
+fn send_again_with_a_new_video_keeps_the_post_caption() {
+    let conn = common::mem();
+    tiktok::set_account(&conn, "open-1", "A", NOW).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let p = post(&conn, 7_000_000);
+    let old = dir.path().join("old.mp4");
+    tiny_mp4(&old, b"avc1");
+    point_video_at(&conn, &p, &old);
+    let job = tiktok::begin_send(&conn, &p, NOW).unwrap();
+    tiktok::finish_send(&conn, &job.send_id, Ok("v_inbox~1"), NOW).unwrap();
+
+    // Video mới (bản xuất lại) là một video khác trong kho.
+    let other = post(&conn, 8_000_000);
+    let new_video = video_of(&conn, &other);
+    let fresh = dir.path().join("new.mp4");
+    tiny_mp4(&fresh, b"avc1");
+    point_video_at(&conn, &other, &fresh);
+    let job = tiktok::begin_send_video(&conn, &p, &new_video, NOW).unwrap();
+    assert_eq!(job.video_path, fresh.to_string_lossy());
+    assert_eq!(job.caption, "Caption TikTok");
+    // Đang gửi video mới: bấm lại bị chặn.
+    assert!(tiktok::begin_send_video(&conn, &p, &new_video, NOW).is_err());
+    tiktok::finish_send(&conn, &job.send_id, Ok("v_inbox~2"), NOW).unwrap();
+    // Thẻ bài và ghi chú Sheet (theo video cũ của dòng) đều thấy lần gửi mới.
+    let views = tiktok::latest_sends(&conn).unwrap();
+    let mine = views.iter().find(|v| v.post_id == p).unwrap();
+    assert_eq!(mine.publish_id.as_deref(), Some("v_inbox~2"));
+    let note = tiktok::sheet_note(&conn, &video_of(&conn, &p), true)
+        .unwrap()
+        .unwrap();
+    assert!(note.contains("đã vào hộp thư"), "{note}");
+
+    // Video mới vẫn phải qua kiểm chuẩn nén.
+    tiny_mp4(&fresh, b"av01");
+    let e = tiktok::begin_send_video(&conn, &p, &new_video, NOW)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("AV1"), "{e}");
+}

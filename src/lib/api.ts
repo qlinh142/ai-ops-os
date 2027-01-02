@@ -208,8 +208,9 @@ export const api = {
   tiktokDisconnect: () => invoke<null>("tiktok_disconnect"),
   /** Trả caption của bài để chép sẵn (TikTok không nhận caption khi gửi vào hộp thư). */
   tiktokSend: (postId: string) => invoke<string>("tiktok_send", { postId }),
-  /** 0.0.56: gửi lại bài đã vào hộp thư hoặc đã đăng (giao diện hỏi xác nhận trước). */
-  tiktokSendAgain: (postId: string) => invoke<string>("tiktok_send_again", { postId }),
+  /** 0.0.56: gửi lại bài đã vào hộp thư hoặc đã đăng (giao diện hỏi xác nhận trước). 0.0.57: `link` Drive của video mới. */
+  tiktokSendAgain: (postId: string, link?: string) =>
+    invoke<string>("tiktok_send_again", { postId, link: link?.trim() || null }),
   tiktokRefreshStatus: () => invoke<null>("tiktok_refresh_status"),
   calendarRange: (from: string, to: string) => invoke<CalPost[]>("calendar_range", { from, to }),
   calendarSettings: () => invoke<CalSettings>("calendar_settings"),

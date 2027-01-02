@@ -131,13 +131,24 @@ pub fn begin_send_mode(
     now: OffsetDateTime,
     mode: Mode,
 ) -> Result<SendJob> {
-    begin(conn, post_id, now, mode, false)
+    begin(conn, post_id, now, mode, false, None)
 }
 
 /// 0.0.56: người dùng bấm "Gửi lại vào TikTok" và đã xác nhận, cho bài đã vào hộp thư hoặc đã đăng (vd. video
 /// lỗi bên TikTok). Vẫn chặn khi video đang gửi, vẫn giữ giới hạn 24 giờ. Chế độ tự động không dùng hàm này.
 pub fn begin_send_again(conn: &Connection, post_id: &str, now: OffsetDateTime) -> Result<SendJob> {
-    begin(conn, post_id, now, Mode::Inbox, true)
+    begin(conn, post_id, now, Mode::Inbox, true, None)
+}
+
+/// 0.0.57: gửi lại bài vào hộp thư TikTok bằng video khác (người dùng dán link video mới, vd. bản xuất lại
+/// H.264). Caption vẫn của bài. Chỉ gửi TikTok, không đổi video hay trạng thái của bài trên các nền tảng khác.
+pub fn begin_send_video(
+    conn: &Connection,
+    post_id: &str,
+    video_id: &str,
+    now: OffsetDateTime,
+) -> Result<SendJob> {
+    begin(conn, post_id, now, Mode::Inbox, true, Some(video_id))
 }
 
 fn begin(
@@ -146,6 +157,7 @@ fn begin(
     now: OffsetDateTime,
     mode: Mode,
     again: bool,
+    video: Option<&str>,
 ) -> Result<SendJob> {
     let acc = account(conn)?.ok_or_else(|| {
         CoreError::Invalid("chưa kết nối TikTok (vào Tài khoản → Kết nối TikTok)".into())
@@ -162,8 +174,8 @@ fn begin(
     ) = conn
         .query_row(
             "SELECT v.id, v.source_path, v.size_bytes, p.base_caption, v.status, v.duration_ms
-             FROM posts p JOIN videos v ON v.id = p.video_id WHERE p.id = ?1",
-            [post_id],
+             FROM posts p JOIN videos v ON v.id = COALESCE(?2, p.video_id) WHERE p.id = ?1",
+            rusqlite::params![post_id, video],
             |r| {
                 Ok((
                     r.get(0)?,
@@ -340,7 +352,9 @@ pub fn sheet_note(conn: &Connection, video_id: &str, wants: bool) -> Result<Opti
         .query_row(
             &format!(
                 "SELECT s.status, s.error, s.mode FROM tiktok_sends s JOIN videos v ON v.id = s.video_id
-                 JOIN videos me ON me.id = ?1 WHERE {} ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
+                 JOIN videos me ON me.id = ?1
+                 WHERE ({}) OR s.post_id IN (SELECT id FROM posts WHERE video_id = ?1)
+                 ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1",
                 crate::queue::SAME_CONTENT
             ),
             [video_id],

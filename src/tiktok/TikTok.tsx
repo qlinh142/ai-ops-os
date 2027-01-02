@@ -68,6 +68,8 @@ export function TikTokSendButton({
   const [direct, setDirect] = useState(false);
   // 0.0.56: bài đã vào hộp thư hoặc đã đăng: bấm "Gửi lại" hiện ô xác nhận trước khi gửi bản mới.
   const [confirmAgain, setConfirmAgain] = useState(false);
+  // 0.0.57: link Drive của video mới (vd. bản xuất lại H.264), để trống thì gửi lại video cũ.
+  const [newLink, setNewLink] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const last = info?.sends.find((s) => s.post_id === postId) ?? null;
   // Đang gửi: do bấm ở màn này, hoặc lần gửi trước vẫn chạy ngầm khi người dùng sang màn khác rồi quay lại.
@@ -108,8 +110,9 @@ export function TikTokSendButton({
     setCopied(false);
     try {
       const cap = again
-        ? await api.tiktokSendAgain(postId)
+        ? await api.tiktokSendAgain(postId, newLink)
         : await api.tiktokSend(postId);
+      setNewLink("");
       setCaption(cap);
       setMsg({
         ok: true,
@@ -211,6 +214,23 @@ export function TikTokSendButton({
             Chỉ gửi lại khi bản trước bị lỗi bên TikTok (vd. màn hình đen, không
             đăng được). Gửi lại sẽ thêm một bản mới vào hộp thư.
           </p>
+          <label className="flex flex-col gap-1">
+            <span className="font-semibold">
+              Link Drive video mới{" "}
+              <span className="font-normal text-mute">(không bắt buộc)</span>
+            </span>
+            <input
+              className="min-h-11 rounded-lg border border-line bg-white px-3"
+              placeholder="https://drive.google.com/file/d/…"
+              value={newLink}
+              onChange={(e) => setNewLink(e.target.value)}
+            />
+            <span className="text-mute">
+              Dán link khi đã xuất lại video (vd. bản H.264). Phần mềm tải video
+              này về và chỉ gửi lên TikTok, kèm caption của bài; Facebook,
+              Instagram, YouTube giữ nguyên. Để trống thì gửi lại video cũ.
+            </span>
+          </label>
           <div className="flex gap-2">
             <button
               className="min-h-11 rounded-lg bg-brand px-3 font-semibold text-white"
@@ -220,7 +240,10 @@ export function TikTokSendButton({
             </button>
             <button
               className="min-h-11 rounded-lg border border-line px-3 font-semibold"
-              onClick={() => setConfirmAgain(false)}
+              onClick={() => {
+                setConfirmAgain(false);
+                setNewLink("");
+              }}
             >
               Thôi
             </button>

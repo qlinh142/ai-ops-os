@@ -531,3 +531,32 @@ fn tiktok_result_goes_to_note_column_without_touching_user_notes() {
         notes[0]
     );
 }
+
+#[test]
+fn fetch_video_by_link_downloads_once_and_adds_to_library() {
+    let (db, dir, api) = setup();
+    let link = format!("https://drive.google.com/file/d/{}/view", IDS[2]);
+    let id = drive_sync::fetch_video(&db, &api, dir.path(), &link, &mut |_, _| {}).unwrap();
+    assert_eq!(api.downloads.borrow().len(), 1);
+    let again = drive_sync::fetch_video(&db, &api, dir.path(), &link, &mut |_, _| {}).unwrap();
+    assert_eq!(id, again, "đã có trong kho thì không tải lại");
+    assert_eq!(api.downloads.borrow().len(), 1);
+    let bad = drive_sync::fetch_video(
+        &db,
+        &api,
+        dir.path(),
+        "https://example.com/x",
+        &mut |_, _| {},
+    );
+    assert!(bad
+        .unwrap_err()
+        .to_string()
+        .contains("link video không hợp lệ"));
+    // Không tạo bài nào.
+    let posts: i64 = db
+        .lock()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM posts", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(posts, 0);
+}

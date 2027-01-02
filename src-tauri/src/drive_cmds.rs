@@ -282,6 +282,23 @@ pub fn drive_stop(state: State<'_, AppState>, cancel: bool) -> CmdResult<()> {
     Ok(())
 }
 
+/// 0.0.57: tải một video theo link Drive vào thư mục tải về và thêm vào kho, trả mã video. Chạy chặn (gọi trên
+/// luồng riêng). Dùng cho "Gửi lại vào TikTok" với link video mới.
+pub fn fetch_video(app: &tauri::AppHandle, link: &str) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    current_auth(state.secrets.as_ref())?;
+    let dest = download_dir(app, &state).map_err(|e| e.0)?;
+    let secrets = state.secrets.clone();
+    let api = drive_sync::Google {
+        auth: Box::new(move || {
+            current_auth(secrets.as_ref()).map_err(ai_ops_core::CoreError::Invalid)
+        }),
+        stop: Arc::new(Stop::default()),
+    };
+    drive_sync::fetch_video(&state.db, &api, &dest, link, &mut |_, _| {})
+        .map_err(|e| drive_sync::plain(&e))
+}
+
 /// Thân một lần đồng bộ, chạy chặn (gọi trên luồng riêng). Dùng chung cho nút bấm và lần tự tải lại.
 fn run_sync(app: &tauri::AppHandle) -> CmdResult<SyncReport> {
     let state = app.state::<AppState>();
