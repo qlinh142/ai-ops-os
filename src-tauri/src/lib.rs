@@ -200,6 +200,7 @@ pub fn run() {
             tiktok_cmds::tiktok_connect,
             tiktok_cmds::tiktok_disconnect,
             tiktok_cmds::tiktok_send,
+            tiktok_cmds::tiktok_send_again,
             tiktok_cmds::tiktok_creator_info,
             tiktok_cmds::tiktok_direct_post,
             tiktok_cmds::tiktok_open_video,

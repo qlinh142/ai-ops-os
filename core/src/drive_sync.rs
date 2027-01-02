@@ -543,7 +543,9 @@ pub fn mark_posted(db: &Mutex<Connection>, api: &dyn DriveApi, tmp_dir: &Path) -
                 "file chưa có cột \"Trạng thái\" ở dòng tiêu đề".into(),
             ));
         }
-        crate::sheet_auto::done_cells(&conn, &rows)?
+        let mut cells = crate::sheet_auto::done_cells(&conn, &rows)?;
+        cells.extend(crate::sheet_auto::note_cells(&conn, &rows)?);
+        cells
     };
     api.write_cells(&sheet, &cells)?;
     Ok(cells.len())
@@ -810,6 +812,10 @@ fn fetch_and_import(
                 now,
             )?);
             cells = crate::sheet_auto::done_cells(&conn, &report.import.sheet_rows)?;
+            cells.extend(crate::sheet_auto::note_cells(
+                &conn,
+                &report.import.sheet_rows,
+            )?);
         }
     }
     // Ghi "Đã đăng" sau khi nhả khóa DB, để lệnh gọi mạng không chặn việc đăng bài.

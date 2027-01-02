@@ -71,6 +71,8 @@ enum Col {
     Hashtag,
     /// Cột "Trạng thái" (0.0.38): "Đăng ngay", "Đã đăng" hoặc trống.
     Status,
+    /// Cột "Ghi chú" (0.0.56): phần mềm ghi kết quả gửi TikTok vào đây.
+    Note,
 }
 
 /// Trạng thái một dòng theo cột "Trạng thái".
@@ -110,6 +112,10 @@ pub struct SheetRow {
     pub explicit_platforms: bool,
     /// Dòng cũng gửi vào hộp thư TikTok khi "Đăng ngay": cột "Nền tảng" để trống hoặc có ghi TikTok.
     pub tiktok: bool,
+    /// Cột "Ghi chú", đếm từ 0; `None` khi file chưa có cột này (0.0.56).
+    pub note_col: Option<usize>,
+    /// Chữ đang có trong ô Ghi chú của dòng, để không ghi lại khi không đổi và không đè ghi chú người dùng viết.
+    pub note: String,
 }
 
 /// Bỏ dấu tiếng Việt, viết thường, chỉ giữ chữ và số: "Tên Video" → "tenvideo".
@@ -149,6 +155,7 @@ fn col_of(header: &str) -> Option<Col> {
         "tieudeyoutube" | "tieude" | "title" | "youtubetitle" | "tieudeyt" => Some(Col::Title),
         "nentang" | "platform" | "platforms" | "kenh" | "kenhdang" => Some(Col::Platforms),
         "trangthai" | "status" | "tinhtrang" => Some(Col::Status),
+        "ghichu" | "note" | "notes" | "ghichutiktok" => Some(Col::Note),
         "giodang" | "thoigiandang" | "ngaygiodang" | "lichdang" | "thoigian" | "ngaydang"
         | "time" | "schedule" => Some(Col::Time),
         _ => None,
@@ -309,6 +316,7 @@ struct Header {
     time: Option<usize>,
     hashtag: Option<usize>,
     status: Option<usize>,
+    note: Option<usize>,
 }
 
 /// Dòng tiêu đề trong 10 dòng đầu: cần cột Caption và (cột tên video hoặc cột link video).
@@ -328,6 +336,7 @@ fn header(grid: &Grid) -> Option<Header> {
             time: idx(Col::Time),
             hashtag: idx(Col::Hashtag),
             status: idx(Col::Status),
+            note: idx(Col::Note),
         })
     })
 }
@@ -340,6 +349,13 @@ fn state_of(h: &Header, r: &[GridCell]) -> RowState {
         .and_then(|c| r.get(c))
         .map(|c| row_state(&cell_text(&c.data)))
         .unwrap_or(RowState::Plain)
+}
+
+fn note_of(h: &Header, r: &[GridCell]) -> String {
+    h.note
+        .and_then(|c| r.get(c))
+        .map(|c| cell_text(&c.data))
+        .unwrap_or_default()
 }
 
 fn row_values(h: &Header, r: &[GridCell]) -> (String, String, Option<String>) {
@@ -429,6 +445,8 @@ pub fn status_rows(conn: &Connection, grids: &[Grid]) -> Result<Vec<SheetRow>> {
                     state,
                     explicit_platforms: false,
                     tiktok: false,
+                    note_col: h.note,
+                    note: note_of(&h, r),
                 });
             }
         }
@@ -630,6 +648,8 @@ pub fn import_grids(
                 state,
                 explicit_platforms: !parse_platforms(&cell_text(get(h.platforms))).0.is_empty(),
                 tiktok: wants_tiktok(&cell_text(get(h.platforms))),
+                note_col: h.note,
+                note: note_of(h, r),
             });
             first_content
                 .entry(video.size_bytes)
@@ -1060,7 +1080,8 @@ mod tests {
         assert_eq!(col_of("Giờ đăng"), Some(Col::Time));
         assert_eq!(col_of("Nền tảng"), Some(Col::Platforms));
         assert_eq!(col_of("Tiêu đề YouTube"), Some(Col::Title));
-        assert_eq!(col_of("Ghi chú"), None);
+        assert_eq!(col_of("Ghi chú"), Some(Col::Note));
+        assert_eq!(col_of("Người duyệt"), None);
     }
 
     #[test]

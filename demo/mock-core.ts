@@ -282,7 +282,7 @@ if (typeof document !== "undefined") {
     d.id = "demo-ribbon";
     d.setAttribute("role", "note");
     d.style.cssText = "position:sticky;top:0;z-index:30;background:#1f2937;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:8px 16px;text-align:center";
-    d.textContent = "Bản demo Content Publisher 0.0.55: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
+    d.textContent = "Bản demo Content Publisher 0.0.56: dữ liệu mẫu, không đăng lên mạng xã hội thật. Đặt mã PIN bất kỳ (6 số) để vào. Tải lại trang là về dữ liệu ban đầu.";
     document.body.prepend(d);
   };
   if (document.body) add();
@@ -438,9 +438,10 @@ export async function invoke<T>(cmd: string, args: Record<string, unknown> = {})
       case "tiktok_connect": tiktok = { open_id: "tt1", name: "Nàng thử & thích", connected_at: new Date().toISOString() }; return tiktok;
       case "tiktok_disconnect": tiktok = null; return null;
       case "tiktok_refresh_status": return null;
-      case "tiktok_send": {
+      case "tiktok_send":
+      case "tiktok_send_again": {
         const id = String(args.postId);
-        tiktokSends = [{ id: crypto.randomUUID(), post_id: id, status: "sent", error: null, publish_id: "v_inbox~demo", updated_at: new Date().toISOString() }, ...tiktokSends.filter((x) => x.post_id !== id)];
+        tiktokSends = [{ id: crypto.randomUUID(), post_id: id, status: "sent", error: null, publish_id: "v_inbox~demo", updated_at: new Date().toISOString(), mode: "inbox" }, ...tiktokSends.filter((x) => x.post_id !== id)];
         const d = drafts.find((x) => x.id === id) ?? scheduledDrafts.get(id);
         return d?.caption ?? "";
       }

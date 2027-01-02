@@ -345,6 +345,12 @@ pub fn drive_set_sheet_auto(state: State<'_, AppState>, on: bool) -> CmdResult<(
 /// Lần quét theo chế độ tự động gần nhất (giây Unix). 0 = chưa quét từ khi mở phần mềm.
 static LAST_AUTO_SCAN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
+/// Cho chế độ tự động quét lại ở vòng kiểm kế tiếp (trong 1 phút), vd. để ghi kết quả TikTok vào Sheet.
+/// Chế độ tự động đang tắt thì không làm gì.
+pub fn scan_soon() {
+    LAST_AUTO_SCAN.store(0, Ordering::SeqCst);
+}
+
 /// Đặt giờ quét nguồn nội dung mỗi ngày ("HH:MM" giờ Việt Nam). Chuỗi rỗng = tắt.
 #[tauri::command]
 pub fn drive_set_daily_scan(state: State<'_, AppState>, time: String) -> CmdResult<()> {
